@@ -91,10 +91,14 @@ model Email {
     omitted              String[]
 
     emailLabel EmailLabel @default(inbox)
+    
+    read   Boolean   @default(false)
+    readAt DateTime?
 
     @@index([threadId])
     @@index([emailLabel])
     @@index([sentAt])
+    @@index([read])
 }
 
 enum EmailLabel {
