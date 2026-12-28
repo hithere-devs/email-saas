@@ -8,7 +8,7 @@ import type { Db } from "../db";
 import { agentCall, agentEvent, agentMemory, agentSkill, agentTask, mailbox } from "../db/schema";
 import { listFiles } from "../mail/files";
 import { getPreferences } from "../mail/preferences";
-import { makeRoom, openCalls, renameCalls, results } from "./history";
+import { makeRoom, openCalls, renameCalls, results, withoutMarks } from "./history";
 import { connectedTools } from "./mcp";
 import { instructions } from "./prompt";
 import { claimTask, settle, stillWanted, track } from "./tasks";
@@ -286,7 +286,10 @@ async function ask(
       text += part.text;
       if (Date.now() - shown < 400) continue;
       shown = Date.now();
-      await c.db.update(agentTask).set({ writing: text }).where(eq(agentTask.id, c.task.id));
+      await c.db
+        .update(agentTask)
+        .set({ writing: withoutMarks(text) })
+        .where(eq(agentTask.id, c.task.id));
     }
     const [calls, reply, usage] = await Promise.all([
       result.toolCalls,
@@ -294,7 +297,7 @@ async function ask(
       result.usage,
     ]);
     return {
-      text,
+      text: withoutMarks(text),
       messages: reply as ModelMessage[],
       tokens: usage.totalTokens ?? 0,
       calls: calls as Reply["calls"],

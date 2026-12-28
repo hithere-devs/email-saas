@@ -12,9 +12,19 @@ import {
 /** Close enough to decide when a conversation gets too long for the model. */
 export const weigh = (messages: unknown) => Math.ceil(JSON.stringify(messages).length / 3.6);
 
-type Part = { type: string; toolCallId?: string; toolName?: string; input?: unknown };
+type Part = {
+  type: string;
+  toolCallId?: string;
+  toolName?: string;
+  input?: unknown;
+  text?: string;
+};
 const parts = (message: ModelMessage) =>
   (Array.isArray(message.content) ? message.content : []) as Part[];
+
+/** Some models leave marks of their own format in the text, like <｜DSML｜function_calls. */
+export const withoutMarks = (text: string) =>
+  text.replace(/\s*<｜DSML｜[\s\S]*$/, "").replace(/<｜[^\n>]*>?/g, "");
 
 /** Tool calls that have no result yet. */
 export function openCalls(messages: ModelMessage[]) {
@@ -44,9 +54,13 @@ export function renameCalls(messages: ModelMessage[], step: number) {
     Array.isArray(m.content)
       ? ({
           ...m,
-          content: (m.content as Part[]).map((p) =>
-            p.toolCallId ? { ...p, toolCallId: rename(p.toolCallId) } : p,
-          ),
+          content: (m.content as Part[]).flatMap((p) => {
+            if (p.toolCallId) return { ...p, toolCallId: rename(p.toolCallId) };
+            if (p.type !== "text") return p;
+            const text = withoutMarks(p.text ?? "");
+            // Services refuse a message with an empty text in it.
+            return text.trim() ? { ...p, text } : [];
+          }),
         } as ModelMessage)
       : m,
   );
