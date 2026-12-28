@@ -20,6 +20,16 @@ const schema = z.object({
   AI_BASE_URL: optionalUrl,
   AI_MODEL: optional,
   AI_API_KEY: optional,
+  /** The model for the agent. Without these it uses the everyday model above. */
+  AGENT_BASE_URL: optionalUrl,
+  AGENT_MODEL: optional,
+  AGENT_API_KEY: optional,
+  /** How much the agent's model can hold, in tokens. */
+  AGENT_CONTEXT: z.preprocess(blank, z.coerce.number().int().min(8000).default(16_000)),
+  /** Web search: your own SearXNG, or a key for Brave or Tavily. */
+  SEARCH_URL: optionalUrl,
+  BRAVE_API_KEY: optional,
+  TAVILY_API_KEY: optional,
   EMBEDDING_MODEL: optional,
   EMBEDDING_BASE_URL: optionalUrl,
   EMBEDDING_API_KEY: optional,

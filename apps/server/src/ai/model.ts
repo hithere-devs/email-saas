@@ -2,6 +2,7 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { embedMany } from "ai";
 import { EMBEDDING_DIMENSIONS } from "../db/schema";
 import { env } from "../env";
+import { oneAtATime } from "./priority";
 
 /** The configured chat model, or null when this install has none. */
 export function chatModel() {
@@ -15,6 +16,22 @@ export function chatModel() {
     supportsStructuredOutputs: true,
   }).chatModel(AI_MODEL);
 }
+
+/** The model for the agent. It may be another one, because long tasks ask more of a model. */
+export function agentModel() {
+  const { AGENT_BASE_URL, AGENT_MODEL, AGENT_API_KEY, AI_BASE_URL, AI_API_KEY } = env();
+  if (!AGENT_MODEL) return chatModel();
+  const baseURL = AGENT_BASE_URL ?? AI_BASE_URL;
+  if (!baseURL) return null;
+  return createOpenAICompatible({
+    name: "agent",
+    baseURL,
+    apiKey: AGENT_API_KEY ?? (AGENT_BASE_URL ? undefined : AI_API_KEY),
+    includeUsage: true,
+  }).chatModel(AGENT_MODEL);
+}
+/** A model on your own machine does one thing at a time. A service can do several. */
+export const agentAtOnce = () => (oneAtATime(env().AGENT_BASE_URL ?? env().AI_BASE_URL) ? 1 : 6);
 
 export type Embedder = (texts: string[]) => Promise<number[][]>;
 

@@ -1,0 +1,222 @@
+import { and, eq, like, or } from "drizzle-orm";
+import { z } from "zod";
+import { fromLocal, localTime } from "../../ai/clock";
+import { asEmails, clip, quote } from "../../ai/prompt";
+import { activity, attachment, type Lane, message, thread, type Undo } from "../../db/schema";
+import { inView, ownedBy } from "../../mail/access";
+import { listContacts } from "../../mail/contacts";
+import { searchMail } from "../../mail/search";
+import {
+  getThread,
+  listThreads,
+  type ThreadPatch,
+  threadViews,
+  updateThreads,
+} from "../../mail/threads";
+import { agentTool, type Context, short, type Toolbox, ToolProblem } from "../tool";
+
+/** Finds conversations by the short IDs the model was given. */
+export async function findThreads({ db, userId }: Context, refs: string[]) {
+  const wanted = [
+    ...new Set(refs.map((r) => r.replace(/[^\w-]/g, "")).filter((r) => r.length >= 8)),
+  ];
+  if (!wanted.length) return [];
+  return db
+    .select()
+    .from(thread)
+    .where(
+      and(
+        ownedBy(db, userId, thread.mailboxId),
+        or(...wanted.map((ref) => like(thread.id, `${ref.slice(0, 36)}%`))),
+      ),
+    );
+}
+const boxName = ({ boxes }: Context, id: string) =>
+  boxes.length > 1 ? ` mailbox="${quote(boxes.find((b) => b.id === id)?.label ?? "")}"` : "";
+
+const changes = {
+  done: ["Mark done", { status: "done" }],
+  reopen: ["Move back to the inbox", { status: "inbox" }],
+  star: ["Star", { starred: true }],
+  unstar: ["Remove the star", { starred: false }],
+  mark_read: ["Mark read", { unread: false }],
+  mark_unread: ["Mark unread", { unread: true }],
+  move_to_reply: ["Move to Reply", { lane: "reply" }],
+  move_to_waiting: ["Move to Waiting", { lane: "waiting" }],
+  move_to_read: ["Move to Read", { lane: "read" }],
+  move_to_rest: ["Move to Rest", { lane: "rest" }],
+} as const satisfies Record<string, readonly [string, ThreadPatch & { lane?: Lane }]>;
+const kinds = ["label", "snooze", ...Object.keys(changes)];
+const plural = (n: number) => `${n} conversation${n === 1 ? "" : "s"}`;
+
+export const mailTools: Toolbox = {
+  search_mail: agentTool({
+    description:
+      "Search all mail by words. Supports from:, to:, has:attachment, is:unread, before:YYYY-MM-DD and after:YYYY-MM-DD. Gives IDs to use with other tools.",
+    input: z.object({ query: z.string() }),
+    label: ({ query }) => `Searching mail for ${query}`,
+    repeatable: true,
+    run: async (c, { query }) => {
+      const hits = await searchMail(c.db, c.userId, query, {
+        embed: c.embed,
+        limit: 20,
+        mailboxId: c.task.mailboxId ?? undefined,
+      });
+      return (
+        hits
+          .map(
+            (h) =>
+              `<email id="${short(h.threadId)}"${boxName(c, h.mailboxId)} from="${quote(h.from.name)} (${h.from.address})" sent="${localTime(h.sentAt, c.me.timeZone)}" subject="${quote(h.subject)}">${quote(clip(h.text, 400))}</email>`,
+          )
+          .join("\n") || "Nothing found. Try fewer or other words."
+      );
+    },
+  }),
+
+  list_mail: agentTool({
+    description:
+      "List conversations in a place, newest first. Lanes of the inbox: reply (the person must act), waiting (for someone else), read, rest (newsletters, offers). Also snoozed, starred, sent, done, trash.",
+    input: z.object({ place: z.enum(threadViews), page: z.number().int().min(1).optional() }),
+    label: ({ place }) => `Looking through ${place}`,
+    repeatable: true,
+    run: async (c, { place, page = 1 }) => {
+      const mailboxId = c.task.mailboxId ?? undefined;
+      let cursor: { at: Date; id: string } | null | undefined;
+      let found = await listThreads(c.db, c.userId, { view: place, mailboxId });
+      for (let i = 1; i < page && found.nextCursor; i++) {
+        cursor = found.nextCursor;
+        found = await listThreads(c.db, c.userId, { view: place, mailboxId, cursor });
+      }
+      const rows = found.threads.map((t) => {
+        const who = t.people.map((p) => `${p.name} (${p.address})`).slice(0, 3);
+        const due = t.dueAt ? ` due="${localTime(t.dueAt, c.me.timeZone)}"` : "";
+        return `<email id="${short(t.id)}"${boxName(c, t.mailboxId)} with="${quote(who.join(", "))}" last="${localTime(t.lastMessageAt, c.me.timeZone)}"${due} subject="${quote(t.subject)}">${quote(clip(t.ask ?? t.summary ?? t.snippet, 160))}</email>`;
+      });
+      return (
+        `${rows.join("\n") || "Nothing there."}` +
+        (found.nextCursor ? `\nThere is more. Ask for page ${page + 1}.` : "")
+      );
+    },
+  }),
+
+  read_mail: agentTool({
+    description: "Read whole conversations by ID, with their files listed.",
+    input: z.object({ ids: z.array(z.string()).min(1).max(8) }),
+    label: ({ ids }) => `Reading ${plural(ids.length)}`,
+    repeatable: true,
+    run: async (c, { ids }) => {
+      const found = await findThreads(c, ids);
+      const all = await Promise.all(found.map((t) => getThread(c.db, c.userId, t.id)));
+      const length = Math.max(1500, 12_000 / Math.max(1, all.length));
+      return (
+        all
+          .flatMap((t) => {
+            if (!t) return [];
+            const files = t.messages.flatMap((m) => m.attachments).filter((f) => f.downloadable);
+            const list = files.map((f) => `${short(f.id)} ${f.name}`).join("; ");
+            return `Conversation ${short(t.id)}, "${quote(t.subject)}"${list ? `, files: ${quote(list)}` : ""}\n${asEmails(t.messages, c.me.timeZone, 10, length)}`;
+          })
+          .join("\n\n") || "There are no conversations with those IDs."
+      );
+    },
+  }),
+
+  file_mail: agentTool({
+    description:
+      "File conversations: done, reopen, star, unstar, mark_read, mark_unread, label, snooze, or move to a lane. All of it can be undone by the person.",
+    input: z.object({
+      ids: z.array(z.string()).min(1).max(200),
+      change: z.enum(kinds),
+      label: z.string().max(40).optional().describe("For label: its name"),
+      until: z.string().optional().describe("For snooze: YYYY-MM-DDTHH:MM"),
+    }),
+    label: ({ ids, change }) =>
+      `${changes[change as keyof typeof changes]?.[0] ?? (change === "label" ? "Label" : "Snooze")}: ${plural(ids.length)}`,
+    asks: "change",
+    preview: async (c, { ids }) => ({ mail: (await findThreads(c, ids)).map(shown) }),
+    repeatable: true,
+    run: async (c, { ids, change, label, until }) => {
+      const found = await findThreads(c, ids);
+      if (!found.length) throw new ToolProblem("There are no conversations with those IDs.");
+      const simple = changes[change as keyof typeof changes];
+      const wake = until ? fromLocal(until, c.me.timeZone) : null;
+      if (change === "snooze" && !(wake && wake > c.now))
+        throw new ToolProblem("Give a time in the future as until.");
+      if (change === "label" && !label?.trim()) throw new ToolProblem("Give the label a name.");
+      const patchFor = (t: (typeof found)[number]): ThreadPatch =>
+        simple
+          ? simple[1]
+          : change === "snooze"
+            ? { snoozedUntil: wake }
+            : { labels: [...new Set([...t.labels, (label as string).trim()])] };
+      const title = simple?.[0] ?? (change === "snooze" ? "Snoozed" : `Label "${label?.trim()}"`);
+      for (const t of found) {
+        const patch = patchFor(t);
+        await updateThreads(c.db, c.userId, [t.id], patch);
+        const keys = Object.keys(patch).filter((k) => k !== "snoozedUntil") as (keyof Undo)[];
+        const before = Object.fromEntries(keys.map((k) => [k, t[k]])) as Undo;
+        await c.db
+          .insert(activity)
+          .values({ threadId: t.id, text: `${title}, by the agent`, before });
+      }
+      const missing = new Set(ids).size - found.length;
+      return `Done for ${plural(found.length)}.${missing > 0 ? ` ${missing} IDs were not found.` : ""}`;
+    },
+  }),
+
+  trash_mail: agentTool({
+    description: "Move conversations to trash. Only when the person wants them deleted.",
+    input: z.object({ ids: z.array(z.string()).min(1).max(200) }),
+    label: ({ ids }) => `Move ${plural(ids.length)} to trash`,
+    asks: "sending",
+    preview: async (c, { ids }) => ({ mail: (await findThreads(c, ids)).map(shown) }),
+    repeatable: true,
+    run: async (c, { ids }) => {
+      const found = await findThreads(c, ids);
+      if (!found.length) throw new ToolProblem("There are no conversations with those IDs.");
+      await updateThreads(
+        c.db,
+        c.userId,
+        found.map((t) => t.id),
+        { status: "trash" },
+      );
+      return `Moved ${plural(found.length)} to trash.`;
+    },
+  }),
+
+  list_people: agentTool({
+    description:
+      "The people they have written with, by name and address. Filter with part of either.",
+    input: z.object({ filter: z.string().optional() }),
+    label: ({ filter }) => (filter ? `Looking up ${filter}` : "Looking through contacts"),
+    repeatable: true,
+    run: async (c, { filter = "" }) => {
+      const wanted = filter.toLowerCase();
+      const people = await listContacts(c.db, c.userId, c.task.mailboxId ?? undefined);
+      const fit = people.filter((p) => `${p.name} ${p.address}`.toLowerCase().includes(wanted));
+      return (
+        fit
+          .slice(0, 100)
+          .map((p) => `${quote(p.name)} <${p.address}>`)
+          .join("\n") || "Nobody fits."
+      );
+    },
+  }),
+};
+const shown = (t: typeof thread.$inferSelect) => ({
+  id: t.id,
+  subject: t.subject,
+  from: t.people[0]?.name || t.people[0]?.address || "",
+});
+
+/** The files in their mail, found by the short ID that reading a conversation gives. */
+export async function findMailFile(c: Context, ref: string) {
+  const [found] = await c.db
+    .select({ id: attachment.id })
+    .from(attachment)
+    .innerJoin(message, eq(message.id, attachment.messageId))
+    .innerJoin(thread, eq(thread.id, message.threadId))
+    .where(and(inView(c.db, c.userId, undefined, thread.mailboxId), like(attachment.id, `${ref}%`)))
+    .limit(1);
+  return found?.id ?? null;
+}

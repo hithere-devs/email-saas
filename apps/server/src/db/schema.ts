@@ -1,3 +1,4 @@
+import type { ModelMessage } from "ai";
 import { type SQL, sql } from "drizzle-orm";
 import {
   boolean,
@@ -6,6 +7,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  serial,
   text,
   timestamp,
   uniqueIndex,
@@ -329,6 +331,8 @@ export const outgoing = pgTable(
     subject: text("subject").notNull().default(""),
     html: text("html").notNull().default(""),
     fileIds: text("file_ids").array().notNull().default(sql`'{}'::text[]`),
+    /** The task that wrote it, so a batch can be stopped and nobody gets it twice. */
+    taskId: text("task_id"),
     /** The sender chose to be told about opens and link clicks. */
     track: boolean("track").notNull().default(false),
     status: text("status")
@@ -430,4 +434,190 @@ export const preferences = pgTable("preferences", {
   afterFinish: text("after_finish").$type<"next" | "list">().notNull().default("next"),
   /** Set by the browser, so "by 5pm" means 5pm where the person is. */
   timeZone: text("time_zone").notNull().default("UTC"),
+  /** When the agent asks before it acts. New tools and connections always ask. */
+  agentAsks: text("agent_asks").$type<AgentAsks>().notNull().default("sending"),
+  /** The pace for sending many: how many a day, and between which hours. */
+  sendPerDay: integer("send_per_day").notNull().default(100),
+  sendFromHour: integer("send_from_hour").notNull().default(9),
+  sendToHour: integer("send_to_hour").notNull().default(18),
+  sendWeekends: boolean("send_weekends").notNull().default(false),
 });
+
+/*
+ * The agent. A task belongs to the server and not to an open page: everything it knows is in these
+ * tables, so it carries on after a restart and can wait for an answer as long as it takes.
+ */
+
+export type AgentAsks = "always" | "sending" | "never";
+export type TaskStatus = "planned" | "ready" | "working" | "asking" | "done" | "failed" | "stopped";
+export type PlanStep = { text: string; state: "todo" | "doing" | "done" };
+export type Repeat = "day" | "weekday" | "week" | "month";
+
+export const agentTask = pgTable(
+  "agent_task",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** The mailbox in view when it was given. Empty means all of them. */
+    mailboxId: text("mailbox_id").references(() => mailbox.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    status: text("status").$type<TaskStatus>().notNull().default("ready"),
+    /** The conversation the way the model sees it. */
+    messages: jsonb("messages").$type<ModelMessage[]>().notNull().default([]),
+    plan: jsonb("plan").$type<PlanStep[]>().notNull().default([]),
+    /** What the model is writing right now, so the page can show it as it comes. */
+    writing: text("writing").notNull().default(""),
+    error: text("error"),
+    /** The last message of the person that the model has been given. */
+    seen: integer("seen").notNull().default(0),
+    steps: integer("steps").notNull().default(0),
+    tokens: integer("tokens").notNull().default(0),
+    /** For planned tasks: when it starts, and how often it comes back. */
+    startAt: at("start_at"),
+    repeat: text("repeat").$type<Repeat>(),
+    claimedAt: at("claimed_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("agent_task_user_idx").on(t.userId, t.updatedAt.desc()),
+    index("agent_task_status_idx").on(t.status, t.startAt),
+  ],
+);
+
+/** What the person sees of a task, in order: their messages, answers, and each thing it did. */
+export const agentEvent = pgTable(
+  "agent_event",
+  {
+    id: serial("id").primaryKey(),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => agentTask.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"person" | "agent" | "call" | "note">().notNull(),
+    text: text("text").notNull().default(""),
+    /** For what the person added: their files. */
+    fileIds: text("file_ids").array().notNull().default(sql`'{}'::text[]`),
+    callId: text("call_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("agent_event_task_idx").on(t.taskId, t.id)],
+);
+
+export type CallState = "waiting" | "ready" | "working" | "done" | "failed" | "refused";
+
+/** One use of a tool. Saved before it runs, so nothing is done twice after a restart. */
+export const agentCall = pgTable(
+  "agent_call",
+  {
+    id: id(),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => agentTask.id, { onDelete: "cascade" }),
+    /** The name the model gave this call. */
+    toolCallId: text("tool_call_id").notNull(),
+    tool: text("tool").notNull(),
+    input: jsonb("input").$type<unknown>().notNull(),
+    /** In plain words, like "Searching for invoices". */
+    label: text("label").notNull(),
+    state: text("state").$type<CallState>().notNull().default("ready"),
+    /** For calls that need a yes: what would happen. */
+    preview: jsonb("preview").$type<unknown>(),
+    output: text("output"),
+    /** How far a long call has come, like 12 of 100. */
+    progress: jsonb("progress").$type<{ done: number; total: number }>(),
+    createdAt: createdAt(),
+    finishedAt: at("finished_at"),
+  },
+  (t) => [uniqueIndex("agent_call_task_idx").on(t.taskId, t.toolCallId)],
+);
+
+export type Row = Record<string, string>;
+/** Lists the agent works through. Kept outside the conversation, because 100 rows do not fit in it. */
+export const agentTable = pgTable(
+  "agent_table",
+  {
+    id: id(),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => agentTask.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    columns: text("columns").array().notNull(),
+    rows: jsonb("rows").$type<Row[]>().notNull().default([]),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("agent_table_name_idx").on(t.taskId, t.name)],
+);
+
+/** Something to remember in every task. */
+export const agentMemory = pgTable(
+  "agent_memory",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("agent_memory_user_idx").on(t.userId)],
+);
+
+/** A way of working that was saved to be used again. */
+export const agentSkill = pgTable(
+  "agent_skill",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** When to use it. The agent always sees this line, and opens the rest when it fits. */
+    description: text("description").notNull(),
+    instructions: text("instructions").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("agent_skill_name_idx").on(t.userId, t.name)],
+);
+
+/** A tool the agent wrote and the person approved. It runs in a sandbox. */
+export const agentTool = pgTable(
+  "agent_tool",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    /** The inputs by name, each with a short explanation. */
+    inputs: jsonb("inputs").$type<Row>().notNull().default({}),
+    code: text("code").notNull(),
+    /** The only web addresses it may reach. Usually none. */
+    hosts: text("hosts").array().notNull().default(sql`'{}'::text[]`),
+    enabled: boolean("enabled").notNull().default(true),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("agent_tool_name_idx").on(t.userId, t.name)],
+);
+
+/** An outside service whose tools the agent may use, connected through MCP. */
+export const agentConnection = pgTable(
+  "agent_connection",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    /** Encrypted. Never sent to the browser or the model. */
+    secret: text("secret"),
+    enabled: boolean("enabled").notNull().default(true),
+    /** Tools that only read, as the person marked them. Others ask first. */
+    trusted: text("trusted").array().notNull().default(sql`'{}'::text[]`),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("agent_connection_name_idx").on(t.userId, t.name)],
+);

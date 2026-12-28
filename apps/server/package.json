@@ -15,6 +15,7 @@
     "db:migrate": "tsx src/migrate.ts"
   },
   "dependencies": {
+    "@ai-sdk/mcp": "^2.0.122",
     "@ai-sdk/openai-compatible": "^3.0.112",
     "@electric-sql/pglite": "^0.6.4",
     "@electric-sql/pglite-pgvector": "^0.2.0",
@@ -23,10 +24,12 @@
     "ai": "^7.1.21",
     "better-auth": "^1.7.32",
     "drizzle-orm": "^0.45.4",
+    "guarded-fetch": "^0.3.0",
     "hono": "^5.0.6",
     "nodemailer": "^11.4.1",
     "postal-mime": "^4.3.1",
     "postgres": "^4.4.0",
+    "quickjs-emscripten": "^0.32.0",
     "superjson": "^2.2.7",
     "zod": "^4.6.7"
   },

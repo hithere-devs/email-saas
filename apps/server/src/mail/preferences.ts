@@ -14,6 +14,11 @@ export async function getPreferences(db: Db, userId: string): Promise<Preference
       remoteImages: "ask",
       afterFinish: "next",
       timeZone: "UTC",
+      agentAsks: "sending",
+      sendPerDay: 100,
+      sendFromHour: 9,
+      sendToHour: 18,
+      sendWeekends: false,
     };
   const { userId: _, ...rest } = found;
   return rest;
