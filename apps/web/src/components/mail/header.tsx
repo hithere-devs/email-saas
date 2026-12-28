@@ -3,8 +3,9 @@ import { CaretDown } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useEffect, useRef } from "react";
-import { folders, go, lanes, type Place } from "@/lib/routes";
+import { folders, go, isFeaturePlace, lanes, type Place, places } from "@/lib/routes";
 import { useTRPC } from "@/lib/trpc";
+import { useFeatures } from "@/lib/use-features";
 import { Mark } from "../logo";
 import { rowKey, useDesk, type View } from "./desk";
 import { Dot, Switcher } from "./mailbox";
@@ -37,7 +38,9 @@ export function Header({ place, account }: { place: Place; account: React.ReactN
         (card) => !handled.has(rowKey(card)) && !leaving.has(card.id),
       ).length
     : 0;
-  const folder = folders.find((f) => f.id === place);
+  const features = useFeatures();
+  const extra = places.filter((p) => isFeaturePlace(p.id) && features?.[p.id].on);
+  const folder = [...folders, ...extra].find((f) => f.id === place);
   // These have a place of their own only when there is room for it.
   const beyond = place === "tasks" ? "Tasks" : place === "autopilot" ? "Autopilot" : null;
   const shown = only ? [only] : boxes.filter((box) => box.inCombined);
@@ -97,6 +100,12 @@ export function Header({ place, account }: { place: Place; account: React.ReactN
                 {folders.map((f) => (
                   <Menu.Item key={f.id} className="popup-item" onClick={() => go(f.id)}>
                     {f.name}
+                  </Menu.Item>
+                ))}
+                {extra.length > 0 && <Menu.Separator className="my-1 border-t" />}
+                {extra.map((p) => (
+                  <Menu.Item key={p.id} className="popup-item" onClick={() => go(p.id)}>
+                    {p.name}
                   </Menu.Item>
                 ))}
                 <Menu.Separator className="my-1 border-t roomy:hidden" />

@@ -7,6 +7,7 @@ import { agentAtOnce, chatModel, embedder } from "./ai/model";
 import { inBackground, someoneIsWaiting } from "./ai/priority";
 import { getDb } from "./db";
 import { user } from "./db/schema";
+import { featureJobs } from "./features/jobs";
 import { gmailFor } from "./gmail/connect";
 import { syncNext } from "./gmail/sync";
 import { removeLeftoverFiles } from "./mail/files";
@@ -102,12 +103,16 @@ export function startWorker() {
     30_000,
     60_000,
   );
+  const stopFeatures = featureJobs().map(({ name, run, rest }) =>
+    repeat(name, () => run(getDb()), rest, Math.max(rest, 30_000)),
+  );
   return async () => {
     const working = Promise.all(stopTasks.map((stop) => stop()));
     await letGo(getDb());
     await Promise.race([working, new Promise((resolve) => setTimeout(resolve, 2000))]);
     await Promise.all([stopDelivery(), stopSyncing(), stopWatching(), stopReading()]);
     // An AI answer can take a minute. Its claim runs out by itself, so there is no need to wait.
-    await Promise.race([stopThinking(), new Promise((resolve) => setTimeout(resolve, 2000))]);
+    const slow = Promise.all([stopThinking(), ...stopFeatures.map((stop) => stop())]);
+    await Promise.race([slow, new Promise((resolve) => setTimeout(resolve, 2000))]);
   };
 }

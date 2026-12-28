@@ -3,12 +3,16 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { featureList } from "@/lib/features";
 import { recently } from "@/lib/format";
 import { go } from "@/lib/routes";
 import { type Mailbox, useTRPC } from "@/lib/trpc";
+import { useFeatures } from "@/lib/use-features";
 import { useKeys } from "@/lib/use-keys";
 import { usePreferences, useUpdatePreferences } from "@/lib/use-preferences";
 import { ConnectGmail } from "../connect-gmail";
+import { FeatureSettingsPage } from "../features";
+import { FeaturesOverview } from "../features/overview";
 import { AgentPage, MemoryPage, Title, ToolsPage } from "./agent-settings";
 import { Acts } from "./answer";
 import { Options, Setting, SwitchSetting } from "./controls";
@@ -42,6 +46,7 @@ const pages = [
   { id: "general", name: "General" },
   { id: "sending", name: "Sending" },
   { id: "mailboxes", name: "Mailboxes" },
+  { id: "features", name: "Features" },
   { id: "agent", name: "Agent and AI" },
 ] as const;
 const agentPages = [
@@ -55,11 +60,19 @@ export function Settings({ section }: { section: string | null }) {
   const box = boxes.find((b) => b.id === section);
   const page = box
     ? box.id
-    : ([...pages, ...agentPages].find((p) => p.id === section)?.id ?? "general");
+    : ([...pages, ...agentPages, ...featureList].find((p) => p.id === section)?.id ?? "general");
   const order = pages.flatMap((p) => [
     p.id,
-    ...(p.id === "mailboxes" ? boxes : p.id === "agent" ? agentPages : []).map((part) => part.id),
+    ...(p.id === "mailboxes"
+      ? boxes
+      : p.id === "features"
+        ? featureList
+        : p.id === "agent"
+          ? agentPages
+          : []
+    ).map((part) => part.id),
   ]);
+  const feature = featureList.find((f) => f.id === page);
   const step = (by: 1 | -1) => {
     const next = order[order.indexOf(page) + by];
     if (next) go("settings", next, { replace: true });
@@ -93,6 +106,10 @@ export function Settings({ section }: { section: string | null }) {
         </button>
         {box ? (
           <MailboxPage box={box} />
+        ) : feature ? (
+          <FeatureSettingsPage name={feature.id} />
+        ) : page === "features" ? (
+          <FeaturesOverview />
         ) : page === "sending" ? (
           <Sending />
         ) : page === "mailboxes" ? (
@@ -125,6 +142,7 @@ export function Settings({ section }: { section: string | null }) {
 
 function Nav({ page }: { page: string | null }) {
   const { boxes } = useDesk();
+  const features = useFeatures();
   const row = (id: string) =>
     clsx(
       "flex min-h-10 w-full items-center gap-2.5 rounded-r-lg pr-3 pl-5 text-left text-lg wide:pl-10",
@@ -159,6 +177,28 @@ function Nav({ page }: { page: string | null }) {
                       {(box.syncState === "reconnect" || box.failing) && (
                         <span className="text-sm font-semibold text-ember">Needs a look</span>
                       )}
+                      <CaretRight
+                        size={13}
+                        className="ml-auto text-soft wide:hidden"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {p.id === "features" && (
+              <ul className="mb-1">
+                {featureList.map((part) => (
+                  <li key={part.id}>
+                    <button
+                      type="button"
+                      aria-current={part.id === page ? "page" : undefined}
+                      className={clsx(row(part.id), "pl-10! text-base! wide:pl-16!")}
+                      onClick={() => go("settings", part.id)}
+                    >
+                      {part.name}
+                      {features?.[part.id].on && <span className="text-sm text-soft">On</span>}
                       <CaretRight
                         size={13}
                         className="ml-auto text-soft wide:hidden"

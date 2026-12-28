@@ -4,7 +4,17 @@ import clsx from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { coming, personName } from "@/lib/format";
-import { folders, go, hasThreads, lanes, openTask, type Place, useRoute } from "@/lib/routes";
+import {
+  folders,
+  go,
+  hasThreads,
+  isFeaturePlace,
+  lanes,
+  openTask,
+  type Place,
+  places,
+  useRoute,
+} from "@/lib/routes";
 import { readMailbox, saveMailbox } from "@/lib/scope";
 import { isScheduled } from "@/lib/send-later";
 import { withSignature } from "@/lib/signature";
@@ -17,10 +27,12 @@ import {
   useTRPCClient,
 } from "@/lib/trpc";
 import { dropUndo, pushUndo, undo } from "@/lib/undo";
+import { useFeatures } from "@/lib/use-features";
 import { press, useKeys } from "@/lib/use-keys";
 import { usePreferences, useUpdatePreferences } from "@/lib/use-preferences";
 import { useSentNews } from "@/lib/use-sent-news";
 import { useAgent, useTaskActions, useTasksForYou } from "@/lib/use-tasks";
+import { FeaturePage } from "../features";
 import { Autopilot } from "./autopilot";
 import type { Draft } from "./composer";
 import { Countdown } from "./countdown";
@@ -56,8 +68,9 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
   const trpc = useTRPC();
   const client = useTRPCClient();
   const queryClient = useQueryClient();
-  const { place, threadId, section, task, page } = useRoute();
+  const { place, threadId, section, part, task, page } = useRoute();
   const preferences = usePreferences();
+  const features = useFeatures();
   useSentNews();
   const { data: server } = useQuery(
     trpc.server.queryOptions(undefined, { staleTime: Number.POSITIVE_INFINITY }),
@@ -286,6 +299,9 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
     ...folders.map((folder) => ({ name: `Go to ${folder.name}`, run: () => go(folder.id) })),
     { name: "Autopilot and rules", run: () => go("autopilot") },
     { name: "Tasks", run: () => go("tasks") },
+    ...places.flatMap(({ id, name }) =>
+      isFeaturePlace(id) && features?.[id].on ? [{ name: `Go to ${name}`, run: () => go(id) }] : [],
+    ),
     ...(agent ? [{ name: "Give the agent a task", run: () => setView({ kind: "tell" }) }] : []),
     ...(pressing
       ? [{ name: `Open the task "${pressing.title}"`, keys: "Q", run: () => showTask(pressing.id) }]
@@ -385,6 +401,8 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
               <TaskPage key={`${page.task} ${page.list ?? page.call}`} {...page} />
             ) : place === "tasks" ? (
               <Tasks open={task} news={forYou.news} />
+            ) : isFeaturePlace(place) ? (
+              <FeaturePage key={place} name={place} part={part} />
             ) : place === "settings" ? (
               <Settings section={section} />
             ) : (

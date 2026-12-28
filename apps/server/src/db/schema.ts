@@ -7,20 +7,13 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   serial,
   text,
-  timestamp,
   uniqueIndex,
   vector,
 } from "drizzle-orm/pg-core";
-
-const id = () =>
-  text("id")
-    .primaryKey()
-    .$defaultFn(() => crypto.randomUUID());
-const at = (name: string) => timestamp(name, { withTimezone: true });
-const createdAt = () => at("created_at").notNull().defaultNow();
-const updatedAt = () => at("updated_at").notNull().defaultNow();
+import { at, bytes, createdAt, id, updatedAt } from "./columns";
 
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
@@ -283,12 +276,6 @@ export const message = pgTable(
   ],
 );
 
-const bytes = customType<{ data: Buffer; driverData: Uint8Array | string }>({
-  dataType: () => "bytea",
-  fromDriver: (value) =>
-    typeof value === "string" ? Buffer.from(value.replace(/^\\x/, ""), "hex") : Buffer.from(value),
-});
-
 /** Files people add to mail they send. Ones that never left are removed after two days. */
 export const file = pgTable(
   "file",
@@ -480,6 +467,22 @@ export const preferences = pgTable("preferences", {
   sendWeekends: boolean("send_weekends").notNull().default(false),
 });
 
+/** Features the person can turn on and set up. No row means off, with the usual settings. */
+export const feature = pgTable(
+  "feature",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    on: boolean("on").notNull().default(false),
+    /** Only what was changed. The rest comes from the feature's own defaults. */
+    settings: jsonb("settings").$type<Record<string, unknown>>().notNull().default({}),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.name] })],
+);
+
 /*
  * The agent. A task belongs to the server and not to an open page: everything it knows is in these
  * tables, so it carries on after a restart and can wait for an answer as long as it takes.
@@ -658,3 +661,14 @@ export const agentConnection = pgTable(
   },
   (t) => [uniqueIndex("agent_connection_name_idx").on(t.userId, t.name)],
 );
+
+/* The tables of each feature live beside each other in their own files. */
+
+export * from "./features/calendar";
+export * from "./features/documents";
+export * from "./features/followups";
+export * from "./features/health";
+export * from "./features/people";
+export * from "./features/phone";
+export * from "./features/services";
+export * from "./features/team";

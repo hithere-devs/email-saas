@@ -6,6 +6,7 @@ import { forPerson } from "../ai/priority";
 import { clip } from "../ai/prompt";
 import type { Db } from "../db";
 import { agentCall, agentEvent, agentMemory, agentSkill, agentTask, mailbox } from "../db/schema";
+import { featureTools } from "../features/tools";
 import { listFiles } from "../mail/files";
 import { getPreferences } from "../mail/preferences";
 import { makeRoom, openCalls, renameCalls, results, withoutMarks } from "./history";
@@ -118,10 +119,11 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
       signal.throwIfAborted();
       if (!(await stillWanted(db, task.id))) return;
 
-      const [prefs, own, made, memories, skills] = await Promise.all([
+      const [prefs, own, made, extra, memories, skills] = await Promise.all([
         getPreferences(db, userId),
         db.select().from(mailbox).where(eq(mailbox.userId, userId)).orderBy(asc(mailbox.createdAt)),
         madeTools(db, userId),
+        featureTools(db, userId),
         db.select().from(agentMemory).where(eq(agentMemory.userId, userId)),
         db.select().from(agentSkill).where(eq(agentSkill.userId, userId)),
       ]);
@@ -138,7 +140,7 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
         now: now(),
         ...rest,
       };
-      const tools: Toolbox = { ...builtIn, ...made, ...services.tools };
+      const tools: Toolbox = { ...builtIn, ...extra, ...made, ...services.tools };
 
       // First everything the model asked for.
       const open = openCalls(task.messages);

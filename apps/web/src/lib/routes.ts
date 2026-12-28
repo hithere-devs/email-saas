@@ -22,19 +22,32 @@ const screens = [
   { id: "autopilot", name: "Autopilot", empty: "" },
   { id: "tasks", name: "Tasks", empty: "" },
   { id: "settings", name: "Settings", empty: "" },
+  // Pages of features. They are only in the menus while the feature is on.
+  { id: "followups", name: "Follow-ups", empty: "" },
+  { id: "calendar", name: "Calendar", empty: "" },
+  { id: "people", name: "People", empty: "" },
+  { id: "health", name: "Sender health", empty: "" },
+  { id: "team", name: "Shared mailboxes", empty: "" },
 ] as const;
 
 export const places = [...screens, ...lanes, ...folders];
 export type LaneId = (typeof lanes)[number]["id"];
 export type Place = (typeof places)[number]["id"];
 /** Places that are a list of conversations the server can page through. */
-export type ListPlace = Exclude<Place, "today" | "autopilot" | "tasks" | "settings" | "drafts">;
+export type ListPlace = Exclude<
+  (typeof lanes)[number] | (typeof folders)[number],
+  { id: "drafts" }
+>["id"];
+export type FeaturePlace = "followups" | "calendar" | "people" | "health" | "team";
+const featurePlaces: Place[] = ["followups", "calendar", "people", "health", "team"];
+export const isFeaturePlace = (place: Place): place is FeaturePlace =>
+  featurePlaces.includes(place);
 
 export const isLane = (place: Place): place is LaneId => lanes.some((lane) => lane.id === place);
 
 /** Places that show conversations. The others use the second part of the address for themselves. */
 export const hasThreads = (place: Place) =>
-  place !== "autopilot" && place !== "settings" && place !== "tasks";
+  place !== "autopilot" && place !== "settings" && place !== "tasks" && !isFeaturePlace(place);
 
 /** The address bar is the only record of where you are, so Back and reload always work. */
 export function useRoute() {
@@ -46,6 +59,8 @@ export function useRoute() {
     threadId: hasThreads(place) ? (part ?? null) : null,
     /** Which page of the settings is open. */
     section: place === "settings" ? (part ?? null) : null,
+    /** What is open on the page of a feature, such as a person. */
+    part: isFeaturePlace(place) ? (part ?? null) : null,
     /** The task that is open on your side. */
     task: task ?? null,
     /** Something of a task that fills the page: a list it made, or emails to look through. */

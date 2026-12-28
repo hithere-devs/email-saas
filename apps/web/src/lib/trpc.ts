@@ -19,6 +19,7 @@ export type RulePreview = Outputs["previewRule"];
 export type Lane = ThreadRow["lane"];
 export type Mailbox = Outputs["mailboxes"][number];
 export type MailboxColor = Mailbox["color"];
+export type Features = Outputs["features"];
 export type Preferences = Outputs["preferences"];
 export type Notice = Outputs["today"]["notices"][number];
 export type MailFile = Outgoing["files"][number];

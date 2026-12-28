@@ -9,6 +9,7 @@ import { forPerson } from "../ai/priority";
 import { signUpsOpen } from "../auth";
 import { mailbox, mailboxColors, rule, thread } from "../db/schema";
 import { googleEnabled, sampleMailboxEnabled } from "../env";
+import { featureRoutes } from "../features/routes";
 import { GmailError } from "../gmail/client";
 import { ConnectProblem, connectGmail, revokeGoogle } from "../gmail/connect";
 import { findMailbox, ownedBy, updateMailbox } from "../mail/access";
@@ -80,6 +81,7 @@ function modelFailed(cause: unknown) {
 
 export const appRouter = router({
   ...agentRoutes,
+  ...featureRoutes,
 
   /** What a visitor may know before signing in. */
   welcome: publicProcedure.query(async () => {
