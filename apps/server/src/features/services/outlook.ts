@@ -434,6 +434,13 @@ export function outlookService(
       try {
         if (answer) await client.update(draft.id, content);
         for (const file of files) await client.attach(draft.id, file);
+        // Outlook takes no calendar part of its own, and reads one that is attached.
+        if (mail.calendar)
+          await client.attach(draft.id, {
+            name: mail.calendar.method === "REQUEST" ? "invite.ics" : "answer.ics",
+            mimeType: `text/calendar; method=${mail.calendar.method}; charset=utf-8`,
+            data: Buffer.from(mail.calendar.ics),
+          });
       } catch (error) {
         // Nothing has left yet, so nothing half-finished stays behind in Outlook's drafts.
         await client.remove(draft.id).catch(() => {});

@@ -30,6 +30,8 @@ export type ParsedMessage = {
   rfcId: string | null;
   references: string | null;
   files: ParsedFile[];
+  /** An invitation, or an answer to one, for the calendar. */
+  calendar?: string | null;
   /** Set when a mail server reports that something did not arrive. */
   report: Report[];
 };
@@ -91,6 +93,7 @@ export function parseMessage(message: GmailMessage): ParsedMessage {
   const files: ParsedFile[] = [];
   let automated =
     sentByProgram(top) || /^mailer-daemon@/i.test(people(header(top, "from"))[0]?.address ?? "");
+  let calendar: string | null = null;
   const isReport = /report-type="?delivery-status/i.test(header(top, "content-type"));
   const fields: string[] = [];
 
@@ -99,6 +102,8 @@ export function parseMessage(message: GmailMessage): ParsedMessage {
     const contentId = header(part, "content-id").replace(/^<|>$/g, "") || null;
     const attached = /^attachment/i.test(header(part, "content-disposition"));
     automated ||= fromCalendar(part, type);
+    if (type === "text/calendar" && part.body?.data && !attached)
+      calendar ??= clean(decodeBody(part)).slice(0, 500_000);
     if (type === "message/delivery-status") {
       // Gmail gives the lines of this part as text, or as the headers of the parts below it.
       const collect = (inner: GmailPart) => {
@@ -153,6 +158,7 @@ export function parseMessage(message: GmailMessage): ParsedMessage {
     rfcId: header(top, "message-id").match(/<[^<>\s]+>/)?.[0] ?? null,
     references: ids ? [...new Set(ids)].slice(-30).join(" ") : null,
     files,
+    calendar,
     report:
       isReport || header(top, "x-failed-recipients")
         ? readReport({

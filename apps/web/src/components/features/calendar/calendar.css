@@ -1,0 +1,72 @@
+/*
+ * Events carry the colour of their calendar as a tint, like mailbox names do. Solid means it is
+ * going to happen. Dashed means it still has to be decided.
+ */
+.event {
+  --c: 1;
+  border-radius: 5px;
+  background: light-dark(
+    oklch(0.9 calc(0.065 * var(--c)) var(--h)),
+    oklch(0.41 calc(0.075 * var(--c)) var(--h))
+  );
+  color: light-dark(
+    oklch(0.3 calc(0.08 * var(--c)) var(--h)),
+    oklch(0.95 calc(0.035 * var(--c)) var(--h))
+  );
+  text-align: left;
+}
+.event[data-loose] {
+  background: light-dark(
+    oklch(0.965 calc(0.025 * var(--c)) var(--h)),
+    oklch(0.29 calc(0.035 * var(--c)) var(--h))
+  );
+  outline: 1px dashed
+    light-dark(oklch(0.6 calc(0.12 * var(--c)) var(--h)), oklch(0.72 calc(0.1 * var(--c)) var(--h)));
+  outline-offset: -1px;
+}
+.event[data-held] {
+  background: repeating-linear-gradient(
+    -45deg,
+    light-dark(
+        oklch(0.93 calc(0.045 * var(--c)) var(--h)),
+        oklch(0.35 calc(0.05 * var(--c)) var(--h))
+      )
+      0 6px,
+    light-dark(
+        oklch(0.97 calc(0.02 * var(--c)) var(--h)),
+        oklch(0.28 calc(0.03 * var(--c)) var(--h))
+      )
+      6px 12px
+  );
+}
+.event[data-over] {
+  opacity: 0.62;
+}
+.event[data-declined] {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.event:hover {
+  box-shadow: inset 0 0 0 100vmax color-mix(in oklab, var(--ink) 6%, transparent);
+}
+.event[aria-current="true"] {
+  outline: 2px solid var(--ink);
+  outline-offset: 0;
+  opacity: 1;
+}
+
+/* The hours. One minute is --m high, so everything on a day is placed by its minutes. */
+.hours {
+  --m: 0.8px;
+  height: calc(1440 * var(--m));
+  background-image: linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+  background-size: 100% calc(60 * var(--m));
+}
+@media (pointer: coarse) {
+  .hours {
+    --m: 1px;
+  }
+}
+.hours-off {
+  background: color-mix(in oklab, var(--hover) 62%, transparent);
+}

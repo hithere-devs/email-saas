@@ -14,6 +14,8 @@ import { may, useClash, usePresence } from "@/lib/team";
 import { type Choice, type Person, type ThreadRow, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
 import { usePreferences } from "@/lib/use-preferences";
+import { useOfferCheck } from "../features/calendar/hooks";
+import { OfferTimes } from "../features/calendar/offer";
 import { FollowUpLine, useHasPlan } from "../features/followups/line";
 import { AnswerFollowUp, type FollowUpChoice } from "../features/followups/picker";
 import { ClashNote } from "../features/team/clash";
@@ -81,6 +83,9 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
   const editor = useRef<AnswerTextHandle>(null);
   const send = useRef<HTMLButtonElement>(null);
   const words = useRef<HTMLInputElement>(null);
+  const offers = useOfferCheck({ threadId: thread.id });
+  const [taken, setTaken] = useState<string | null>(null);
+  const checking = useRef(false);
 
   const waiting = thread.lane === "waiting" && thread.status === "inbox";
   const trpc = useTRPC();
@@ -149,10 +154,21 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
   const trySend = (sendAt?: Date) => {
     if (picked === null || say.isPending || uploading || !current.trim()) return;
     if (editor.current?.fillGap()) return;
-    check(() => {
-      answer({ thread, to, text: current, track, files, sendAt, nudge: waiting, followUp });
-      onAnswered();
-    });
+    const leave = () =>
+      check(() => {
+        answer({ thread, to, text: current, track, files, sendAt, nudge: waiting, followUp });
+        onAnswered();
+      });
+    if (!offers.on) return leave();
+    // Times that were offered may have been taken since they were written.
+    if (checking.current) return;
+    checking.current = true;
+    offers
+      .check(current)
+      .then((problem) => (problem ? setTaken(problem) : leave()))
+      .finally(() => {
+        checking.current = false;
+      });
   };
   const sayIt = () => {
     const wanted = instruction.trim();
@@ -352,7 +368,10 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
                     label={`Reply: ${option.label}`}
                     value={current}
                     readOnly={say.isPending}
-                    onChange={(text) => setTexts((all) => ({ ...all, [option.id]: text }))}
+                    onChange={(text) => {
+                      setTaken(null);
+                      setTexts((all) => ({ ...all, [option.id]: text }));
+                    }}
                     onSend={() => trySend()}
                     onLeave={() => send.current?.focus()}
                   />
@@ -397,6 +416,10 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
                       onSend={trySend}
                     />
                     <AttachButton add={attachments.add} />
+                    <OfferTimes
+                      threadId={thread.id}
+                      onInsert={(text) => editor.current?.insert(text)}
+                    />
                     <button
                       type="button"
                       className="btn-icon"
@@ -417,6 +440,11 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
                     </button>
                   </div>
                   <ClashNote {...clash} />
+                  {taken && (
+                    <p role="alert" className="mt-2 font-medium text-pretty text-ember">
+                      {taken}
+                    </p>
+                  )}
                   {track && <TrackNote canTrack={canTrack} />}
                 </FileDrop>
               </li>
@@ -458,6 +486,20 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
           !opened && "max-wide:hidden",
         )}
       >
+        {picked === null && thread.lane === "reply" && to[0] && (
+          <OfferTimes
+            threadId={thread.id}
+            onInsert={(text) => {
+              const [name] = (to[0]?.name ?? "").split(" ");
+              setTexts((all) => ({ ...all, [OWN]: `Hi${name ? ` ${name}` : ""},\n\n${text}` }));
+              setPicked(OWN);
+            }}
+          >
+            <button type="button" className="btn btn-text justify-self-start px-4">
+              Offer times you have free
+            </button>
+          </OfferTimes>
+        )}
         {ai ? (
           <form
             className="flex items-center gap-2 rounded-lg border border-soft pr-1 pl-4 focus-within:outline-2 focus-within:outline-ink"

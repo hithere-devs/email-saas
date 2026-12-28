@@ -1,5 +1,5 @@
 import { getDb } from "../db";
-import type { mailbox, Person } from "../db/schema";
+import type { CalendarPart, mailbox, Person } from "../db/schema";
 import { otherService } from "../features/services/service";
 import { gmailFor } from "../gmail/connect";
 import { gmailService } from "../gmail/sync";
@@ -17,6 +17,8 @@ export type OutgoingMail = {
   files?: { name: string; mimeType: string; data: Buffer }[];
   /** Further lines for the head of the mail, such as how to unsubscribe. */
   headers?: Record<string, string>;
+  /** For mail that calendar programs act on. */
+  calendar?: CalendarPart | null;
   /** Set for replies, so every mail program keeps the conversation together. */
   reply?: {
     rfcId: string | null;

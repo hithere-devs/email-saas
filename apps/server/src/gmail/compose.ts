@@ -1,5 +1,5 @@
 import MailComposer from "nodemailer/lib/mail-composer";
-import type { Person } from "../db/schema";
+import type { CalendarPart, Person } from "../db/schema";
 
 export type RawMail = {
   from: Person;
@@ -18,6 +18,7 @@ export type RawMail = {
   date?: Date;
   /** Gmail reads the Bcc line to know who gets a copy, then removes it. SMTP servers do not. */
   keepBcc?: boolean;
+  calendar?: CalendarPart | null;
 };
 
 /** Writes a standard email as bytes. The library escapes names and subjects, so they cannot add headers. */
@@ -38,6 +39,14 @@ export async function composeRaw(mail: RawMail) {
       contentType: f.mimeType,
       content: f.data,
     })),
+    // Every calendar program looks for this part, next to the text of the mail.
+    ...(mail.calendar && {
+      icalEvent: {
+        method: mail.calendar.method,
+        content: mail.calendar.ics,
+        filename: mail.calendar.method === "REQUEST" ? "invite.ics" : "answer.ics",
+      },
+    }),
     ...(mail.inReplyTo && {
       inReplyTo: mail.inReplyTo,
       references: [mail.references, mail.inReplyTo].filter(Boolean).join(" "),

@@ -16,6 +16,7 @@ import { createContext } from "./api/trpc";
 import { currentUser, getAuth } from "./auth";
 import { getDb } from "./db";
 import { env, webDir } from "./env";
+import { freeNote, rememberOffer, usedTimes } from "./features/calendar/free";
 import { withFileText } from "./features/documents/documents";
 import { optOutPages } from "./features/health/opt-out";
 import { withNotes } from "./features/people/ai";
@@ -103,19 +104,25 @@ app.post("/api/draft", async (c) => {
   const thread = await getThread(db, user.id, threadId);
   const box = thread && (await findMailbox(db, user.id, thread.mailboxId, "answer"));
   if (!thread || !box) return c.text("That conversation no longer exists.", 404);
-  const me = await withNotes(
+  const free = await freeNote(db, user.id);
+  const writer = await withNotes(
     db,
     user.id,
     thread.people,
     await writerFor(db, { ...box, userId: user.id }),
   );
+  const me = { ...writer, freeTimes: free?.text };
   const messages = await withFileText(db, user.id, thread.id, thread.messages);
   return streamEvents<{ type: "text"; text: string }>(async (emit) => {
+    let written = "";
     for await (const part of draftReply(model, { ...thread, messages }, me, instruction, current)
       .stream) {
-      if (part.type === "text-delta" && part.text) emit({ type: "text", text: part.text });
-      else if (part.type === "error") throw part.error;
+      if (part.type === "text-delta" && part.text) {
+        written += part.text;
+        emit({ type: "text", text: part.text });
+      } else if (part.type === "error") throw part.error;
     }
+    if (free) await rememberOffer(db, user.id, { threadId, times: usedTimes(free, [written]) });
   });
 });
 

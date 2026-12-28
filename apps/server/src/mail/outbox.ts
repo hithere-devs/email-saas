@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import {
   attachment,
+  type CalendarPart,
   mailbox,
   message,
   outgoing,
@@ -33,6 +34,7 @@ export type DraftInput = {
   html: string;
   track: boolean;
   fileIds?: string[];
+  calendar?: CalendarPart | null;
 };
 
 export class TooLarge extends Error {}

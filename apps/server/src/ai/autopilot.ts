@@ -2,6 +2,7 @@ import type { LanguageModel } from "ai";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, not, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { activity, mailbox, message, rule, thread } from "../db/schema";
+import { freeNote, rememberOffer, usedTimes } from "../features/calendar/free";
 import { withFileText } from "../features/documents/documents";
 import { hasPlan } from "../features/followups/runs";
 import { withNotes } from "../features/people/ai";
@@ -133,6 +134,8 @@ export async function prepareNext(
           ),
         )
         .orderBy(asc(rule.createdAt));
+  // With the calendar on, answers about meeting use times that are really free.
+  const free = latest.outgoing ? null : await freeNote(db, box.userId, now);
   const answer = await orRelease(
     db,
     found.id,
@@ -140,7 +143,7 @@ export async function prepareNext(
     prepareConversation(
       model,
       { subject: found.subject, messages },
-      me,
+      { ...me, freeTimes: free?.text },
       rules.map((r) => r.text),
       now,
       signal,
@@ -189,6 +192,14 @@ export async function prepareNext(
       .where(eq(thread.id, found.id));
     return true;
   }
+  if (free)
+    await rememberOffer(db, box.userId, {
+      threadId: found.id,
+      times: usedTimes(
+        free,
+        result.choices.map((c) => c.text),
+      ),
+    });
   if (promised)
     await db.insert(activity).values({
       threadId: found.id,

@@ -18,6 +18,8 @@ export type Writer = Person & {
   signature?: string;
   /** What the user noted about the people in this conversation, when they allow that. */
   notes?: string;
+  /** What their calendar allows, while that feature is on. */
+  freeTimes?: string;
 };
 
 export const clip = (text: string, max: number) =>
@@ -54,6 +56,7 @@ export const writingGuide = (me: Writer) =>
       `Facts about them. Never write or offer anything that goes against these, and mention them only when relevant:\n${me.about}`,
     me.notes &&
       `Their private notes about the people in this conversation. Let them guide the tone and what you take care of. Never quote them and never show that there are notes:\n${me.notes}`,
+    me.freeTimes,
     "Never invent a fact, date, price or promise. Where one is needed and unknown, write a gap in square brackets, like [time], for them to fill in.",
   ]
     .filter(Boolean)

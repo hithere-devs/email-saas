@@ -4,10 +4,13 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { textToHtml } from "@/lib/clean-html";
 import { findGap } from "@/lib/gaps";
 import { isUnwritten, swapSignature } from "@/lib/signature";
 import { sayHeld, useClash } from "@/lib/team";
 import { type MailFile, type Person, useTRPC, useTRPCClient } from "@/lib/trpc";
+import { useOfferCheck } from "../features/calendar/hooks";
+import { OfferTimes } from "../features/calendar/offer";
 import { DraftFollowUp } from "../features/followups/picker";
 import { DraftAdvice } from "../features/health/draft-advice";
 import { ClashNote } from "../features/team/clash";
@@ -168,6 +171,7 @@ export function Composer({
     onUpdate: ({ editor }) => change({ html: editor.getHTML() }),
   });
 
+  const offers = useOfferCheck({ threadId: initial.threadId ?? undefined, draftId: initial.id });
   const attachments = useAttachments(initial.files, (files) => change({ files }));
 
   /** Another sender brings its own signature along. */
@@ -188,6 +192,8 @@ export function Composer({
     mutationFn: async (sendAt?: Date) => {
       if (!latest.current.to.length) throw new Error("Add someone to send this to.");
       if (editor && selectGap(editor)) throw new Error("Fill in the gap before you send this.");
+      const taken = offers.on && editor ? await offers.check(editor.getText()) : null;
+      if (taken) throw new Error(taken);
       await save();
       return client.send.mutate({ id: initial.id, sendAt });
     },
@@ -338,6 +344,11 @@ export function Composer({
             />
           )}
           <AttachButton add={attachments.add} />
+          <OfferTimes
+            threadId={initial.threadId}
+            draftId={initial.id}
+            onInsert={(text) => editor?.chain().focus().insertContent(textToHtml(text)).run()}
+          />
           <FormatButton
             label="Bold"
             active={marks?.bold}

@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, like } from "drizzle-orm";
 import { GMAIL_SCOPE, getAuth } from "../auth";
 import type { Db } from "../db";
-import { account, mailbox, mailboxColors, user } from "../db/schema";
+import { account, calendarSource, mailbox, mailboxColors, user } from "../db/schema";
 import { AccessLost, Budget, GmailClient } from "./client";
 import type { Mailbox } from "./sync";
 
@@ -45,7 +45,7 @@ export async function connectGmail(
   clientFor: typeof gmailFor = gmailFor,
 ): Promise<{ id: string }> {
   const signIns = await db
-    .select({ id: account.id })
+    .select({ id: account.id, updatedAt: account.updatedAt })
     .from(account)
     .where(
       and(
@@ -59,8 +59,17 @@ export async function connectGmail(
   // The one that has no mailbox yet is what they just added. Otherwise they renewed one. Going by
   // time alone is not enough, because syncing renews the others in the background.
   const boxOf = (id: string) => boxes.find((b) => b.accountId === id);
+  // Someone may use an address for its calendar only. That one is not a new mailbox, unless they
+  // have just come back from Google with it.
+  const calendars = await db
+    .select({ id: calendarSource.accountId })
+    .from(calendarSource)
+    .where(eq(calendarSource.userId, userId));
+  const [latest] = signIns;
+  const justNow = latest && latest.updatedAt.getTime() > Date.now() - 2 * 60_000;
   const signIn =
-    signIns.find((s) => !boxOf(s.id)) ??
+    signIns.find((s) => !boxOf(s.id) && !calendars.some((c) => c.id === s.id)) ??
+    (justNow && !boxOf(latest.id) ? latest : undefined) ??
     signIns.find((s) => boxOf(s.id)?.syncState === "reconnect") ??
     signIns[0];
   if (!signIn)

@@ -14,6 +14,7 @@ import { listStops, placeInQueue, stopId } from "@/lib/queue";
 import { type TodayCard, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
 import { type Patch, useThreadActions } from "@/lib/use-thread-actions";
+import { NextEvent } from "../features/calendar/next";
 import { PeopleLinks, PersonLink } from "../features/people/person-link";
 import { TeamStrip } from "../features/team";
 import { Act, Acts, Answer } from "./answer";
@@ -130,6 +131,7 @@ export function Today() {
   const later = cards.filter((c) => c.id !== card?.id && cards.indexOf(c) > index).slice(0, 3);
   const top = (
     <>
+      <NextEvent />
       <Notices />
       {progress}
     </>
