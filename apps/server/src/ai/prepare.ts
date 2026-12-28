@@ -91,12 +91,15 @@ const applying = (list: z.infer<typeof judged>[], count: number) =>
 function tidyNotice(
   { notice, noticeUntil }: Pick<z.infer<typeof prepared>, "notice" | "noticeUntil">,
   timeZone: string,
+  sentAt: Date,
 ) {
   const text = notice?.trim() ?? "";
   if (!text || nothing.test(text)) return { notice: null, noticeUntil: null };
+  const until = noticeUntil ? fromLocal(noticeUntil, timeZone) : null;
   return {
     notice: plainDashes(text).slice(0, 140),
-    noticeUntil: noticeUntil ? fromLocal(noticeUntil, timeZone) : null,
+    // Some models give the day of the mail itself, which is no end date.
+    noticeUntil: until && until.getTime() - sentAt.getTime() > 12 * 3_600_000 ? until : null,
   };
 }
 
@@ -128,7 +131,7 @@ export function tidyPrepared(
     summary: raw.summary.trim(),
     dueAt: due && matchWeekday(due, raw.dueSaid ?? "", sentAt, timeZone),
     choices,
-    ...tidyNotice(raw, timeZone),
+    ...tidyNotice(raw, timeZone, sentAt),
     rules: applying(raw.rules, ruleCount),
   };
 }

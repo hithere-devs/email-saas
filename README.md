@@ -132,9 +132,36 @@ You need Docker.
 
 Put a reverse proxy with HTTPS, such as Caddy, in front of it before you open it to the internet. Your mail is in the `mail` Docker volume, so back that up.
 
+Set `SIGN_UPS=off` to keep the server to yourself: the first person can make an account, and after that nobody.
+
+### On AWS, deployed at every push
+
+For one person, on one small server, about $14 a month. You need the [AWS CLI](https://aws.amazon.com/cli/) and the [GitHub CLI](https://cli.github.com), both signed in, and your own copy of this repository.
+
+```bash
+node deploy/setup.mjs --profile <your profile> --region ap-south-2
+```
+
+It creates everything in `deploy/aws.yml` and connects your repository. From then on, a push to `v2` is tested, built and started on the server. When a new version doesn't start, the one before keeps running.
+
+- **HTTPS address** from CloudFront. The server itself takes no connections from the internet, and there is no SSH.
+- **No stored keys.** GitHub gets a short-lived role that only works for the deploy branch.
+- **Your mail** is on an encrypted disk of its own, copied every night and kept for a week. Each deploy also saves the database first.
+- **AI** runs on Amazon Bedrock with the server's own role: Qwen for everyday reading, DeepSeek for the agent. It costs by use, about a tenth of a cent for each email.
+- **Tracking** and **web search** work without further setup.
+
+To add or change a setting, such as a search key, without it showing up anywhere:
+
+```bash
+node deploy/set.mjs BRAVE_API_KEY --profile <your profile> --region ap-south-2
+```
+
+To take everything down: `aws cloudformation delete-stack --stack-name hithere-mail`. A last copy of the mail disk is kept.
+
 ## How it's built
 
 ```
+deploy        One small server on AWS, and the pipeline to it
 apps/web      React 19, Vite, TanStack Router and Query, Tailwind 4, Base UI, TipTap
 apps/relay    Optional: counts opens for an install without a public address
 apps/server   Hono on Node, tRPC, Better Auth, Drizzle, AI SDK

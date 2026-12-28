@@ -1,0 +1,270 @@
+# One small private server for Hithere Mail on AWS.
+#
+#   internet -> CloudFront (HTTPS) -> private connection -> one EC2 machine
+#
+# The machine takes no connections from the internet: no SSH, no open ports. GitHub Actions deploys
+# to it through AWS Systems Manager, with a role that only the deploy branch of this repository gets.
+# Create it with: node deploy/setup.mjs
+Description: Hithere Mail on one small server
+
+Parameters:
+  Repository: { Type: String, Description: "GitHub repository that may deploy, owner/name" }
+  Branch: { Type: String, Default: v2 }
+  InstanceType: { Type: String, Default: t4g.small, Description: An ARM type (t4g) }
+  # A fixed image, because another one would replace the machine at the next change.
+  Image: { Type: "AWS::EC2::Image::Id" }
+  Vpc: { Type: "AWS::EC2::VPC::Id" }
+  Subnet: { Type: "AWS::EC2::Subnet::Id" }
+  Zone: { Type: "AWS::EC2::AvailabilityZone::Name" }
+  # Only CloudFront's own addresses, a list that AWS keeps up to date.
+  CloudFrontAddresses: { Type: String }
+  BedrockRegion: { Type: String, Default: ap-south-1 }
+  CreateGitHubProvider: { Type: String, Default: "no", AllowedValues: ["yes", "no"] }
+
+Conditions:
+  NewProvider: !Equals [!Ref CreateGitHubProvider, "yes"]
+
+Resources:
+  # --- The machine ---
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Hithere Mail, reachable through CloudFront only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - {
+            IpProtocol: tcp,
+            FromPort: 80,
+            ToPort: 80,
+            SourcePrefixListId: !Ref CloudFrontAddresses,
+          }
+      Tags: [{ Key: Name, Value: !Ref "AWS::StackName" }]
+
+  MachineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: ec2.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+      Policies:
+        - PolicyName: app
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: "ecr:GetAuthorizationToken", Resource: "*" }
+              - Effect: Allow
+                Action: ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+                Resource: !GetAtt Images.Arn
+              - Effect: Allow
+                Action: "bedrock:InvokeModel*"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock:${BedrockRegion}::foundation-model/qwen.*"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${BedrockRegion}::foundation-model/deepseek.*"
+              - Effect: Allow
+                Action: ["s3:GetObject", "s3:DeleteObject"]
+                Resource: !Sub "${Transfer.Arn}/*"
+  MachineProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: { Roles: [!Ref MachineRole] }
+
+  # Mail lives on a disk of its own, so the machine can be replaced without losing it.
+  Data:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      AvailabilityZone: !Ref Zone
+      Size: 10
+      VolumeType: gp3
+      Encrypted: true
+      Tags:
+        - { Key: Name, Value: !Sub "${AWS::StackName}-data" }
+        - { Key: Backup, Value: !Ref "AWS::StackName" }
+  DataAttachment:
+    Type: AWS::EC2::VolumeAttachment
+    Properties: { Device: /dev/sdf, InstanceId: !Ref Machine, VolumeId: !Ref Data }
+
+  Machine:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref Image
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref MachineProfile
+      SubnetId: !Ref Subnet
+      SecurityGroupIds: [!Ref Firewall]
+      # Never bills for extra computing time.
+      CreditSpecification: { CPUCredits: standard }
+      # The app runs in a container, which is one step further away.
+      MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 2 }
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 16, VolumeType: gp3, Encrypted: true }
+      Tags: [{ Key: Name, Value: !Ref "AWS::StackName" }]
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          set -euxo pipefail
+          # Room for short peaks, so a small machine does not run out of memory.
+          fallocate -l 2G /swap && chmod 600 /swap && mkswap /swap && swapon /swap
+          echo '/swap none swap sw 0 0' >> /etc/fstab
+          echo 'vm.swappiness=20' > /etc/sysctl.d/90-swap.conf && sysctl --system
+          for i in $(seq 1 120); do [ -b /dev/sdf ] && break; sleep 2; done
+          blkid /dev/sdf || mkfs.ext4 -L hithere /dev/sdf
+          mkdir -p /data
+          echo 'LABEL=hithere /data ext4 defaults,nofail 0 2' >> /etc/fstab
+          mount /data
+          mkdir -p /data/postgres /data/backups /opt/hithere && chmod 700 /data/backups /opt/hithere
+          dnf install -y docker
+          mkdir -p /usr/local/lib/docker/cli-plugins
+          compose=/usr/local/lib/docker/cli-plugins/docker-compose
+          curl -fsSL https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-aarch64 -o $compose
+          echo "e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce  $compose" | sha256sum -c -
+          chmod +x $compose
+          echo '{"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"3"}}' > /etc/docker/daemon.json
+          systemctl enable --now docker
+          touch /opt/hithere/ready
+
+  # A copy of the mail disk every night, kept for a week.
+  Backups:
+    Type: AWS::DLM::LifecyclePolicy
+    Properties:
+      Description: Hithere Mail nightly copies
+      State: ENABLED
+      ExecutionRoleArn: !GetAtt BackupRole.Arn
+      PolicyDetails:
+        ResourceTypes: [VOLUME]
+        TargetTags: [{ Key: Backup, Value: !Ref "AWS::StackName" }]
+        Schedules:
+          - Name: nightly
+            CreateRule: { Interval: 24, IntervalUnit: HOURS, Times: ["21:30"] }
+            RetainRule: { Count: 7 }
+            CopyTags: true
+  BackupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: dlm.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSDataLifecycleManagerServiceRole"
+
+  # --- The way in ---
+  PrivateWay:
+    Type: AWS::CloudFront::VpcOrigin
+    DependsOn: DataAttachment
+    Properties:
+      VpcOriginEndpointConfig:
+        Name: !Ref "AWS::StackName"
+        Arn: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Machine}"
+        HTTPPort: 80
+        HTTPSPort: 443
+        OriginProtocolPolicy: http-only
+        OriginSSLProtocols: [TLSv1.2]
+  Site:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Ref "AWS::StackName"
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_200
+        Origins:
+          - Id: app
+            DomainName: !GetAtt Machine.PrivateDnsName
+            VpcOriginConfig:
+              {
+                VpcOriginId: !GetAtt PrivateWay.Id,
+                OriginReadTimeout: 60,
+                OriginKeepaliveTimeout: 60,
+              }
+        # Nothing personal is ever kept at the edge: caching is off, except for the built files.
+        DefaultCacheBehavior:
+          TargetOriginId: app
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          Compress: true
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # Managed-CachingDisabled
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3 # Managed-AllViewer
+        CacheBehaviors:
+          - PathPattern: /assets/*
+            TargetOriginId: app
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized
+
+  # --- Deploying ---
+  Images:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Ref "AWS::StackName"
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}
+  # For bringing an existing mailbox along. Whatever is in it goes away after a day.
+  Transfer:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        {
+          BlockPublicAcls: true,
+          BlockPublicPolicy: true,
+          IgnorePublicAcls: true,
+          RestrictPublicBuckets: true,
+        }
+      LifecycleConfiguration:
+        Rules: [{ Id: gone, Status: Enabled, ExpirationInDays: 1 }]
+  GitHub:
+    Type: AWS::IAM::OIDCProvider
+    Condition: NewProvider
+    Properties:
+      { Url: "https://token.actions.githubusercontent.com", ClientIdList: [sts.amazonaws.com] }
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: "sts:AssumeRoleWithWebIdentity"
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+                "token.actions.githubusercontent.com:sub": !Sub "repo:${Repository}:ref:refs/heads/${Branch}"
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: "ecr:GetAuthorizationToken", Resource: "*" }
+              - Effect: Allow
+                Action:
+                  - "ecr:BatchCheckLayerAvailability"
+                  - "ecr:BatchGetImage"
+                  - "ecr:CompleteLayerUpload"
+                  - "ecr:GetDownloadUrlForLayer"
+                  - "ecr:InitiateLayerUpload"
+                  - "ecr:PutImage"
+                  - "ecr:UploadLayerPart"
+                Resource: !GetAtt Images.Arn
+              - Effect: Allow
+                Action: "ssm:SendCommand"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Machine}"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-RunShellScript"
+              - { Effect: Allow, Action: "ssm:GetCommandInvocation", Resource: "*" }
+
+Outputs:
+  Address: { Value: !Sub "https://${Site.DomainName}" }
+  Machine: { Value: !Ref Machine }
+  Registry: { Value: !GetAtt Images.RepositoryUri }
+  DeployRole: { Value: !GetAtt DeployRole.Arn }
+  Transfer: { Value: !Ref Transfer }

@@ -50,7 +50,7 @@ export function SignIn() {
               <p className="border-t pt-6 text-soft">Or use an email address and a password.</p>
             </>
           )}
-          <SignInForm />
+          <SignInForm canJoin={data?.signUps ?? false} />
         </div>
       </div>
     </main>

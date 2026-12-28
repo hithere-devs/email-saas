@@ -37,6 +37,8 @@ const schema = z.object({
   EMBEDDING_BASE_URL: optionalUrl,
   EMBEDDING_API_KEY: optional,
   SAMPLE_MAILBOX: optional,
+  /** "off" makes a server private: the first person can join, and after that nobody. */
+  SIGN_UPS: optional,
 });
 
 export const isProduction = process.env.NODE_ENV === "production";

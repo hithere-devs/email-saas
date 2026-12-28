@@ -58,6 +58,8 @@ export function ConnectGmail({
 /** Puts the reasons Google and the sign-in library give into words. */
 export function googleProblem(code: string | null) {
   if (!code) return null;
+  if (/sign_ups_closed|unable_to_create_user/i.test(code))
+    return "This server is private, and that Google account is not connected to it.";
   if (code === "access_denied") return "You stopped at Google, so nothing was connected.";
   if (/not_linked|unable_to_link/.test(code))
     return "There is already an account here with that address. Sign in with its password, then connect Gmail in Settings.";

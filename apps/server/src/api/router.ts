@@ -6,6 +6,7 @@ import { isTimeZone } from "../ai/clock";
 import { aiStatus, chatModel, embedder } from "../ai/model";
 import { compileRule, composeMessage, matchRule, RuleProblem } from "../ai/prepare";
 import { forPerson } from "../ai/priority";
+import { signUpsOpen } from "../auth";
 import { mailbox, mailboxColors, rule, thread } from "../db/schema";
 import { googleEnabled, sampleMailboxEnabled } from "../env";
 import { GmailError } from "../gmail/client";
@@ -81,10 +82,10 @@ export const appRouter = router({
   ...agentRoutes,
 
   /** What a visitor may know before signing in. */
-  welcome: publicProcedure.query(() => ({
-    sampleMailbox: sampleMailboxEnabled(),
-    google: googleEnabled(),
-  })),
+  welcome: publicProcedure.query(async () => {
+    const signUps = await signUpsOpen();
+    return { sampleMailbox: sampleMailboxEnabled() && signUps, google: googleEnabled(), signUps };
+  }),
 
   mailboxes: userProcedure.query(({ ctx }) =>
     ctx.db

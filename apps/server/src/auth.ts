@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError } from "better-auth/api";
 import { anonymous } from "better-auth/plugins/anonymous";
 import { getDb } from "./db";
 import * as schema from "./db/schema";
@@ -7,6 +8,13 @@ import { authSecret, env, googleEnabled, sampleMailboxEnabled } from "./env";
 
 /** Read, label, trash and send. It does not allow deleting mail for good. */
 export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.modify";
+
+/** On a private server only the first person can make an account. */
+export async function signUpsOpen() {
+  if (!/^(off|0|false)$/i.test(env().SIGN_UPS ?? "")) return true;
+  const [someone] = await getDb().select({ id: schema.user.id }).from(schema.user).limit(1);
+  return !someone;
+}
 
 function createAuth() {
   return betterAuth({
@@ -36,6 +44,20 @@ function createAuth() {
         // Linking only happens when a signed-in person asks for it.
         disableImplicitLinking: true,
         allowDifferentEmails: true,
+      },
+    },
+    // Every way of getting an account ends here: a password, Google, or a sample visitor.
+    databaseHooks: {
+      user: {
+        create: {
+          before: async () => {
+            if (!(await signUpsOpen()))
+              throw new APIError("FORBIDDEN", {
+                code: "SIGN_UPS_CLOSED",
+                message: "This server is private. Nobody new can join.",
+              });
+          },
+        },
       },
     },
     // Sample mailbox visitors get a throwaway account. See worker.ts for cleanup.

@@ -2,7 +2,8 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
 
-export function SignInForm() {
+/** `canJoin` is false on a private server, where nobody new can make an account. */
+export function SignInForm({ canJoin }: { canJoin: boolean }) {
   const [creating, setCreating] = useState(false);
   const submit = useMutation({
     mutationFn: async (form: FormData) => {
@@ -70,16 +71,18 @@ export function SignInForm() {
       <button type="submit" className="btn btn-go h-11 text-lg" disabled={submit.isPending}>
         {creating ? "Create account" : "Sign in"}
       </button>
-      <button
-        type="button"
-        className="btn btn-text h-11"
-        onClick={() => {
-          setCreating(!creating);
-          submit.reset();
-        }}
-      >
-        {creating ? "I already have an account" : "Create an account"}
-      </button>
+      {canJoin && (
+        <button
+          type="button"
+          className="btn btn-text h-11"
+          onClick={() => {
+            setCreating(!creating);
+            submit.reset();
+          }}
+        >
+          {creating ? "I already have an account" : "Create an account"}
+        </button>
+      )}
     </form>
   );
 }

@@ -1,21 +1,38 @@
+import { createAmazonBedrock } from "@ai-sdk/amazon-bedrock";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
 import { embedMany } from "ai";
 import { EMBEDDING_DIMENSIONS } from "../db/schema";
 import { env } from "../env";
 import { oneAtATime } from "./priority";
 
+type Service = { baseURL: string; apiKey?: string; name: string };
+/**
+ * Any service that speaks OpenAI's language, or Amazon Bedrock with an address like
+ * bedrock://ap-south-1. That one signs in with the role of the server, so there is no key to keep.
+ */
+function open({ baseURL, apiKey, name }: Service, model: string) {
+  const { protocol, hostname } = new URL(baseURL);
+  if (protocol === "bedrock:")
+    return createAmazonBedrock({
+      region: hostname,
+      credentialProvider: fromNodeProviderChain(),
+    })(model);
+  return createOpenAICompatible({
+    name,
+    baseURL,
+    apiKey,
+    // Sends the expected answer format along, which sorting depends on.
+    supportsStructuredOutputs: name === "ai",
+    includeUsage: true,
+  }).chatModel(model);
+}
+
 /** The configured chat model, or null when this install has none. */
 export function chatModel() {
   const { AI_BASE_URL, AI_MODEL, AI_API_KEY } = env();
   if (!AI_BASE_URL || !AI_MODEL) return null;
-  return createOpenAICompatible({
-    name: "ai",
-    baseURL: AI_BASE_URL,
-    apiKey: AI_API_KEY,
-    // Sends the expected answer format along, which sorting depends on.
-    supportsStructuredOutputs: true,
-    includeUsage: true,
-  }).chatModel(AI_MODEL);
+  return open({ name: "ai", baseURL: AI_BASE_URL, apiKey: AI_API_KEY }, AI_MODEL);
 }
 
 /** The model for the agent. It may be another one, because long tasks ask more of a model. */
@@ -24,12 +41,8 @@ export function agentModel() {
   if (!AGENT_MODEL) return chatModel();
   const baseURL = AGENT_BASE_URL ?? AI_BASE_URL;
   if (!baseURL) return null;
-  return createOpenAICompatible({
-    name: "agent",
-    baseURL,
-    apiKey: AGENT_API_KEY ?? (AGENT_BASE_URL ? undefined : AI_API_KEY),
-    includeUsage: true,
-  }).chatModel(AGENT_MODEL);
+  const apiKey = AGENT_API_KEY ?? (AGENT_BASE_URL ? undefined : AI_API_KEY);
+  return open({ name: "agent", baseURL, apiKey }, AGENT_MODEL);
 }
 /** A model on your own machine does one thing at a time. A service can do several. */
 const agentIsLocal = () => oneAtATime(env().AGENT_BASE_URL ?? env().AI_BASE_URL);
