@@ -1,4 +1,4 @@
-// Shared by setup.mjs and set.mjs: the two command line tools, and the settings of the server.
+// Shared by setup.mjs and set.mjs: the two command line tools, the server and its settings.
 import { execFileSync } from "node:child_process";
 import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,13 +16,9 @@ const run = (tool, args, { input } = {}) =>
     stdio: [input === undefined ? "ignore" : "pipe", "pipe", "inherit"],
   }).trim();
 
-export const aws = (...args) =>
-  run("aws", [
-    ...args,
-    "--region",
-    place.region,
-    ...(place.profile ? ["--profile", place.profile] : []),
-  ]);
+export const awsIn = (region, ...args) =>
+  run("aws", [...args, "--region", region, ...(place.profile ? ["--profile", place.profile] : [])]);
+export const aws = (...args) => awsIn(place.region, ...args);
 export const gh = (...args) => {
   const options = typeof args.at(-1) === "object" ? args.pop() : {};
   return run("gh", args, options);
@@ -80,4 +76,18 @@ export function writeSettings(settings) {
   } finally {
     rmSync(file, { force: true });
   }
+}
+/** Starts the current version again, so it picks up changed settings. */
+export function restart(machine) {
+  execFileSync("bash", [join(import.meta.dirname, "send.sh")], {
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      MACHINE: machine,
+      REGION: place.region,
+      SETTINGS: settingsName(),
+      IMAGE: "",
+      ...(place.profile && { AWS_PROFILE: place.profile }),
+    },
+  });
 }

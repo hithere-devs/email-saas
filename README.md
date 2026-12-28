@@ -156,6 +156,12 @@ To add or change a setting, such as a search key, without it showing up anywhere
 node deploy/set.mjs BRAVE_API_KEY --profile <your profile> --region ap-south-2
 ```
 
+To use your own address, run the setup with `--domain`. It gives you two DNS records to add. Run it again once they are there, and it moves the app over:
+
+```bash
+node deploy/setup.mjs --domain mail.example.com --profile <your profile> --region ap-south-2
+```
+
 To take everything down: `aws cloudformation delete-stack --stack-name hithere-mail`. A last copy of the mail disk is kept.
 
 ## How it's built

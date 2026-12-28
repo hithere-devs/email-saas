@@ -1,12 +1,14 @@
 // Creates your own small server on AWS and connects this repository to it, so every push deploys.
 // Usage: node deploy/setup.mjs --profile <name> --region <region>
 //        Run it again at any time to apply changes in deploy/aws.yml. Settings on the server stay.
+//        --domain mail.example.com puts it on your own address. It says which DNS records to add;
+//        run it again once they are there.
 // Needs the AWS CLI and the GitHub CLI, both signed in.
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { aws, connect, gh, readSettings, writeSettings } from "./aws.mjs";
+import { aws, awsIn, connect, gh, readSettings, restart, writeSettings } from "./aws.mjs";
 
 const { values: options } = parseArgs({
   options: {
@@ -15,6 +17,7 @@ const { values: options } = parseArgs({
     stack: { type: "string", default: "hithere-mail" },
     branch: { type: "string", default: "v2" },
     type: { type: "string", default: "t4g.small" },
+    domain: { type: "string" },
   },
 });
 connect(options);
@@ -95,6 +98,9 @@ if (!exists) {
     `CreateGitHubProvider=${providers.includes("token.actions.githubusercontent.com") ? "no" : "yes"}`,
   );
 }
+const certificate = options.domain && (await certificateFor(options.domain));
+if (certificate?.issued)
+  parameters.push(`Domain=${options.domain}`, `Certificate=${certificate.arn}`);
 console.log(exists ? "Updating the server." : "Creating the server. This takes about ten minutes.");
 aws(
   "cloudformation",
@@ -116,6 +122,12 @@ const outputs = Object.fromEntries(
   ).map((o) => [o.OutputKey, o.OutputValue]),
 );
 
+// The app moves to your own address only once that address leads to it. Until then it stays where
+// it is, so a missing DNS record never takes it offline.
+const before = readSettings();
+const own = outputs.Domain && `https://${outputs.Domain}`;
+const address = own && (before.APP_URL === own || (await leadsHere(own))) ? own : outputs.Address;
+
 // What this computer already uses goes along: the Google connection, and the secret that the saved
 // sign-ins are encrypted with. Values that are on the server already are never replaced.
 const local = existsSync(join(root, ".env")) ? readFileSync(join(root, ".env"), "utf8") : "";
@@ -134,10 +146,11 @@ const settings = {
   AI_BASE_URL: "bedrock://ap-south-1",
   AI_MODEL: "qwen.qwen3-235b-a22b-2507-v1:0",
   AGENT_MODEL: "deepseek.v3.2",
-  ...readSettings(),
-  APP_URL: outputs.Address,
+  ...before,
+  APP_URL: address,
 };
 writeSettings(settings);
+if (before.APP_URL && before.APP_URL !== address) restart(outputs.Machine);
 
 const variable = (name, value) => gh("variable", "set", name, "--body", value);
 const secret = (name, value) => gh("secret", "set", name, { input: value });
@@ -145,14 +158,64 @@ const secret = (name, value) => gh("secret", "set", name, { input: value });
 secret("AWS_DEPLOY_ROLE", outputs.DeployRole);
 secret("AWS_REGISTRY", outputs.Registry);
 secret("AWS_MACHINE", outputs.Machine);
-secret("APP_ADDRESS", outputs.Address);
+secret("APP_ADDRESS", address);
 variable("AWS_REGION", region);
 variable("AWS_SETTINGS", `/${stack}/settings`);
 variable("DEPLOY", "on");
 
 console.log(`
-Your address: ${outputs.Address}
+Your address: ${address}
 Every push to ${branch} now deploys there.
 
-One step is left for you, in the Google console, under Clients: add this redirect address.
-${outputs.Address}/api/auth/callback/google`);
+Google has to know that address. In the Google console, under Clients, add this redirect address:
+${address}/api/auth/callback/google`);
+
+const wanted = options.domain ?? outputs.Domain;
+if (wanted && address !== `https://${wanted}`) {
+  const target = outputs.Address.replace("https://", "");
+  console.log(`
+To move it to ${wanted}, add these DNS records and run this again a few minutes later.
+On Cloudflare, set both to "DNS only".
+${[
+  ...(certificate && !certificate.issued ? [certificate.record] : []),
+  { Name: wanted, Type: "CNAME", Value: target },
+]
+  .map((r) => `  ${r.Type}  ${r.Name}  ->  ${r.Value}`)
+  .join("\n")}`);
+}
+
+/** The free certificate for your own address. Amazon issues it once the DNS record is there. */
+async function certificateFor(domain) {
+  const acm = (...args) => awsIn("us-east-1", "acm", ...args);
+  const list = acm(
+    "list-certificates",
+    "--query",
+    `CertificateSummaryList[?DomainName=='${domain}'&&(Status=='ISSUED'||Status=='PENDING_VALIDATION')].CertificateArn`,
+  );
+  const arn =
+    JSON.parse(list)[0] ??
+    JSON.parse(acm("request-certificate", "--domain-name", domain, "--validation-method", "DNS"))
+      .CertificateArn;
+  for (;;) {
+    const { Certificate } = JSON.parse(acm("describe-certificate", "--certificate-arn", arn));
+    const record = Certificate.DomainValidationOptions?.[0]?.ResourceRecord;
+    if (record) return { arn, record, issued: Certificate.Status === "ISSUED" };
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
+}
+
+async function leadsHere(url) {
+  const health = async (base) => {
+    const answer = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(10_000) });
+    return answer.ok ? answer.text() : null;
+  };
+  // CloudFront needs a moment to know a new address.
+  for (let i = 0; i < 6; i++) {
+    const [there, here] = await Promise.all(
+      [url, outputs.Address].map((base) => health(base).catch(() => null)),
+    );
+    if (there && there === here) return true;
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+  }
+  return false;
+}

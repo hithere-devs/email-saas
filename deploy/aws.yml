@@ -20,9 +20,13 @@ Parameters:
   CloudFrontAddresses: { Type: String }
   BedrockRegion: { Type: String, Default: ap-south-1 }
   CreateGitHubProvider: { Type: String, Default: "no", AllowedValues: ["yes", "no"] }
+  Domain: { Type: String, Default: "", Description: "Your own address, such as mail.example.com" }
+  Certificate:
+    { Type: String, Default: "", Description: Its certificate. CloudFront wants it in us-east-1 }
 
 Conditions:
   NewProvider: !Equals [!Ref CreateGitHubProvider, "yes"]
+  OwnDomain: !Not [!Equals [!Ref Domain, ""]]
 
 Resources:
   # --- The machine ---
@@ -172,6 +176,13 @@ Resources:
         HttpVersion: http2and3
         IPV6Enabled: true
         PriceClass: PriceClass_200
+        Aliases: !If [OwnDomain, [!Ref Domain], !Ref "AWS::NoValue"]
+        ViewerCertificate: !If
+          - OwnDomain
+          - AcmCertificateArn: !Ref Certificate
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - !Ref AWS::NoValue
         Origins:
           - Id: app
             DomainName: !GetAtt Machine.PrivateDnsName
@@ -264,6 +275,7 @@ Resources:
 
 Outputs:
   Address: { Value: !Sub "https://${Site.DomainName}" }
+  Domain: { Condition: OwnDomain, Value: !Ref Domain }
   Machine: { Value: !Ref Machine }
   Registry: { Value: !GetAtt Images.RepositoryUri }
   DeployRole: { Value: !GetAtt DeployRole.Arn }

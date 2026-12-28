@@ -2,12 +2,10 @@
 // The value is typed or pasted without showing up on the screen, in the history or anywhere else.
 // Usage: node deploy/set.mjs BRAVE_API_KEY --profile <name> --region <region>
 //        An empty value removes the setting. Without a name it lists which settings there are.
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
-import { aws, connect, readSettings, writeSettings } from "./aws.mjs";
+import { aws, connect, readSettings, restart, writeSettings } from "./aws.mjs";
 
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
@@ -48,14 +46,4 @@ const machine = aws(
   "--output",
   "text",
 );
-execFileSync("bash", [join(import.meta.dirname, "send.sh")], {
-  stdio: "inherit",
-  env: {
-    ...process.env,
-    MACHINE: machine,
-    REGION: options.region,
-    SETTINGS: `/${options.stack}/settings`,
-    IMAGE: "",
-    ...(options.profile && { AWS_PROFILE: options.profile }),
-  },
-});
+restart(machine);
