@@ -305,8 +305,11 @@ describe("sending", () => {
     });
 
     it("have a limit for each message", async () => {
-      const half = await upload("sam", MAX_FILES_BYTES / 2 + 1);
-      const other = await upload("sam", MAX_FILES_BYTES / 2 + 1);
+      // Only the size is large, because storing real ones takes seconds.
+      const size = MAX_FILES_BYTES / 2 + 1;
+      const half = await upload();
+      const other = await upload();
+      await db.update(file).set({ size });
       await expect(saveDraft(db, "sam", draft({ fileIds: [half.id, other.id] }))).rejects.toThrow(
         "20 MB",
       );
