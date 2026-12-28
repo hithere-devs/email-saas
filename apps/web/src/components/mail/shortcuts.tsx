@@ -11,7 +11,7 @@ const groups: [string, [string, string][]][] = [
       ["E", "Done"],
       ["H", "Snooze"],
       ["J and K", "Next and previous"],
-      ["O", "Show the whole conversation"],
+      ["O", "Open every message"],
     ],
   ],
   [

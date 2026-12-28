@@ -1,15 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import {
-  lead,
-  ownWords,
-  peopleNames,
-  personName,
-  plural,
-  recently,
-  shortTime,
-  silence,
-} from "@/lib/format";
+import { lead, ownWords, peopleNames, personName, plural, recently, silence } from "@/lib/format";
 import { listStops, placeInQueue, stopId } from "@/lib/queue";
 import { type TodayCard, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
@@ -163,10 +154,18 @@ function Card({
 }) {
   const { view } = useDesk();
   const active = view.kind === "context";
-  const [whole, setWhole] = useState(false);
+  const [all, setAll] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
   const done = () => onFinish(card, { status: "done" }, "done", "Marked done");
   const { latest } = card;
+
+  // Fetched ahead, so the next email is there at once.
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const nextId = later[0]?.id;
+  useEffect(() => {
+    if (nextId) queryClient.prefetchQuery(trpc.thread.queryOptions({ id: nextId }));
+  }, [nextId, queryClient, trpc]);
 
   useKeys(
     active
@@ -179,7 +178,7 @@ function Card({
           ArrowLeft: () => onMove(-1),
           e: done,
           h: () => setSnoozing(true),
-          o: () => setWhole((is) => !is),
+          o: () => setAll((is) => !is),
           "#": () => onFinish(card, { status: "trash" }, "done", "Moved to trash"),
         }
       : {},
@@ -203,42 +202,20 @@ function Card({
           summary={card.summary}
         />
         <div className="mt-7">
-          {whole ? (
-            <Whole id={card.id} />
-          ) : (
-            <section className="border-t pt-5" aria-label="Latest message">
-              <p className="flex items-baseline justify-between gap-4 text-soft">
-                <span>
-                  <span className="font-semibold text-ink">
-                    {latest.outgoing ? "You" : personName(latest.from)}
-                  </span>{" "}
-                  wrote
-                </span>
-                <span className="text-sm">{shortTime(latest.sentAt)}</span>
-              </p>
-              <div className="letter mt-2.5 max-h-[60vh] overflow-y-auto whitespace-pre-wrap">
-                {ownWords(latest.text).map((line, index) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: the text of one message never changes order
-                  <p key={index}>{line}</p>
-                ))}
-              </div>
-            </section>
+          <Original card={card} all={all} />
+          {card.messageCount > 1 && (
+            <button
+              type="button"
+              className="link mt-5 inline-flex items-center gap-2"
+              aria-expanded={all}
+              onClick={() => setAll(!all)}
+            >
+              {all ? "Show only the latest message" : `Open all ${card.messageCount} messages`}
+              <span aria-hidden="true" className="key text-soft max-wide:hidden">
+                O
+              </span>
+            </button>
           )}
-          <button
-            type="button"
-            className="link mt-5 inline-flex items-center gap-2"
-            aria-expanded={whole}
-            onClick={() => setWhole(!whole)}
-          >
-            {whole
-              ? "Show only the latest message"
-              : card.messageCount > 1
-                ? `Show the whole conversation, ${plural(card.messageCount, "message")}`
-                : "Show the original email"}
-            <span aria-hidden="true" className="key text-soft max-wide:hidden">
-              O
-            </span>
-          </button>
         </div>
         {(later.length > 0 || skimCount > 0) && (
           <section className="mt-12" aria-label="After this">
@@ -302,13 +279,23 @@ function Card({
   );
 }
 
-/** Every message in the conversation, read in place. */
-function Whole({ id }: { id: string }) {
+/** The email as it was sent, always in view. Earlier messages are one line each until opened. */
+function Original({ card, all }: { card: TodayCard; all: boolean }) {
   const trpc = useTRPC();
-  const { data, isError } = useQuery(trpc.thread.queryOptions({ id }));
-  if (isError) return <p className="border-t pt-5">The conversation did not load. Try again.</p>;
-  if (!data) return <div className="wait mt-5 h-24" role="status" aria-label="Loading" />;
-  return <Messages messages={data.messages} all={data.messages.length < 4} />;
+  const { data, isError } = useQuery(trpc.thread.queryOptions({ id: card.id }));
+  if (data) return <Messages key={String(all)} messages={data.messages} all={all} />;
+  if (!isError) return <div className="wait mt-5 h-24" role="status" aria-label="Loading" />;
+  return (
+    <section className="border-t pt-5">
+      <p className="text-soft">The original did not load, so this is its text.</p>
+      <div className="letter mt-2.5 whitespace-pre-wrap">
+        {ownWords(card.latest.text).map((line, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the text of one message never changes order
+          <p key={index}>{line}</p>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 function Progress({
