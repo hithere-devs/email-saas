@@ -10,14 +10,14 @@ Turn it on in Settings, Features, **Other mail services**. While it is off, noth
 
 Most services want a password made just for this app:
 
-| Service | Where to make it |
-| --- | --- |
-| iCloud | account.apple.com, Sign-In and Security, App-Specific Passwords |
-| Yahoo, AOL | Account security, Generate app password |
-| Fastmail | Settings, Privacy & Security, Manage app passwords. Choose Mail |
-| Zoho Mail | Turn on IMAP in the mail settings. With two-step sign-in, Security, App passwords |
-| GMX, WEB.DE | Allow POP3 and IMAP in the settings. Your usual password works |
-| Yandex | Turn on IMAP, then Security, App passwords |
+| Service     | Where to make it                                                                  |
+| ----------- | --------------------------------------------------------------------------------- |
+| iCloud      | account.apple.com, Sign-In and Security, App-Specific Passwords                   |
+| Yahoo, AOL  | Account security, Generate app password                                           |
+| Fastmail    | Settings, Privacy & Security, Manage app passwords. Choose Mail                   |
+| Zoho Mail   | Turn on IMAP in the mail settings. With two-step sign-in, Security, App passwords |
+| GMX, WEB.DE | Allow POP3 and IMAP in the settings. Your usual password works                    |
+| Yandex      | Turn on IMAP, then Security, App passwords                                        |
 
 Proton and Tuta can't be added. They encrypt mail so that only their own apps can read it. Proton's Bridge app only works on the computer it runs on.
 
