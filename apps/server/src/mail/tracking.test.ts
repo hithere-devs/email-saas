@@ -5,7 +5,15 @@ import { mailbox, tracking, user } from "../db/schema";
 import { queueDraft, saveDraft, sendDue } from "./outbox";
 import type { OutgoingMail } from "./providers";
 import { getThread, listThreads } from "./threads";
-import { addTracking, recordClick, recordOpen } from "./tracking";
+import {
+  addTracking,
+  latestNews,
+  newToken,
+  recordClick,
+  recordOpen,
+  trackingNews,
+  withoutPixels,
+} from "./tracking";
 
 const handle = openEmbedded();
 const { db } = handle;
@@ -56,7 +64,7 @@ const row = async (token = "") =>
 
 describe("tracked mail", () => {
   it("rewrites web links only and adds the image", () => {
-    const result = addTracking(html, "TOKEN", "https://mail.example/");
+    const result = addTracking(html, "TOKEN", { url: "https://mail.example/" });
     expect(result.links.map((l) => l.url)).toEqual([
       "https://a.example/?x=1&y=2",
       "https://b.example",
@@ -64,6 +72,56 @@ describe("tracked mail", () => {
     expect(result.html).toContain('href="https://mail.example/t/TOKEN/0"');
     expect(result.html).toContain('href="mailto:me@x.example"');
     expect(result.html).toContain("https://mail.example/t/TOKEN/open.gif");
+  });
+
+  it("leaves a link alone when its text is an address, because a mismatch looks like fraud", () => {
+    const shown = ["https://a.example/x", "www.a.example", "a.example/page", "<b>a.example</b>"];
+    for (const text of shown) {
+      const mail = `<a href="https://a.example/x">${text}</a>`;
+      expect(addTracking(mail, "T", { url: "https://m.example" }).links, text).toEqual([]);
+    }
+    const plain = '<a href="https://a.example/x">our plan, see 2.4</a>';
+    expect(addTracking(plain, "T", { url: "https://m.example" }).links).toHaveLength(1);
+  });
+
+  it("does not count Gmail and scanners that load pictures in advance, but counts Gmail readers", async () => {
+    const { token = "" } = await send(true);
+    const gmail =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/42.0.2311.135 Safari/537.36 Edge/12.246 Mozilla/5.0";
+    for (const userAgent of [gmail, "Barracuda Sentinel (EE)", "curl/8.1", ""])
+      await recordOpen(db, token, { userAgent, now: later() });
+    expect((await row(token))?.opens).toBe(0);
+    const reader =
+      "Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)";
+    await recordOpen(db, token, { userAgent: reader, now: later() });
+    expect((await row(token))?.opens).toBe(1);
+  });
+
+  it("keeps the history, and tells only the sender what is new", async () => {
+    const before = await latestNews(db, "sam");
+    const { token = "" } = await send(true);
+    const at = [later(), new Date(Date.now() + 120_000)] as const;
+    await recordOpen(db, token, { userAgent: browser, now: at[0] });
+    await recordClick(db, token, 1, { userAgent: browser, now: at[1] });
+    const news = await trackingNews(db, "sam", before);
+    expect(news).toMatchObject([
+      { kind: "open", at: at[0], to: [{ name: "Maya" }] },
+      { kind: "click", at: at[1] },
+    ]);
+    expect(await trackingNews(db, "eve", 0)).toEqual([]);
+    const found = await getThread(db, "sam", news[0]?.threadId ?? "");
+    expect(found?.messages[0]?.tracking?.events).toEqual([
+      { kind: "open", at: at[0], url: null },
+      { kind: "click", at: at[1], url: "https://b.example" },
+    ]);
+  });
+
+  it("removes our picture from quotes, so reading an answer is not an open", () => {
+    const { html: sent } = addTracking("<p>Hi</p>", newToken(), { url: "https://m.example" });
+    const quoted = `<p>Yes!</p><blockquote>${sent}</blockquote><img src="https://x.example/logo.png">`;
+    expect(withoutPixels(quoted)).toBe(
+      '<p>Yes!</p><blockquote><p>Hi</p></blockquote><img src="https://x.example/logo.png">',
+    );
   });
 
   it("leaves mail alone unless the sender asked for tracking", async () => {

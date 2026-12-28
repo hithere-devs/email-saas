@@ -9,6 +9,7 @@ import {
   type Person,
   thread,
   tracking,
+  trackingEvent,
 } from "../db/schema";
 import { htmlToText, toSnippet } from "./html";
 
@@ -530,14 +531,25 @@ export async function createSampleMailbox(
           .returning({ id: message.id });
         if (saved && mail.opens) {
           const last = mail.opens.at(-1);
+          const token = randomBytes(24).toString("base64url");
           await tx.insert(tracking).values({
-            token: randomBytes(24).toString("base64url"),
+            token,
             mailboxId: box.id,
             messageId: saved.id,
             sentAt: mail.sentAt,
             opens: mail.opens.length,
             lastOpenedAt: last === undefined ? null : new Date(now.getTime() - last * HOUR),
           });
+          if (mail.opens.length)
+            await tx.insert(trackingEvent).values(
+              [...mail.opens]
+                .sort((a, b) => b - a)
+                .map((hours) => ({
+                  token,
+                  kind: "open" as const,
+                  at: new Date(now.getTime() - hours * HOUR),
+                })),
+            );
         }
         if (saved && mail.files?.length) {
           await tx.insert(attachment).values(

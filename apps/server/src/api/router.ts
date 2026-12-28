@@ -7,7 +7,7 @@ import { aiStatus, chatModel, embedder } from "../ai/model";
 import { compileRule, composeMessage, matchRule, RuleProblem } from "../ai/prepare";
 import { forPerson } from "../ai/priority";
 import { mailbox, mailboxColors, rule, thread } from "../db/schema";
-import { env, googleEnabled, sampleMailboxEnabled } from "../env";
+import { googleEnabled, sampleMailboxEnabled } from "../env";
 import { GmailError } from "../gmail/client";
 import { ConnectProblem, connectGmail, revokeGoogle } from "../gmail/connect";
 import { findMailbox, ownedBy, updateMailbox } from "../mail/access";
@@ -31,9 +31,11 @@ import {
   TooLarge,
 } from "../mail/outbox";
 import { getPreferences, updatePreferences } from "../mail/preferences";
+import { trackingWay } from "../mail/relay";
 import { createSampleMailbox } from "../mail/sample";
 import { receiveSample } from "../mail/sample-new";
 import { searchMail } from "../mail/search";
+import { countSent, listSent, sentFilters } from "../mail/sent";
 import {
   countThreads,
   getThread,
@@ -43,6 +45,7 @@ import {
   updateThreads,
 } from "../mail/threads";
 import { answerThread, countUnprepared, getToday } from "../mail/today";
+import { canTrack, latestNews, trackingNews } from "../mail/tracking";
 import { publicProcedure, router, userProcedure } from "./trpc";
 
 const person = z.object({ name: z.string().max(200), address: z.email() });
@@ -175,6 +178,7 @@ export const appRouter = router({
           undoSeconds: z.union([z.literal(0), z.literal(10), z.literal(30), z.literal(60)]),
           defaultMailboxId: z.string().nullable(),
           trackByDefault: z.boolean(),
+          tellOpens: z.boolean(),
           remoteImages: z.enum(["ask", "always"]),
           afterFinish: z.enum(["next", "list"]),
           timeZone: z.string().max(60).refine(isTimeZone),
@@ -489,11 +493,33 @@ export const appRouter = router({
     return gone;
   }),
 
+  /** Every sent email with what is known about it: arrived, opened, clicked, answered. */
+  sent: userProcedure
+    .input(
+      view.extend({
+        filter: z.enum(sentFilters).default("all"),
+        cursor: z.object({ at: z.date(), id: z.string() }).nullish(),
+      }),
+    )
+    .query(({ ctx, input }) => listSent(ctx.db, ctx.user.id, input)),
+  /** The same in numbers, for the last 30 days. */
+  sentCounts: userProcedure
+    .input(view.optional())
+    .query(({ ctx, input }) => countSent(ctx.db, ctx.user.id, input?.mailboxId)),
+  /** Opens and clicks after a number, to say so as they happen. Without one: only the latest number. */
+  sentNews: userProcedure
+    .input(z.object({ since: z.number().int().nullable() }))
+    .query(async ({ ctx, input }) => {
+      if (input.since === null) return { last: await latestNews(ctx.db, ctx.user.id), news: [] };
+      const news = await trackingNews(ctx.db, ctx.user.id, input.since);
+      return { last: news.at(-1)?.id ?? input.since, news };
+    }),
+
   /** What this server has been set up to do. */
-  server: userProcedure.query(() => ({
+  server: userProcedure.query(async ({ ctx }) => ({
     ...aiStatus(),
-    // Other people's mail apps cannot reach an address that only exists on this computer.
-    canTrack: !/^(localhost|127\.|\[?::1|0\.0\.0\.0)/.test(new URL(env().APP_URL).hostname),
+    canTrack: canTrack(),
+    tracking: await trackingWay(ctx.db),
   })),
 });
 

@@ -9,7 +9,6 @@ import {
   thread,
   tracking,
 } from "../db/schema";
-import { env } from "../env";
 import { lockMailbox } from "../gmail/sync";
 import { inView, ownedBy } from "./access";
 import { type FileInfo, listFiles, MAX_FILES_BYTES, readFile } from "./files";
@@ -334,7 +333,7 @@ export async function sendDue(
     try {
       const files = await Promise.all(row.fileIds.map((id) => readFile(db, box.userId, id)));
       if (files.includes(null)) throw new Error("An attached file is missing. Add it again.");
-      if (row.track) tracked = await startTracking(db, box.id, row.html, env().APP_URL);
+      if (row.track) tracked = await startTracking(db, box.id, row.html);
       const sent = await providers(box).send({
         ...row,
         from: me,

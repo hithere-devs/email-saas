@@ -6,6 +6,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  serial,
   text,
   timestamp,
   uniqueIndex,
@@ -41,6 +42,14 @@ export const mailboxColors = [
 export type MailboxColor = (typeof mailboxColors)[number];
 /** What a rule may do. Nothing here can send or delete. */
 export type RuleAction = { status?: "done"; lane?: Lane; starred?: true; label?: string };
+/** What a mail server reported about one recipient. Nothing means no problem was reported. */
+export type Delivery = {
+  address: string;
+  state: "failed" | "delayed";
+  /** In plain words. */
+  reason: string;
+  at: string;
+};
 export type NoticeState = "new" | "shelf" | "gone";
 export type ThreadStatus = "inbox" | "done" | "trash";
 
@@ -255,6 +264,8 @@ export const message = pgTable(
     references: text("references"),
     /** Gmail's labels on this message. The state of a thread is worked out from these. */
     remoteLabels: text("remote_labels").array().notNull().default(sql`'{}'::text[]`),
+    /** For sent mail: who did not get it, and why. */
+    delivery: jsonb("delivery").$type<Delivery[]>().notNull().default([]),
     search: tsvector("search").generatedAlwaysAs(
       (): SQL => sql`setweight(to_tsvector('english'::regconfig, ${message.subject}), 'A') ||
         setweight(to_tsvector('simple'::regconfig, coalesce(${message.from}->>'name', '') || ' ' || coalesce(${message.from}->>'address', '')), 'A') ||
@@ -375,6 +386,31 @@ export const tracking = pgTable(
   ],
 );
 
+/** Each open and click, so the history of a message can be shown. Only times are kept. */
+export const trackingEvent = pgTable(
+  "tracking_event",
+  {
+    id: serial("id").primaryKey(),
+    token: text("token")
+      .notNull()
+      .references(() => tracking.token, { onDelete: "cascade" }),
+    kind: text("kind").$type<"open" | "click">().notNull(),
+    /** Which link, for clicks. */
+    link: integer("link"),
+    at: at("at").notNull(),
+  },
+  (t) => [index("tracking_event_token_idx").on(t.token, t.at)],
+);
+
+/** How far the tracking relay has been read. One row for each relay address. */
+export const relay = pgTable("relay", {
+  url: text("url").primaryKey(),
+  cursor: text("cursor").notNull().default(""),
+  readAt: at("read_at"),
+  /** Set while it does not answer, for the person to see. */
+  problem: text("problem"),
+});
+
 export const rule = pgTable(
   "rule",
   {
@@ -426,6 +462,8 @@ export const preferences = pgTable("preferences", {
     onDelete: "set null",
   }),
   trackByDefault: boolean("track_by_default").notNull().default(false),
+  /** Says so in the app when someone opens or clicks. */
+  tellOpens: boolean("tell_opens").notNull().default(true),
   remoteImages: text("remote_images").$type<"ask" | "always">().notNull().default("ask"),
   afterFinish: text("after_finish").$type<"next" | "list">().notNull().default("next"),
   /** Set by the browser, so "by 5pm" means 5pm where the person is. */

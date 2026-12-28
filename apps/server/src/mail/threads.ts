@@ -147,6 +147,8 @@ export async function getThread(db: Db, userId: string, id: string) {
       cc: message.cc,
       sentAt: message.sentAt,
       outgoing: message.outgoing,
+      /** Who did not get it, and why. */
+      delivery: message.delivery,
       html: message.html,
       text: message.text,
       unsubscribeUrl: message.unsubscribeUrl,
