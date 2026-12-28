@@ -1,6 +1,22 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  not,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Db } from "../db";
 import { mailbox, message, type Person, thread } from "../db/schema";
+import { hasPlan } from "../features/followups/runs";
+import { chooseFor } from "../features/followups/start";
 import { inView } from "./access";
 import { toRead } from "./autopilot-rules";
 import { signatureHtml, textToHtml } from "./html";
@@ -95,7 +111,14 @@ export async function getToday(
     db
       .select(columns)
       .from(thread)
-      .where(and(here, eq(thread.lane, "waiting"), sql`jsonb_array_length(${thread.choices}) > 0`))
+      .where(
+        and(
+          here,
+          eq(thread.lane, "waiting"),
+          sql`jsonb_array_length(${thread.choices}) > 0`,
+          not(hasPlan),
+        ),
+      )
       .orderBy(desc(thread.lastMessageAt))
       .limit(50),
     db
@@ -161,7 +184,15 @@ export async function answerThread(
     track = false,
     fileIds = [],
     sendAt,
-  }: { threadId: string; text: string; track?: boolean; fileIds?: string[]; sendAt?: Date },
+    followUp,
+  }: {
+    threadId: string;
+    text: string;
+    track?: boolean;
+    fileIds?: string[];
+    sendAt?: Date;
+    followUp?: Parameters<typeof chooseFor>[3];
+  },
 ) {
   const [found] = await db
     .select({
@@ -191,6 +222,7 @@ export async function answerThread(
     fileIds,
   });
   if (!saved) return null;
+  if (followUp) await chooseFor(db, userId, id, followUp);
   const queued = await queueDraft(db, userId, id, sendAt);
   return queued?.sendAt ? { id, sendAt: queued.sendAt } : null;
 }

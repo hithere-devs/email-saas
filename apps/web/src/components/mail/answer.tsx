@@ -12,6 +12,8 @@ import { withSignature } from "@/lib/signature";
 import { type Choice, type Person, type ThreadRow, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
 import { usePreferences } from "@/lib/use-preferences";
+import { FollowUpLine } from "../features/followups/line";
+import { AnswerFollowUp, type FollowUpChoice } from "../features/followups/picker";
 import { AnswerText, type AnswerTextHandle } from "./answer-text";
 import { AttachButton, FileDrop, FileList, useAttachments } from "./attachments";
 import { Composer, type Draft } from "./composer";
@@ -59,6 +61,7 @@ export function Answer({
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [trackChoice, setTrack] = useState<boolean | null>(null);
   const track = trackChoice ?? trackByDefault;
+  const [followUp, setFollowUp] = useState<FollowUpChoice | null>(null);
   const [later, setLater] = useState(false);
   const attachments = useAttachments([]);
   const { files, busy: uploading } = attachments;
@@ -132,7 +135,7 @@ export function Answer({
   const trySend = (sendAt?: Date) => {
     if (picked === null || say.isPending || uploading || !current.trim()) return;
     if (editor.current?.fillGap()) return;
-    answer({ thread, to, text: current, track, files, sendAt, nudge: waiting });
+    answer({ thread, to, text: current, track, files, sendAt, nudge: waiting, followUp });
     onAnswered();
   };
   const sayIt = () => {
@@ -212,6 +215,7 @@ export function Answer({
             </button>
           </p>
         )}
+        <FollowUpLine threadId={thread.id} className="px-4 pb-3" />
         {unfinished && picked === null && (
           <button
             type="button"
@@ -286,7 +290,19 @@ export function Answer({
                     </p>
                   )}
                   <FileList attachments={attachments} />
-                  <div className="mt-4 flex flex-wrap items-center gap-1">
+                  <div className="mt-4 -ml-1.5">
+                    <AnswerFollowUp
+                      letter={{
+                        mailboxId: thread.mailboxId,
+                        threadId: thread.id,
+                        to,
+                        html: textToHtml(current),
+                      }}
+                      choice={followUp}
+                      onChange={setFollowUp}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
                     <SendButton
                       ref={send}
                       keys="Enter"

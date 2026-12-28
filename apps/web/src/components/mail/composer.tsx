@@ -7,6 +7,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { findGap } from "@/lib/gaps";
 import { isUnwritten, swapSignature } from "@/lib/signature";
 import { type MailFile, type Person, useTRPC, useTRPCClient } from "@/lib/trpc";
+import { DraftFollowUp } from "../features/followups/picker";
+import { DraftAdvice } from "../features/health/draft-advice";
 import { TrackNote } from "./answer";
 import { AttachButton, FileDrop, FileList, useAttachments } from "./attachments";
 import { useDesk } from "./desk";
@@ -305,6 +307,8 @@ export function Composer({
             {(send.error ?? keep.error)?.message}
           </p>
         )}
+        <DraftAdvice draft={draft} />
+        <DraftFollowUp draft={draft} save={save} />
         <div className="flex flex-wrap items-center gap-0.5">
           {saveOnly ? (
             <button

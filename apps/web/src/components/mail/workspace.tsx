@@ -366,22 +366,24 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
         leaving,
         announce,
         resume,
-        answer: ({ thread, to, text, track, files, sendAt, nudge }) => {
+        answer: ({ thread, to, text, track, files, sendAt, nudge, followUp }) => {
           desk.handle(thread, nudge ? "nudged" : "answered");
           const fileIds = files.map((file) => file.id);
-          client.answer.mutate({ threadId: thread.id, text, track, sendAt, fileIds }).then(
-            (sent) => announce({ id: sent.id, to, sendAt: sent.sendAt }),
-            () => {
-              unhandle(thread.id);
-              toast("That reply was not saved, so it won't be sent.", {
-                duration: 20_000,
-                action: {
-                  label: "Go back to it",
-                  onClick: () => latest.current.resume({ threadId: thread.id, text }),
-                },
-              });
-            },
-          );
+          client.answer
+            .mutate({ threadId: thread.id, text, track, sendAt, fileIds, followUp })
+            .then(
+              (sent) => announce({ id: sent.id, to, sendAt: sent.sendAt }),
+              () => {
+                unhandle(thread.id);
+                toast("That reply was not saved, so it won't be sent.", {
+                  duration: 20_000,
+                  action: {
+                    label: "Go back to it",
+                    onClick: () => latest.current.resume({ threadId: thread.id, text }),
+                  },
+                });
+              },
+            );
         },
       }}
     >

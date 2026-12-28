@@ -11,6 +11,7 @@ import {
   tracking,
   trackingEvent,
 } from "../db/schema";
+import { addSampleSending } from "../features/sample-sending";
 import { htmlToText, toSnippet } from "./html";
 
 /*
@@ -472,6 +473,7 @@ export async function createSampleMailbox(
       .returning({ id: mailbox.id });
     if (!box) throw new Error("Could not create the sample mailbox.");
 
+    const made: { id: string; subject: string; people: Person[] }[] = [];
     for (const talk of conversations(now)) {
       const mails = talk.mails.map((mail) => ({
         ...mail,
@@ -511,8 +513,9 @@ export async function createSampleMailbox(
           noticeState: talk.notice ? ("new" as const) : null,
           sortedBy: "model",
         })
-        .returning({ id: thread.id });
+        .returning({ id: thread.id, subject: thread.subject, people: thread.people });
       if (!created) continue;
+      made.push(created);
       for (const mail of mails) {
         const [saved] = await tx
           .insert(message)
@@ -563,6 +566,7 @@ export async function createSampleMailbox(
         }
       }
     }
+    if (!another) await addSampleSending(tx as unknown as Db, userId, box.id, made, now);
     return box.id;
   });
 }
