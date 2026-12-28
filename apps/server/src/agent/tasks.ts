@@ -11,7 +11,7 @@ import {
   type TaskStatus,
   thread,
 } from "../db/schema";
-import { ownedBy } from "../mail/access";
+import { may } from "../mail/access";
 import { listFiles } from "../mail/files";
 import { saveConnection } from "./mcp";
 import type { Task } from "./tool";
@@ -231,7 +231,7 @@ async function mailIn(db: Db, userId: string, texts: string[]) {
   const rows = await db
     .select({ id: thread.id, subject: thread.subject, people: thread.people })
     .from(thread)
-    .where(and(ownedBy(db, userId, thread.mailboxId), inArray(sql`left(${thread.id}, 8)`, refs)));
+    .where(and(may(userId, "read", thread.mailboxId), inArray(sql`left(${thread.id}, 8)`, refs)));
   return rows.map((t) => ({
     ref: t.id.slice(0, 8),
     threadId: t.id,

@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { writerFor } from "../ai/autopilot";
 import { isTimeZone } from "../ai/clock";
@@ -12,11 +12,12 @@ import { googleEnabled, sampleMailboxEnabled } from "../env";
 import { featureRoutes } from "../features/routes";
 import { GmailError } from "../gmail/client";
 import { ConnectProblem, connectGmail, revokeGoogle } from "../gmail/connect";
-import { findMailbox, ownedBy, updateMailbox } from "../mail/access";
+import { boxesFor, findMailbox, may, updateMailbox } from "../mail/access";
 import {
   describeAction,
   listActivity,
   listRules,
+  ruleOf,
   saveRule,
   undoActivity,
 } from "../mail/autopilot-rules";
@@ -89,31 +90,32 @@ export const appRouter = router({
     return { sampleMailbox: sampleMailboxEnabled() && signUps, google: googleEnabled(), signUps };
   }),
 
-  mailboxes: userProcedure.query(({ ctx }) =>
-    ctx.db
-      .select({
-        id: mailbox.id,
-        provider: mailbox.provider,
-        address: mailbox.address,
-        name: mailbox.name,
-        syncState: mailbox.syncState,
-        syncedAt: mailbox.syncedAt,
-        importedThreads: mailbox.importedThreads,
-        label: mailbox.label,
-        color: mailbox.color,
-        inCombined: mailbox.inCombined,
-        archiveOnDone: mailbox.archiveOnDone,
-        autopilotOn: mailbox.autopilotOn,
-        followUpDays: mailbox.followUpDays,
-        style: mailbox.style,
-        styleBy: mailbox.styleBy,
-        about: mailbox.about,
-        signature: mailbox.signature,
-        failing: sql<boolean>`${mailbox.syncFailures} >= 3`,
-      })
-      .from(mailbox)
-      .where(eq(mailbox.userId, ctx.user.id))
-      .orderBy(mailbox.createdAt),
+  /** Every mailbox they may use, their own and the ones shared with them. */
+  mailboxes: userProcedure.query(async ({ ctx }) =>
+    (await boxesFor(ctx.db, ctx.user.id)).map((box) => ({
+      id: box.id,
+      provider: box.provider,
+      address: box.address,
+      name: box.name,
+      syncState: box.syncState,
+      syncedAt: box.syncedAt,
+      importedThreads: box.importedThreads,
+      label: box.label,
+      color: box.color,
+      inCombined: box.inCombined,
+      archiveOnDone: box.archiveOnDone,
+      autopilotOn: box.autopilotOn,
+      followUpDays: box.followUpDays,
+      // What the owner wrote about themselves is only for those who look after the mailbox.
+      style: box.right === "own" || box.right === "manage" ? box.style : "",
+      styleBy: box.styleBy,
+      about: box.right === "own" || box.right === "manage" ? box.about : "",
+      signature: box.signature,
+      failing: box.syncFailures >= 3,
+      right: box.right,
+      shared: box.share !== null,
+      ownerName: box.ownerName,
+    })),
   ),
 
   addSampleMailbox: userProcedure
@@ -265,7 +267,7 @@ export const appRouter = router({
       const [found] = await ctx.db
         .update(thread)
         .set({ preparedAt: null, prepareClaimedAt: null, prepareAttempts: 0 })
-        .where(and(eq(thread.id, input.id), ownedBy(ctx.db, ctx.user.id, thread.mailboxId)))
+        .where(and(eq(thread.id, input.id), may(ctx.user.id, "answer", thread.mailboxId)))
         .returning({ id: thread.id });
       if (!found) throw missing("conversation");
       return found;
@@ -391,9 +393,9 @@ export const appRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      if (input.mailboxId && !(await findMailbox(ctx.db, ctx.user.id, input.mailboxId)))
-        throw missing("mailbox");
-      return saveRule(ctx.db, ctx.user.id, input);
+      const saved = await saveRule(ctx.db, ctx.user.id, input);
+      if (!saved) throw missing("mailbox");
+      return saved;
     }),
 
   updateRule: userProcedure
@@ -402,7 +404,7 @@ export const appRouter = router({
       const [saved] = await ctx.db
         .update(rule)
         .set({ enabled: input.enabled })
-        .where(and(eq(rule.id, input.id), eq(rule.userId, ctx.user.id)))
+        .where(and(eq(rule.id, input.id), ruleOf(ctx.user.id)))
         .returning({ id: rule.id });
       if (!saved) throw missing("rule");
       return saved;
@@ -411,7 +413,7 @@ export const appRouter = router({
   deleteRule: userProcedure.input(z.object({ id: z.string() })).mutation(async ({ ctx, input }) => {
     const [gone] = await ctx.db
       .delete(rule)
-      .where(and(eq(rule.id, input.id), eq(rule.userId, ctx.user.id)))
+      .where(and(eq(rule.id, input.id), ruleOf(ctx.user.id)))
       .returning({ id: rule.id });
     if (!gone) throw missing("rule");
     return gone;
@@ -434,10 +436,10 @@ export const appRouter = router({
     .input(view.extend({ instruction: z.string().trim().min(3).max(1000) }))
     .mutation(async ({ ctx, input }) => {
       const model = needsModel();
-      const box = await findMailbox(ctx.db, ctx.user.id, input.mailboxId);
+      const box = await findMailbox(ctx.db, ctx.user.id, input.mailboxId, "answer");
       if (!box) throw missing("mailbox");
       const contacts = await listContacts(ctx.db, ctx.user.id);
-      const me = await writerFor(ctx.db, box);
+      const me = await writerFor(ctx.db, { ...box, userId: ctx.user.id });
       return forPerson(() =>
         composeMessage(model, input.instruction, me, contacts.slice(0, 100)),
       ).catch((error) => {
@@ -464,7 +466,7 @@ export const appRouter = router({
   /** One draft or planned email as it is now. Null once it is gone or sent. */
   draft: userProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
     const found = await findDraft(ctx.db, ctx.user.id, input.id);
-    if (!found || !["draft", "queued", "failed"].includes(found.status)) return null;
+    if (!found || !["draft", "held", "queued", "failed"].includes(found.status)) return null;
     return withFiles(ctx.db, ctx.user.id, found);
   }),
 
@@ -502,8 +504,9 @@ export const appRouter = router({
       if (!draft.to.length)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Add someone to send this to." });
       const queued = await queueDraft(ctx.db, ctx.user.id, input.id, input.sendAt);
-      if (!queued?.sendAt) throw missing("draft");
-      return { id: queued.id, sendAt: queued.sendAt };
+      if (!queued) throw missing("draft");
+      // Held means someone else has to say yes first. The time is then when it would have left.
+      return { id: queued.id, sendAt: queued.leavesAt, held: queued.status === "held" };
     }),
 
   unsend: userProcedure.input(z.object({ id: z.uuid() })).mutation(async ({ ctx, input }) => {

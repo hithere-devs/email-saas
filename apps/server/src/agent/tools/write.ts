@@ -3,7 +3,7 @@ import { z } from "zod";
 import { fromLocal, localTime } from "../../ai/clock";
 import { quote } from "../../ai/prompt";
 import { agentEvent, outgoing, type Person } from "../../db/schema";
-import { ownedBy } from "../../mail/access";
+import { writtenBy } from "../../mail/access";
 import { listContacts } from "../../mail/contacts";
 import { htmlToText, signatureHtml, textToHtml } from "../../mail/html";
 import { discardDraft, queueDraft, saveDraft } from "../../mail/outbox";
@@ -50,7 +50,7 @@ async function findDrafts(c: Context, refs: string[]) {
     .from(outgoing)
     .where(
       and(
-        ownedBy(c.db, c.userId, outgoing.mailboxId),
+        writtenBy(c.db, c.userId),
         inArray(outgoing.status, ["draft", "failed", "queued"]),
         or(...wanted.map((ref) => like(outgoing.id, `${ref.slice(0, 36)}%`))),
       ),
@@ -361,10 +361,14 @@ export const writeTools: Toolbox = {
             ? "Everyone on it already gets an email from this task."
             : "There are no drafts with those IDs that can be sent.",
         );
+      let held = 0;
       for (const [i, draft] of ready.entries()) {
         await c.db.update(outgoing).set({ taskId: c.task.id }).where(eq(outgoing.id, draft.id));
-        await queueDraft(c.db, c.userId, draft.id, times[i]);
+        const queued = await queueDraft(c.db, c.userId, draft.id, times[i]);
+        if (queued?.status === "held") held++;
       }
+      if (held)
+        return `${held} of ${ready.length} wait until someone else who works in that shared mailbox says yes. Tell the person.`;
       const last = times.at(-1);
       return `${ready.length} on their way${last ? `, the last one on ${localTime(last, c.me.timeZone)}` : ` after ${c.prefs.undoSeconds} seconds in which the person can take them back`}.${twice.length ? ` Skipped, because they already get one: ${twice.join(", ")}.` : ""}`;
     },
@@ -400,6 +404,8 @@ async function compose(c: Context, names: Map<string, string>, email: Email, see
     const last = found?.messages.at(-1);
     const box = c.boxes.find((b) => b.id === found?.mailboxId);
     if (!found || !last || !box) return "there is no conversation with that ID";
+    if (box.right === "read")
+      return `they can only read the mailbox ${box.label}, not answer from it`;
     const { to, cc } = replyRecipients(last, box.address);
     const subject = /^re:/i.test(found.subject) ? found.subject : `Re: ${found.subject}`;
     const html = textToHtml(text) + signatureHtml(box.signature);
@@ -422,6 +428,7 @@ async function compose(c: Context, names: Map<string, string>, email: Email, see
     ? c.boxes.find((b) => [b.label.toLowerCase(), b.address.toLowerCase()].includes(wanted))
     : c.boxes[0];
   if (!box) return `there is no mailbox ${email.from}`;
+  if (box.right === "read") return `they can only read the mailbox ${box.label}, not write from it`;
   const saved = await saveDraft(c.db, c.userId, {
     ...base,
     mailboxId: box.id,

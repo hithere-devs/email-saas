@@ -117,6 +117,7 @@ export function TellForm({
           <div className="flex items-center gap-1">
             <span className="w-16 shrink-0 text-soft">Looks in</span>
             <MailboxSelect
+              right="read"
               label="Which mailbox it works in"
               none="All mailboxes"
               value={mailboxId}

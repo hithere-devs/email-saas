@@ -15,6 +15,7 @@ import { listStops, placeInQueue, stopId } from "@/lib/queue";
 import { type TodayCard, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
 import { type Patch, useThreadActions } from "@/lib/use-thread-actions";
+import { TeamStrip } from "../features/team";
 import { Act, Acts, Answer } from "./answer";
 import { ConversationSkeleton, Messages, Wanted } from "./conversation";
 import { type How, rowKey, Side, useDesk } from "./desk";
@@ -245,6 +246,7 @@ function Card({
           }
           summary={card.summary}
         />
+        <TeamStrip threadId={card.id} mailboxId={card.mailboxId} />
         <div className="mt-7">
           <Original card={card} all={all} />
           {card.messageCount > 1 && (

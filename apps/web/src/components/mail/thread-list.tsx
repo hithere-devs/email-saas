@@ -3,8 +3,10 @@ import clsx from "clsx";
 import { useEffect, useRef } from "react";
 import { dayAndTime, isPressing, lead, peopleNames, recently, shortTime } from "@/lib/format";
 import { go, isLane, type Place, places } from "@/lib/routes";
+import { may } from "@/lib/team";
 import type { ThreadRow } from "@/lib/trpc";
 import type { Patch } from "@/lib/use-thread-actions";
+import { Holder } from "../features/team";
 import { useDesk } from "./desk";
 import { MailboxTag } from "./mailbox";
 import { SnoozeMenu } from "./snooze-menu";
@@ -85,7 +87,8 @@ function Row({
   useEffect(() => {
     if (current) row.current?.scrollIntoView({ block: "nearest" });
   }, [current]);
-  const { tagged } = useDesk();
+  const { tagged, boxOf } = useDesk();
+  const mayFile = may(boxOf(thread.mailboxId), "answer");
   const names = peopleNames(thread.people);
   const wants = Boolean(thread.ask) && thread.status === "inbox";
   const title = wants ? lead(thread) : thread.subject;
@@ -199,6 +202,7 @@ function Row({
             : "h-[2.625rem] text-sm",
         )}
       >
+        <Holder id={thread.holder} />
         {thread.starred && (
           <Star size={14} weight="fill" className="text-gold" aria-label="Starred" />
         )}
@@ -223,7 +227,7 @@ function Row({
           wants ? "h-[2.875rem]" : "h-[2.5rem]",
         )}
       >
-        {thread.status !== "done" && (
+        {mayFile && thread.status !== "done" && (
           <button
             type="button"
             className="btn-icon"
@@ -234,7 +238,7 @@ function Row({
             <Check size={16} />
           </button>
         )}
-        {thread.status === "inbox" && (
+        {mayFile && thread.status === "inbox" && (
           <SnoozeMenu onPick={(until) => onAct({ snoozedUntil: until }, "Snoozed")}>
             <button
               type="button"
@@ -246,7 +250,7 @@ function Row({
             </button>
           </SnoozeMenu>
         )}
-        {thread.status !== "trash" && (
+        {mayFile && thread.status !== "trash" && (
           <button
             type="button"
             className="btn-icon"

@@ -1,6 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { Db } from "../db";
-import { type MailboxColor, mailbox, preferences } from "../db/schema";
+import { type MailboxColor, preferences } from "../db/schema";
+import { findMailbox } from "./access";
 
 export type Preferences = Omit<typeof preferences.$inferSelect, "userId">;
 
@@ -25,15 +26,10 @@ export async function getPreferences(db: Db, userId: string): Promise<Preference
   return rest;
 }
 
-/** Returns false when the default mailbox is not one of theirs. */
+/** Returns false when the default mailbox is not one they can write from. */
 export async function updatePreferences(db: Db, userId: string, patch: Partial<Preferences>) {
-  if (patch.defaultMailboxId) {
-    const [own] = await db
-      .select({ id: mailbox.id })
-      .from(mailbox)
-      .where(and(eq(mailbox.id, patch.defaultMailboxId), eq(mailbox.userId, userId)));
-    if (!own) return false;
-  }
+  if (patch.defaultMailboxId && !(await findMailbox(db, userId, patch.defaultMailboxId, "answer")))
+    return false;
   await db
     .insert(preferences)
     .values({ userId, ...patch })

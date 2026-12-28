@@ -4,6 +4,7 @@ import type { Db } from "../../db";
 import { pushDevice, pushTold, thread } from "../../db/schema";
 import { inView } from "../../mail/access";
 import { getPreferences } from "../../mail/preferences";
+import { forMe } from "../../mail/today";
 import { getFeature } from "../settings";
 import { type Payload, realSend, type Send } from "./push";
 import type { PhoneSettings } from "./settings";
@@ -80,6 +81,7 @@ async function waitingCount(db: Db, userId: string, now: Date) {
     .where(
       and(
         inView(db, userId, undefined, thread.mailboxId),
+        await forMe(db, userId),
         eq(thread.status, "inbox"),
         eq(thread.lane, "reply"),
         or(isNull(thread.snoozedUntil), lte(thread.snoozedUntil, now)),

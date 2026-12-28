@@ -322,6 +322,8 @@ export const outgoing = pgTable(
       .notNull()
       .references(() => mailbox.id, { onDelete: "cascade" }),
     threadId: text("thread_id").references(() => thread.id, { onDelete: "set null" }),
+    /** Who wrote it. Drafts are private to them. Empty means the owner of the mailbox. */
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     to: jsonb("to").$type<Person[]>().notNull().default([]),
     cc: jsonb("cc").$type<Person[]>().notNull().default([]),
     bcc: jsonb("bcc").$type<Person[]>().notNull().default([]),
@@ -333,7 +335,8 @@ export const outgoing = pgTable(
     /** The sender chose to be told about opens and link clicks. */
     track: boolean("track").notNull().default(false),
     status: text("status")
-      .$type<"draft" | "queued" | "sending" | "sent" | "failed">()
+      // held: a second person has to say yes first, see db/features/team.ts.
+      .$type<"draft" | "held" | "queued" | "sending" | "sent" | "failed">()
       .notNull()
       .default("draft"),
     sendAt: at("send_at"),

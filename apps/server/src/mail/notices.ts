@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { type NoticeState, type Person, thread } from "../db/schema";
-import { inView, ownedBy } from "./access";
+import { inView, may } from "./access";
 
 export type Notice = {
   threadId: string;
@@ -34,6 +34,8 @@ export async function getNotices(db: Db, userId: string, mailboxId?: string, now
       .where(
         and(
           inView(db, userId, mailboxId, thread.mailboxId),
+          // Putting one aside puts it aside for everyone, so it is for those who may do that.
+          may(userId, "answer", thread.mailboxId),
           eq(thread.noticeState, state),
           ne(thread.status, "trash"),
           or(isNull(thread.noticeUntil), gt(thread.noticeUntil, new Date(now.getTime() - DAY))),
@@ -62,7 +64,7 @@ export async function setNotice(db: Db, userId: string, threadId: string, state:
     .where(
       and(
         eq(thread.id, threadId),
-        ownedBy(db, userId, thread.mailboxId),
+        may(userId, "answer", thread.mailboxId),
         sql`${thread.notice} is not null`,
       ),
     )

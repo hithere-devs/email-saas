@@ -1,3 +1,4 @@
+import { useDesk } from "./desk";
 import { Panel } from "./panel";
 
 const groups: [string, [string, string][]][] = [
@@ -25,6 +26,14 @@ const groups: [string, [string, string][]][] = [
       ["S", "Star"],
       ["U", "Mark unread"],
       ["#", "Move to trash"],
+    ],
+  ],
+  [
+    "Mail in a shared mailbox",
+    [
+      ["I", "Take it, or let go of it"],
+      ["G", "Give it to someone"],
+      ["N", "Write a note to the others"],
     ],
   ],
   [
@@ -57,10 +66,15 @@ const groups: [string, [string, string][]][] = [
 ];
 
 export function Shortcuts() {
+  const { boxes } = useDesk();
+  // Keys for shared mail only mean something to people who have it.
+  const shown = groups.filter(
+    ([name]) => !name.includes("shared") || boxes.some((box) => box.shared),
+  );
   return (
     <Panel title="Keyboard shortcuts">
       <div className="grid gap-7">
-        {groups.map(([name, keys]) => (
+        {shown.map(([name, keys]) => (
           <section key={name}>
             <h3 className="mb-1.5 text-lg font-semibold">{name}</h3>
             <dl>

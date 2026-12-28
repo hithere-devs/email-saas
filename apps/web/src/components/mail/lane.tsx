@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { deadline, isPressing } from "@/lib/format";
 import { go, hasThreads, type ListPlace, type Place, places } from "@/lib/routes";
+import { may } from "@/lib/team";
 import { type ThreadRow, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
 import { usePreferences } from "@/lib/use-preferences";
@@ -29,7 +30,7 @@ export function Lane({
 }) {
   const trpc = useTRPC();
   const act = useThreadActions();
-  const { handled, leaving, scope, view } = useDesk();
+  const { handled, leaving, scope, view, boxOf } = useDesk();
   const { afterFinish } = usePreferences();
   const [cursor, setCursor] = useState(0);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -218,13 +219,15 @@ export function Lane({
               row={current}
               onOpen={() => go(place, current.id)}
               acts={
-                <ListActs
-                  snoozing={snoozing}
-                  onSnoozing={setSnoozing}
-                  onFinish={finish}
-                  canFinish={current.status === "inbox"}
-                  canTrash={current.status !== "trash"}
-                />
+                may(boxOf(current.mailboxId), "answer") && (
+                  <ListActs
+                    snoozing={snoozing}
+                    onSnoozing={setSnoozing}
+                    onFinish={finish}
+                    canFinish={current.status === "inbox"}
+                    canTrash={current.status !== "trash"}
+                  />
+                )
               }
             />
           </Side>

@@ -4,6 +4,7 @@ import { CaretDown, Check } from "@phosphor-icons/react";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { go } from "@/lib/routes";
+import { may, type Right } from "@/lib/team";
 import type { Mailbox } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
 import { useDesk } from "./desk";
@@ -127,17 +128,20 @@ export function MailboxSelect({
   label,
   value,
   none,
+  right = "answer",
   onChange,
   className,
 }: {
   label: string;
+  /** What someone has to be allowed to do with a mailbox to choose it here. */
+  right?: Right;
   value: string | null;
   /** The words for "not one in particular". Leave out when a mailbox has to be chosen. */
   none?: string;
   onChange: (id: string | null) => void;
   className?: string;
 }) {
-  const { boxes } = useDesk();
+  const boxes = useDesk().boxes.filter((box) => may(box, right));
   const chosen = boxes.find((box) => box.id === value);
   return (
     <Select.Root value={value ?? ""} onValueChange={(id) => onChange(id || null)}>

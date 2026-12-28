@@ -5,8 +5,10 @@ import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { dayAndTime, peopleNames, silence } from "@/lib/format";
 import { lanes } from "@/lib/routes";
+import { may } from "@/lib/team";
 import { type FullThread, useTRPC } from "@/lib/trpc";
 import type { Patch } from "@/lib/use-thread-actions";
+import { TeamStrip } from "../features/team";
 import { Act, Acts, Answer } from "./answer";
 import { ConversationSkeleton, Messages, Wanted } from "./conversation";
 import { Side, useDesk } from "./desk";
@@ -70,6 +72,7 @@ function Loaded({
     if (thread.unread) onAct({ unread: false });
   }, [thread.unread, onAct]);
   const inInbox = thread.status === "inbox";
+  const mayFile = may(boxOf(thread.mailboxId), "answer");
   const latest = thread.messages.at(-1);
   const wants = inInbox && (thread.lane === "reply" || thread.lane === "waiting");
 
@@ -130,6 +133,7 @@ function Loaded({
             <span className="font-medium text-ink">{thread.labels.join(", ")}</span>
           </p>
         )}
+        <TeamStrip threadId={thread.id} mailboxId={thread.mailboxId} />
         <div className="mt-7">
           <Messages messages={thread.messages} />
         </div>
@@ -146,7 +150,7 @@ function Loaded({
             onAnswered={onAnswered}
           />
           <Acts>
-            {inInbox ? (
+            {!mayFile ? null : inInbox ? (
               <>
                 <Act
                   name="Done"
@@ -171,7 +175,7 @@ function Loaded({
                 }
               />
             )}
-            {thread.status !== "trash" && (
+            {mayFile && thread.status !== "trash" && (
               <Act
                 name="Trash"
                 keys="#"
@@ -188,7 +192,7 @@ function Loaded({
             >
               <Star size={17} weight={thread.starred ? "fill" : "regular"} />
             </button>
-            <MoreMenu thread={thread} onFinish={onFinish} />
+            <MoreMenu thread={thread} mayFile={mayFile} onFinish={onFinish} />
           </Acts>
         </div>
       </Side>
@@ -196,7 +200,11 @@ function Loaded({
   );
 }
 
-function MoreMenu({ thread, onFinish }: Pick<Props, "onFinish"> & { thread: FullThread }) {
+function MoreMenu({
+  thread,
+  mayFile,
+  onFinish,
+}: Pick<Props, "onFinish"> & { thread: FullThread; mayFile: boolean }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const { ai } = useDesk();
@@ -233,7 +241,7 @@ function MoreMenu({ thread, onFinish }: Pick<Props, "onFinish"> & { thread: Full
                 U
               </span>
             </Menu.Item>
-            {ai && (
+            {ai && mayFile && (
               <Menu.Item className="popup-item" onClick={() => again.mutate({ id: thread.id })}>
                 Read again with AI
               </Menu.Item>
@@ -248,8 +256,8 @@ function MoreMenu({ thread, onFinish }: Pick<Props, "onFinish"> & { thread: Full
                 }
               />
             )}
-            <Menu.Separator className="my-1 border-t" />
-            <Menu.Group>
+            {mayFile && <Menu.Separator className="my-1 border-t" />}
+            <Menu.Group hidden={!mayFile}>
               <Menu.GroupLabel className="px-2.5 py-1 text-sm text-soft">Move to</Menu.GroupLabel>
               {lanes
                 .filter((lane) => lane.id !== thread.lane || thread.status !== "inbox")

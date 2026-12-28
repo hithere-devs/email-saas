@@ -74,7 +74,7 @@ export function Messages({ messages, all }: { messages: FullMessage[]; all?: boo
     <ol className="divide-y border-t">
       {messages.map((message) => {
         const isOpen = open.has(message.id);
-        const name = message.outgoing ? "You" : personName(message.from);
+        const name = message.outgoing ? (message.sentBy ?? "You") : personName(message.from);
         return (
           <li key={message.id} className={isOpen ? "pt-4 pb-6" : ""}>
             <button

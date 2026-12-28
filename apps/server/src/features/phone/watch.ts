@@ -12,9 +12,9 @@ import {
   tracking,
   trackingEvent,
 } from "../../db/schema";
-import { inView } from "../../mail/access";
+import { inView, ownedBy } from "../../mail/access";
 import { getPreferences } from "../../mail/preferences";
-import { getToday } from "../../mail/today";
+import { forMe, getToday } from "../../mail/today";
 import { usersWith } from "../settings";
 import type { PhoneSettings } from "./settings";
 import { deliver, isQuiet, type News, type Tools, tell, tellHeld } from "./tell";
@@ -68,6 +68,8 @@ async function newMail(db: Db, userId: string, s: PhoneSettings, since: Date, re
     .where(
       and(
         inView(db, userId, undefined, thread.mailboxId),
+        // Shared mail that someone else has is theirs to hear about.
+        await forMe(db, userId),
         eq(thread.status, "inbox"),
         eq(thread.unread, true),
         gt(thread.lastMessageAt, since),
@@ -142,6 +144,7 @@ async function newNotices(db: Db, userId: string, since: Date) {
     .where(
       and(
         inView(db, userId, undefined, thread.mailboxId),
+        await forMe(db, userId),
         eq(thread.noticeState, "new"),
         gt(thread.lastMessageAt, since),
       ),
@@ -177,7 +180,7 @@ async function newOpens(db: Db, userId: string, s: PhoneSettings, since: Date) {
     .innerJoin(tracking, eq(tracking.token, trackingEvent.token))
     .innerJoin(message, eq(message.id, tracking.messageId))
     .innerJoin(thread, eq(thread.id, message.threadId))
-    .where(and(inView(db, userId, undefined, thread.mailboxId), gt(trackingEvent.at, since)))
+    .where(and(ownedBy(db, userId, thread.mailboxId), gt(trackingEvent.at, since)))
     .orderBy(trackingEvent.id)
     .limit(50);
   const seen = new Set<string>();

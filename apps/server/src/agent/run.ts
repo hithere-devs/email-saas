@@ -5,8 +5,9 @@ import { agentAtOnce, agentModel, agentRoom, type Embedder, embedder } from "../
 import { forPerson } from "../ai/priority";
 import { clip } from "../ai/prompt";
 import type { Db } from "../db";
-import { agentCall, agentEvent, agentMemory, agentSkill, agentTask, mailbox } from "../db/schema";
+import { agentCall, agentEvent, agentMemory, agentSkill, agentTask } from "../db/schema";
 import { featureTools } from "../features/tools";
+import { boxesFor } from "../mail/access";
 import { listFiles } from "../mail/files";
 import { getPreferences } from "../mail/preferences";
 import { makeRoom, openCalls, renameCalls, results, withoutMarks } from "./history";
@@ -121,21 +122,24 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
 
       const [prefs, own, made, extra, memories, skills] = await Promise.all([
         getPreferences(db, userId),
-        db.select().from(mailbox).where(eq(mailbox.userId, userId)).orderBy(asc(mailbox.createdAt)),
+        boxesFor(db, userId),
         madeTools(db, userId),
         featureTools(db, userId),
         db.select().from(agentMemory).where(eq(agentMemory.userId, userId)),
         db.select().from(agentSkill).where(eq(agentSkill.userId, userId)),
       ]);
       const first = task.mailboxId ?? prefs.defaultMailboxId;
-      const boxes = own.sort((a, b) => Number(b.id === first) - Number(a.id === first));
+      // The one that new mail leaves from comes first, so one that can only be read comes last.
+      const place = (box: (typeof own)[number]) =>
+        box.id === first ? 0 : box.right === "read" ? 2 : 1;
+      const boxes = own.sort((a, b) => place(a) - place(b));
       if (!boxes[0]) throw new ToolProblem("There is no mailbox.");
       const context: Context = {
         db,
         userId,
         task,
         boxes,
-        me: await writerFor(db, boxes[0]),
+        me: await writerFor(db, { ...boxes[0], userId }),
         prefs,
         now: now(),
         ...rest,

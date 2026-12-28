@@ -13,7 +13,7 @@ import {
   thread,
   type Undo,
 } from "../../db/schema";
-import { inView, ownedBy } from "../../mail/access";
+import { boxesWithOwnMarks, inView, may, type Right } from "../../mail/access";
 import { describeAction, saveRule } from "../../mail/autopilot-rules";
 import { listContacts } from "../../mail/contacts";
 import { searchMail } from "../../mail/search";
@@ -27,8 +27,12 @@ import {
 } from "../../mail/threads";
 import { agentTool, type Context, short, type Toolbox, ToolProblem } from "../tool";
 
-/** Finds conversations by the short IDs the model was given. */
-export async function findThreads({ db, userId }: Context, refs: string[]) {
+/** Finds conversations by the short IDs the model was given, as far as the person may use them. */
+export async function findThreads(
+  { db, userId }: Pick<Context, "db" | "userId">,
+  refs: string[],
+  right: Right = "read",
+) {
   const wanted = [
     ...new Set(refs.map((r) => r.replace(/[^\w-]/g, "")).filter((r) => r.length >= 8)),
   ];
@@ -38,7 +42,7 @@ export async function findThreads({ db, userId }: Context, refs: string[]) {
     .from(thread)
     .where(
       and(
-        ownedBy(db, userId, thread.mailboxId),
+        may(userId, right, thread.mailboxId),
         or(...wanted.map((ref) => like(thread.id, `${ref.slice(0, 36)}%`))),
       ),
     );
@@ -59,6 +63,8 @@ const changes = {
   move_to_rest: ["Move to Rest", { lane: "rest" }],
 } as const satisfies Record<string, readonly [string, ThreadPatch & { lane?: Lane }]>;
 const kinds = ["label", "snooze", ...Object.keys(changes)];
+const NONE =
+  "There are no conversations with those IDs that the person may change. In some shared mailboxes they can only read.";
 const plural = (n: number) => `${n} conversation${n === 1 ? "" : "s"}`;
 
 export const mailTools: Toolbox = {
@@ -145,11 +151,11 @@ export const mailTools: Toolbox = {
     label: ({ ids, change }) =>
       `${changes[change as keyof typeof changes]?.[0] ?? (change === "label" ? "Label" : "Snooze")}: ${plural(ids.length)}`,
     asks: "change",
-    preview: async (c, { ids }) => ({ mail: (await findThreads(c, ids)).map(shown) }),
+    preview: async (c, { ids }) => ({ mail: (await findThreads(c, ids, "answer")).map(shown) }),
     repeatable: true,
     run: async (c, { ids, change, label, until }) => {
-      const found = await findThreads(c, ids);
-      if (!found.length) throw new ToolProblem("There are no conversations with those IDs.");
+      const found = await findThreads(c, ids, "answer");
+      if (!found.length) throw new ToolProblem(NONE);
       const simple = changes[change as keyof typeof changes];
       const wake = until ? fromLocal(until, c.me.timeZone) : null;
       if (change === "snooze" && !(wake && wake > c.now))
@@ -162,9 +168,13 @@ export const mailTools: Toolbox = {
             ? { snoozedUntil: wake }
             : { labels: [...new Set([...t.labels, (label as string).trim()])] };
       const title = simple?.[0] ?? (change === "snooze" ? "Snoozed" : `Label "${label?.trim()}"`);
+      const ownMarks = await boxesWithOwnMarks(c.db, c.userId);
       for (const t of found) {
         const patch = patchFor(t);
         await updateThreads(c.db, c.userId, [t.id], patch);
+        // Their own mark in a shared mailbox is nothing the mailbox could undo.
+        const personal = ownMarks.has(t.mailboxId) && ("unread" in patch || "starred" in patch);
+        if (personal) continue;
         const keys = Object.keys(patch).filter((k) => k !== "snoozedUntil") as (keyof Undo)[];
         const before = Object.fromEntries(keys.map((k) => [k, t[k]])) as Undo;
         await c.db
@@ -224,13 +234,14 @@ export const mailTools: Toolbox = {
       };
     },
     run: async (c, input) => {
-      await saveRule(c.db, c.userId, {
+      const saved = await saveRule(c.db, c.userId, {
         text: input.rule.trim(),
         fromAddress: input.from_address?.toLowerCase() ?? null,
         action: ruleAction(input),
         applyTo: [],
         mailboxId: c.task.mailboxId,
       });
+      if (!saved) throw new ToolProblem("They may not make rules for that shared mailbox.");
       return "The rule is on. The person can change it on the Autopilot page.";
     },
   }),
@@ -240,11 +251,11 @@ export const mailTools: Toolbox = {
     input: z.object({ ids: z.array(z.string()).min(1).max(200) }),
     label: ({ ids }) => `Move ${plural(ids.length)} to trash`,
     asks: "sending",
-    preview: async (c, { ids }) => ({ mail: (await findThreads(c, ids)).map(shown) }),
+    preview: async (c, { ids }) => ({ mail: (await findThreads(c, ids, "answer")).map(shown) }),
     repeatable: true,
     run: async (c, { ids }) => {
-      const found = await findThreads(c, ids);
-      if (!found.length) throw new ToolProblem("There are no conversations with those IDs.");
+      const found = await findThreads(c, ids, "answer");
+      if (!found.length) throw new ToolProblem(NONE);
       await updateThreads(
         c.db,
         c.userId,

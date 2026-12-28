@@ -19,6 +19,7 @@ import {
 import { readMailbox, saveMailbox } from "@/lib/scope";
 import { isScheduled } from "@/lib/send-later";
 import { withSignature } from "@/lib/signature";
+import { may, sayHeld } from "@/lib/team";
 import {
   type Mailbox,
   type Outgoing,
@@ -103,7 +104,14 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
     if (threadId) go(place);
   };
   const boxOf = (id: string) => boxes.find((box) => box.id === id) ?? (boxes[0] as Mailbox);
-  const sender = only ?? boxOf(preferences.defaultMailboxId ?? "");
+  // Some shared mailboxes can only be read, so new mail then comes from another one.
+  const writable = boxes.filter((box) => may(box, "answer"));
+  const sender =
+    [only?.id, preferences.defaultMailboxId]
+      .map((id) => writable.find((box) => box.id === id))
+      .find(Boolean) ??
+    writable[0] ??
+    boxOf("");
   const agent = useAgent().data?.model ?? null;
   const forYou = useTasksForYou(task);
   const { start } = useTaskActions();
@@ -210,7 +218,8 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
     }),
   );
 
-  const write = (first: Partial<Draft> = {}) =>
+  const write = (first: Partial<Draft> = {}) => {
+    if (!writable.length) return void toast("You can only read the mailboxes here, not write.");
     setView({
       kind: "write",
       draft: {
@@ -227,6 +236,7 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
         ...first,
       },
     });
+  };
   // Something another app handed over, or a shortcut on the icon.
   const begin = useRef(write);
   begin.current = write;
@@ -405,7 +415,7 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
           desk.handle(thread, nudge ? "nudged" : "answered");
           const fileIds = files.map((file) => file.id);
           client.answer.mutate({ threadId: thread.id, text, track, sendAt, fileIds }).then(
-            (sent) => announce({ id: sent.id, to, sendAt: sent.sendAt }),
+            (sent) => (sent.held ? sayHeld() : announce({ id: sent.id, to, sendAt: sent.sendAt })),
             () => {
               unhandle(thread.id);
               toast("That reply was not saved, so it won't be sent.", {

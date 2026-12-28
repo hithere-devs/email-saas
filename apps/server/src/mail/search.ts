@@ -2,7 +2,7 @@ import { and, desc, eq, gte, ilike, isNotNull, isNull, lt, type SQL, sql } from 
 import type { Embedder } from "../ai/model";
 import type { Db } from "../db";
 import { message, thread } from "../db/schema";
-import { inView } from "./access";
+import { inView, starredFor, unreadFor } from "./access";
 import { type MailQuery, parseQuery } from "./query";
 
 const CANDIDATES = 50;
@@ -22,7 +22,7 @@ export type SearchHit = {
   text: string;
 };
 
-function filters(query: MailQuery): (SQL | undefined)[] {
+function filters(query: MailQuery, userId: string): (SQL | undefined)[] {
   const like = (value: string) => `%${value.replace(/[\\%_]/g, "\\$&")}%`;
   return [
     sql`${thread.status} <> 'trash'`,
@@ -32,8 +32,8 @@ function filters(query: MailQuery): (SQL | undefined)[] {
     query.before ? lt(message.sentAt, query.before) : undefined,
     query.after ? gte(message.sentAt, query.after) : undefined,
     query.hasAttachment ? eq(thread.hasAttachments, true) : undefined,
-    query.unread ? eq(thread.unread, true) : undefined,
-    query.starred ? eq(thread.starred, true) : undefined,
+    query.unread ? unreadFor(userId) : undefined,
+    query.starred ? starredFor(userId) : undefined,
   ];
 }
 
@@ -84,7 +84,7 @@ export async function searchMail(
   const hasFilters = Object.keys(query).length > 1;
   if (!query.text && !hasFilters) return [];
 
-  const scope = and(inView(db, userId, mailboxId, thread.mailboxId), ...filters(query));
+  const scope = and(inView(db, userId, mailboxId, thread.mailboxId), ...filters(query, userId));
   const columns = {
     messageId: message.id,
     threadId: message.threadId,

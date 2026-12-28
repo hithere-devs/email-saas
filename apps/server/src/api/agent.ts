@@ -63,7 +63,8 @@ export const agentRoutes = {
     )
     .mutation(async ({ ctx, input }) => {
       if (!agentModel()) throw bad("No AI model is connected.");
-      if (!(await findMailbox(ctx.db, ctx.user.id, input.mailboxId))) throw missing("mailbox");
+      if (!(await findMailbox(ctx.db, ctx.user.id, input.mailboxId, "read")))
+        throw missing("mailbox");
       return startTask(ctx.db, ctx.user.id, input);
     }),
 

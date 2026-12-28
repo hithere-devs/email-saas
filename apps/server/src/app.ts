@@ -16,6 +16,8 @@ import { createContext } from "./api/trpc";
 import { currentUser, getAuth } from "./auth";
 import { getDb } from "./db";
 import { env, webDir } from "./env";
+import { teamDoor } from "./features/team/door";
+import { readHeldFile } from "./features/team/leave";
 import { gmailFor } from "./gmail/connect";
 import { findPart } from "./gmail/parse";
 import { findAttachment, findMailbox } from "./mail/access";
@@ -97,9 +99,9 @@ app.post("/api/draft", async (c) => {
   const db = getDb();
   const { threadId, instruction, current } = input.data;
   const thread = await getThread(db, user.id, threadId);
-  const box = thread && (await findMailbox(db, user.id, thread.mailboxId));
+  const box = thread && (await findMailbox(db, user.id, thread.mailboxId, "answer"));
   if (!thread || !box) return c.text("That conversation no longer exists.", 404);
-  const me = await writerFor(db, box);
+  const me = await writerFor(db, { ...box, userId: user.id });
   return streamEvents<{ type: "text"; text: string }>(async (emit) => {
     for await (const part of draftReply(model, thread, me, instruction, current).stream) {
       if (part.type === "text-delta" && part.text) emit({ type: "text", text: part.text });
@@ -132,7 +134,9 @@ const download = (name: string) => ({
 app.get("/api/files/:id", async (c) => {
   const user = await currentUser(c.req.raw);
   if (!user) return c.text("Sign in to continue.", 401);
-  const found = await readFile(getDb(), user.id, c.req.param("id"));
+  const id = c.req.param("id");
+  const found =
+    (await readFile(getDb(), user.id, id)) ?? (await readHeldFile(getDb(), user.id, id));
   if (!found) return c.text("That file no longer exists.", 404);
   return c.body(new Uint8Array(found.data), 200, download(found.name));
 });
@@ -146,8 +150,8 @@ app.get("/api/attachments/:id", async (c) => {
   const file = await findAttachment(getDb(), user.id, c.req.param("id"));
   if (!file) return c.text("That file no longer exists.", 404);
   const { partId, externalId, box } = file;
-  if (file.fileId) {
-    const own = await readFile(getDb(), user.id, file.fileId);
+  if (file.fileId && file.fileOwner) {
+    const own = await readFile(getDb(), file.fileOwner, file.fileId);
     if (own) return c.body(new Uint8Array(own.data), 200, download(own.name));
   }
   if (!partId || !externalId) return c.text("Sample mail has no real files.", 404);
@@ -172,6 +176,7 @@ app.get("/api/attachments/:id", async (c) => {
   }
 });
 
+app.route("/api/team", teamDoor);
 app.all("/api/*", (c) => c.text("Not found.", 404));
 
 /* Tracked mail. Readers always get what they came for, counted or not. */
