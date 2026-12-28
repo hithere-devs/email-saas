@@ -1,0 +1,210 @@
+import { Menu } from "@base-ui/react/menu";
+import { CaretDown } from "@phosphor-icons/react";
+import { useQuery } from "@tanstack/react-query";
+import clsx from "clsx";
+import { useEffect, useRef } from "react";
+import { folders, go, lanes, type Place } from "@/lib/routes";
+import { useTRPC } from "@/lib/trpc";
+import { Mark } from "../logo";
+import { rowKey, useDesk, type View } from "./desk";
+import { signOut } from "./settings";
+import type { User } from "./workspace";
+
+/** Today's mail, refreshed often while autopilot is still reading. */
+export function useToday() {
+  const trpc = useTRPC();
+  return useQuery(
+    trpc.today.queryOptions(undefined, {
+      refetchInterval: (query) => (query.state.data?.preparing ? 4000 : 30_000),
+    }),
+  );
+}
+
+export function Header({ place, account }: { place: Place; account: React.ReactNode }) {
+  const trpc = useTRPC();
+  const { handled, clear } = useDesk();
+  const counts = useQuery(trpc.counts.queryOptions(undefined, { refetchInterval: 30_000 })).data;
+  const today = useToday().data;
+  const autopilot = useQuery(
+    trpc.autopilot.queryOptions(undefined, {
+      refetchInterval: (query) => (query.state.data?.preparing ? 4000 : 30_000),
+    }),
+  ).data;
+  const left = today
+    ? [...today.decisions, ...today.followUps].filter((card) => !handled.has(rowKey(card))).length
+    : 0;
+  const folder = folders.find((f) => f.id === place);
+  return (
+    <header
+      className={clsx(
+        "relative z-20 flex h-14 min-w-0 items-center gap-1 pr-2 pl-4 wide:pr-5 wide:pl-7",
+        clear && "field bg-transparent!",
+      )}
+    >
+      <button
+        type="button"
+        aria-label="Go to Today"
+        className="mr-3 shrink-0 rounded-sm wide:mr-5"
+        onClick={() => go("today")}
+      >
+        <Mark />
+      </button>
+      <nav
+        aria-label="Mail"
+        className="flex min-w-0 items-center gap-0.5 max-wide:overflow-x-auto max-wide:py-1 max-wide:pr-6 max-wide:[mask-image:linear-gradient(to_right,black_calc(100%-1.75rem),transparent)] max-wide:[scrollbar-width:none]"
+      >
+        <Tab place="today" active={place === "today"} count={left}>
+          Today
+        </Tab>
+        {lanes.map((lane) => (
+          <Tab
+            key={lane.id}
+            place={lane.id}
+            active={place === lane.id}
+            count={counts?.[lane.id].total}
+            unread={counts?.[lane.id].unread}
+          >
+            {lane.name}
+          </Tab>
+        ))}
+        <Menu.Root>
+          <Menu.Trigger
+            className={clsx(
+              "flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5",
+              folder ? "bg-field font-semibold" : "text-soft hover:bg-hover hover:text-ink",
+            )}
+          >
+            {folder?.name ?? "More"} <CaretDown size={11} weight="bold" />
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner sideOffset={6} align="start" className="z-50">
+              <Menu.Popup className="popup">
+                {folders.map((f) => (
+                  <Menu.Item key={f.id} className="popup-item" onClick={() => go(f.id)}>
+                    {f.name}
+                  </Menu.Item>
+                ))}
+                <Menu.Separator className="my-1 border-t wide:hidden" />
+                <Menu.Item className="popup-item wide:hidden" onClick={() => go("autopilot")}>
+                  Autopilot
+                </Menu.Item>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      </nav>
+      <button
+        type="button"
+        aria-current={place === "autopilot" ? "page" : undefined}
+        onClick={() => go("autopilot")}
+        className={clsx(
+          "ml-auto h-8 shrink-0 rounded-md px-2.5 max-wide:hidden",
+          place === "autopilot"
+            ? "bg-field font-semibold"
+            : "text-soft hover:bg-hover hover:text-ink",
+        )}
+      >
+        {!autopilot
+          ? "Autopilot"
+          : !autopilot.enabled
+            ? "Autopilot off"
+            : !autopilot.model
+              ? "Autopilot needs a model"
+              : autopilot.preparing
+                ? `Autopilot reading ${autopilot.preparing}`
+                : "Autopilot on"}
+      </button>
+      <span className="ml-auto pl-1 wide:hidden">{account}</span>
+    </header>
+  );
+}
+
+function Tab({
+  place,
+  active,
+  count,
+  unread,
+  children,
+}: {
+  place: Place;
+  active: boolean;
+  count?: number;
+  unread?: number;
+  children: string;
+}) {
+  const tab = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (active) tab.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active]);
+  return (
+    <button
+      ref={tab}
+      type="button"
+      aria-current={active ? "page" : undefined}
+      onClick={() => go(place)}
+      className={clsx(
+        "flex h-8 shrink-0 items-baseline gap-1.5 rounded-md px-2.5 leading-8",
+        active
+          ? "field font-semibold in-[.field]:bg-hover"
+          : "text-soft hover:bg-hover hover:text-ink",
+      )}
+    >
+      {children}
+      {Boolean(count) && (
+        <span className={clsx("text-sm", unread ? "font-semibold text-ink" : "font-normal")}>
+          {count}
+          {Boolean(unread) && <span className="sr-only"> conversations, {unread} unread</span>}
+        </span>
+      )}
+    </button>
+  );
+}
+
+export function AccountMenu({
+  user,
+  box,
+  onOpen,
+}: {
+  user: User;
+  box: { name: string; address: string; provider: string };
+  onOpen: (view: View) => void;
+}) {
+  const { receiveSample } = useDesk();
+  return (
+    <Menu.Root>
+      <Menu.Trigger
+        className="grid size-8 shrink-0 place-items-center rounded-md bg-ink text-sm font-semibold text-page"
+        aria-label="Account menu"
+      >
+        {box.name.charAt(0)}
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner sideOffset={6} align="end" className="z-50">
+          <Menu.Popup className="popup">
+            <p className="px-2.5 pt-1.5 pb-2">
+              <span className="block font-semibold">{box.name}</span>
+              <span className="text-sm text-soft">
+                {user.isGuest ? "Sample inbox, deleted after a day" : box.address}
+              </span>
+            </p>
+            {box.provider === "sample" && (
+              <Menu.Item className="popup-item" onClick={receiveSample}>
+                Receive a sample email
+              </Menu.Item>
+            )}
+            <Menu.Item className="popup-item" onClick={() => onOpen({ kind: "settings" })}>
+              Settings
+            </Menu.Item>
+            <Menu.Item className="popup-item" onClick={() => onOpen({ kind: "shortcuts" })}>
+              Keyboard shortcuts
+            </Menu.Item>
+            <Menu.Separator className="my-1 border-t" />
+            <Menu.Item className="popup-item" onClick={signOut}>
+              Sign out
+            </Menu.Item>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}

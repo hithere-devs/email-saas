@@ -1,0 +1,464 @@
+import { ArrowLeft, Eye, EyeSlash } from "@phosphor-icons/react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import clsx from "clsx";
+import { differenceInCalendarDays } from "date-fns";
+import { useEffect, useRef, useState } from "react";
+import { textToHtml } from "@/lib/clean-html";
+import { personName } from "@/lib/format";
+import { findGap } from "@/lib/gaps";
+import { readStream } from "@/lib/read-stream";
+import { type Choice, type Person, type ThreadRow, useTRPC } from "@/lib/trpc";
+import { useKeys } from "@/lib/use-keys";
+import { AnswerText, type AnswerTextHandle } from "./answer-text";
+import { Composer, type Draft } from "./composer";
+import { useDesk } from "./desk";
+
+type Props = {
+  thread: Pick<ThreadRow, "id" | "mailboxId" | "subject" | "lastMessageAt" | "lane" | "status">;
+  choices: Choice[];
+  to: Person[];
+  cc: Person[];
+  /** A reply that was started earlier and not sent. */
+  unfinished?: Draft | null;
+  /** Shown while ready answers are on their way. */
+  loading?: boolean;
+  /** Number keys pick an answer. Off in lists, where they change lanes. */
+  numbers?: boolean;
+  onAnswered: () => void;
+};
+
+const OWN = "own";
+const preview = (text: string) =>
+  text
+    .replace(/^(hi|hello|dear|hey)\b[^\n]*\n+/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Your side of a conversation: pick a ready answer, say it in your own words, or write it. */
+export function Answer({
+  thread,
+  choices,
+  to,
+  cc,
+  unfinished,
+  loading,
+  numbers,
+  onAnswered,
+}: Props) {
+  const { ai, canTrack, view, resumed, clearResumed, answer } = useDesk();
+  const active = view.kind === "context";
+  const [picked, setPicked] = useState<string | null>(null);
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  const [track, setTrack] = useState(false);
+  const [composing, setComposing] = useState<Draft | null>(null);
+  const [instruction, setInstruction] = useState("");
+  const editor = useRef<AnswerTextHandle>(null);
+  const send = useRef<HTMLButtonElement>(null);
+  const words = useRef<HTMLInputElement>(null);
+
+  const waiting = thread.lane === "waiting" && thread.status === "inbox";
+  const trpc = useTRPC();
+  const { data: autopilot } = useQuery(trpc.autopilot.queryOptions());
+  const working = autopilot?.enabled && autopilot.model ? autopilot : null;
+  // New mail is on screen before autopilot has read it. Its answers come in here when they are ready.
+  const { data: unread } = useQuery(
+    trpc.thread.queryOptions(
+      { id: thread.id },
+      {
+        enabled: Boolean(working) && !choices.length,
+        refetchInterval: (query) => (query.state.data?.preparedAt === null ? 3000 : false),
+      },
+    ),
+  );
+  const reading = Boolean(working?.preparing) && unread?.preparedAt === null && !choices.length;
+  const days = working?.followUpDays;
+  const say = useOwnWords(thread.id);
+  const options = [
+    ...(texts[OWN] === undefined ? [] : [{ id: OWN, label: "In your words", text: "" }]),
+    ...choices.map((choice, index) => ({ id: String(index), ...choice })),
+  ];
+  const current = picked === null ? "" : (texts[picked] ?? "");
+  const gap = findGap(current);
+
+  // The text is copied when it is picked, so a refresh never changes words under the reader.
+  const pick = (id: string) => {
+    const option = options.find((o) => o.id === id);
+    if (!option) return;
+    setTexts((all) => ({ ...all, [id]: all[id] ?? option.text }));
+    setPicked(id);
+  };
+  // A picked answer is one Enter from sent, unless it has a gap to fill in first.
+  useEffect(() => {
+    if (picked === null || say.isPending) return;
+    if (!editor.current?.fillGap()) send.current?.focus();
+  }, [picked, say.isPending]);
+
+  // A message that was taken back opens where it was.
+  useEffect(() => {
+    if (resumed?.threadId !== thread.id) return;
+    if (resumed.draft) setComposing(resumed.draft);
+    else if (resumed.text !== undefined) {
+      setTexts((all) => ({ ...all, [OWN]: resumed.text ?? "" }));
+      setPicked(OWN);
+    }
+    clearResumed();
+  }, [resumed, thread.id, clearResumed]);
+
+  const compose = (text: string) =>
+    setComposing({
+      id: crypto.randomUUID(),
+      mailboxId: thread.mailboxId,
+      threadId: thread.id,
+      to,
+      cc,
+      bcc: [],
+      subject: /^re:/i.test(thread.subject) ? thread.subject : `Re: ${thread.subject}`,
+      html: text ? textToHtml(text) : "",
+      track,
+    });
+  const trySend = () => {
+    if (picked === null || say.isPending || !current.trim()) return;
+    if (editor.current?.fillGap()) return;
+    answer({ thread, to, text: current, track, nudge: waiting });
+    onAnswered();
+  };
+  const sayIt = () => {
+    const wanted = instruction.trim();
+    if (!wanted || say.isPending) return;
+    const target = picked ?? OWN;
+    const before = texts[target];
+    // A new answer starts empty. A changed one keeps its old words until new ones arrive.
+    if (before === undefined) setTexts((all) => ({ ...all, [target]: "" }));
+    say.mutate(
+      {
+        instruction: wanted,
+        current: picked === null ? undefined : before,
+        onText: (text) => setTexts((all) => ({ ...all, [target]: text })),
+      },
+      {
+        onSuccess: () => setInstruction(""),
+        // A failed rewrite keeps the words that were there.
+        onError: () => {
+          setTexts(({ [target]: _, ...rest }) =>
+            before === undefined ? rest : { ...rest, [target]: before },
+          );
+          if (before === undefined) setPicked(null);
+        },
+      },
+    );
+    setPicked(target);
+  };
+
+  useKeys(
+    active
+      ? {
+          ...(numbers &&
+            !composing &&
+            Object.fromEntries(choices.map((_, i) => [String(i + 1), () => pick(String(i))]))),
+          r: !composing && (() => (unfinished ? setComposing(unfinished) : compose(current))),
+          w: !composing && ai !== null && (() => words.current?.focus()),
+          Enter: !composing && picked !== null && trySend,
+          Escape: composing ? () => setComposing(null) : picked !== null && (() => setPicked(null)),
+        }
+      : {},
+    2,
+  );
+
+  if (composing)
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-1 px-4 pb-4 wide:px-6">
+        <button
+          type="button"
+          className="btn btn-text -ml-2 self-start px-2"
+          onClick={() => setComposing(null)}
+        >
+          <ArrowLeft size={15} aria-hidden="true" />
+          {choices.length ? "Ready answers" : "Close, keep the draft"}
+        </button>
+        <Composer
+          key={composing.id}
+          draft={composing}
+          onClose={() => setComposing(null)}
+          onSent={() => onAnswered()}
+        />
+      </div>
+    );
+
+  return (
+    <>
+      <div className="min-h-0 overflow-y-auto px-4 pb-3 max-wide:pt-3 wide:flex-1 wide:px-6 wide:pt-5">
+        <p className="px-4 pb-2 text-sm text-soft">
+          <Recipients to={to} cc={cc} />
+        </p>
+        {unfinished && picked === null && (
+          <button
+            type="button"
+            className="mb-1 flex w-full items-baseline gap-3 rounded-lg px-4 py-2.5 text-left hover:bg-hover"
+            onClick={() => setComposing(unfinished)}
+          >
+            <span className="font-semibold">Continue your draft</span>
+            <span aria-hidden="true" className="key ml-auto self-center text-soft max-wide:hidden">
+              R
+            </span>
+          </button>
+        )}
+        <ul className="grid grid-cols-1 gap-1">
+          {options.map((option, index) => {
+            const number = index + 1 - (options.length - choices.length);
+            const key = numbers && number > 0 && (
+              <span aria-hidden="true" className="key max-wide:hidden">
+                {number}
+              </span>
+            );
+            if (option.id !== picked)
+              return (
+                <li key={option.id}>
+                  <button
+                    type="button"
+                    onClick={() => pick(option.id)}
+                    className="flex w-full items-start gap-3 rounded-lg px-4 py-2.5 text-left hover:bg-hover active:translate-y-px"
+                  >
+                    {key}
+                    <span className="min-w-0 flex-1">
+                      <span className="block leading-5 font-semibold">{option.label}</span>
+                      <span className="mt-0.5 block truncate text-soft">
+                        {preview(texts[option.id] ?? option.text)}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            return (
+              <li key={option.id} className="sheet arrive rounded-lg px-4 pt-3 pb-3 shadow-sheet">
+                <p className="mb-3 flex items-center gap-3 leading-5 font-semibold">
+                  {key}
+                  {option.label}
+                </p>
+                {say.isPending && !current && (
+                  <div className="grid gap-3 pt-1" role="status" aria-label="Writing">
+                    <span className="wait h-3.5 w-1/4" />
+                    <span className="wait h-3.5 w-11/12" />
+                    <span className="wait h-3.5 w-3/5" />
+                  </div>
+                )}
+                <AnswerText
+                  ref={editor}
+                  label={`Reply: ${option.label}`}
+                  value={current}
+                  readOnly={say.isPending}
+                  onChange={(text) => setTexts((all) => ({ ...all, [option.id]: text }))}
+                  onSend={trySend}
+                  onLeave={() => send.current?.focus()}
+                />
+                <div className="mt-4 flex flex-wrap items-center gap-1">
+                  <button
+                    ref={send}
+                    type="button"
+                    className="btn btn-go mr-1 px-4"
+                    disabled={say.isPending || !current.trim()}
+                    onClick={trySend}
+                  >
+                    {say.isPending ? "Writing" : gap ? "Fill in the gap" : "Send"}
+                    {!say.isPending && (
+                      <span aria-hidden="true" className="key opacity-80 max-wide:hidden">
+                        Enter
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-text"
+                    aria-pressed={track}
+                    onClick={() => setTrack(!track)}
+                  >
+                    {track ? <Eye size={16} /> : <EyeSlash size={16} />}
+                    {track ? "Tracking opens" : "Track opens"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-text ml-auto"
+                    title="Change who it goes to, or add formatting (R)"
+                    onClick={() => compose(current)}
+                  >
+                    Full editor
+                  </button>
+                </div>
+                {track && <TrackNote canTrack={canTrack} />}
+              </li>
+            );
+          })}
+        </ul>
+        {loading && !options.length && (
+          <div className="grid gap-4 px-4 py-3" role="status" aria-label="Loading ready answers">
+            <span className="wait h-4 w-2/5" />
+            <span className="wait h-4 w-4/5" />
+            <span className="wait h-4 w-1/3" />
+          </div>
+        )}
+        {reading && !loading && (
+          <div className="grid gap-4 px-4 py-1" role="status">
+            <p>Autopilot is reading this. Its answers show up here in a moment.</p>
+            <span className="wait h-4 w-2/5" />
+            <span className="wait h-4 w-4/5" />
+          </div>
+        )}
+        {!loading && !reading && !options.length && !unfinished && (
+          <p className="px-4 py-1 text-soft">
+            {waiting
+              ? days && differenceInCalendarDays(new Date(), thread.lastMessageAt) < days
+                ? `Autopilot writes a nudge after ${days === 1 ? "a day" : `${days} days`} without an answer.`
+                : "No nudge is ready yet."
+              : thread.lane === "reply" && thread.status === "inbox"
+                ? ai
+                  ? "No answer is ready for this one."
+                  : "Ready answers need an AI model. You can write this one yourself."
+                : "This one doesn't ask for an answer."}
+          </p>
+        )}
+      </div>
+
+      <div className="grid gap-1.5 px-4 pt-1 wide:px-6">
+        {ai ? (
+          <form
+            className="flex items-center gap-2 rounded-lg border border-soft pr-1 pl-4 focus-within:outline-2 focus-within:outline-ink"
+            onSubmit={(event) => {
+              event.preventDefault();
+              sayIt();
+            }}
+          >
+            <input
+              ref={words}
+              aria-label={picked === null ? "Say it in your own words" : "Change this answer"}
+              className="h-11 min-w-0 flex-1 bg-transparent text-lg outline-none"
+              placeholder={
+                picked === null ? "Say it in your own words" : "Change it: shorter, or add a date"
+              }
+              value={instruction}
+              disabled={say.isPending}
+              onChange={(event) => setInstruction(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return;
+                event.stopPropagation();
+                event.currentTarget.blur();
+              }}
+            />
+            {say.isPending ? (
+              <button type="button" className="btn btn-line" onClick={say.stop}>
+                Stop
+              </button>
+            ) : instruction.trim() ? (
+              <button type="submit" className="btn btn-go">
+                {picked === null ? "Write it" : "Change it"}
+              </button>
+            ) : (
+              <span aria-hidden="true" className="key mr-2.5 text-soft max-wide:hidden">
+                W
+              </span>
+            )}
+          </form>
+        ) : (
+          <button
+            type="button"
+            className={clsx("btn justify-start px-4", options.length ? "btn-text" : "btn-line")}
+            onClick={() => compose(current)}
+          >
+            Write a reply{" "}
+            <span aria-hidden="true" className="key ml-auto max-wide:hidden">
+              R
+            </span>
+          </button>
+        )}
+        {say.isError && say.error.name !== "AbortError" && (
+          <p role="alert" className="px-4 text-sm font-medium text-ember">
+            {say.error.message}
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
+function Recipients({ to, cc }: { to: Person[]; cc: Person[] }) {
+  const names = (people: Person[]) =>
+    people.map((person, index) => (
+      <span key={person.address} title={person.address}>
+        {index > 0 && ", "}
+        <span className="font-semibold text-ink">{personName(person)}</span>
+      </span>
+    ));
+  if (!to.length) return "No one to reply to";
+  return (
+    <>
+      To {names(to)}
+      {cc.length > 0 && <>, copy to {names(cc)}</>}
+    </>
+  );
+}
+
+export function TrackNote({ canTrack }: { canTrack: boolean }) {
+  return (
+    <p className="mt-2 text-sm text-soft">
+      {canTrack
+        ? "You'll see when this is opened and which links are clicked. Some mail apps hide opens."
+        : "This server runs on your own computer, so mail apps can't report back to it yet. Opens will show once it has a public address."}
+    </p>
+  );
+}
+
+/** Turns an instruction into a reply, word by word as the model writes it. */
+function useOwnWords(threadId: string) {
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
+  const stop = () => abort.current?.abort();
+  const write = useMutation({
+    mutationFn: async ({
+      instruction,
+      current,
+      onText,
+    }: {
+      instruction: string;
+      current?: string;
+      onText: (text: string) => void;
+    }) => {
+      abort.current = new AbortController();
+      let text = "";
+      await readStream<{ type: "text"; text: string } | { type: "error"; message: string }>(
+        "/api/draft",
+        { threadId, instruction, current },
+        (event) => {
+          if (event.type === "error") throw new Error(event.message);
+          text += event.text;
+          onText(text);
+        },
+        abort.current.signal,
+      );
+      if (!text.trim())
+        throw new Error("The AI model sent back nothing. Try saying it differently.");
+    },
+  });
+  return { ...write, stop };
+}
+
+/** One thing you can do, with its key beside it. */
+export function Act({
+  name,
+  keys,
+  ...rest
+}: { name: string; keys?: string } & React.ComponentProps<"button">) {
+  return (
+    <button type="button" className="btn btn-text px-2" aria-keyshortcuts={keys} {...rest}>
+      {keys && (
+        <span aria-hidden="true" className="key max-wide:hidden">
+          {keys}
+        </span>
+      )}
+      {name}
+    </button>
+  );
+}
+
+export const Acts = ({ children }: { children: React.ReactNode }) => (
+  <div className="flex min-h-12 flex-wrap items-center gap-0.5 px-4 py-1.5 wide:px-7">
+    {children}
+  </div>
+);

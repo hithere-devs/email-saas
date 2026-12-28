@@ -1,6 +1,7 @@
 import { and, eq, lt } from "drizzle-orm";
 import { learnNext, nudgeNext, prepareNext } from "./ai/autopilot";
 import { chatModel, embedder } from "./ai/model";
+import { inBackground, someoneIsWaiting } from "./ai/priority";
 import { getDb } from "./db";
 import { user } from "./db/schema";
 import { sendDue } from "./mail/outbox";
@@ -19,13 +20,21 @@ async function deliver() {
 
 /** Reads new mail, prepares follow-ups, then learns. Does one thing and says if there is more. */
 async function think() {
+  if (someoneIsWaiting()) return false;
   const db = getDb();
   const model = chatModel();
-  if (model && (await prepareNext(db, model))) return true;
-  if (await nudgeNext(db, model)) return true;
-  const embed = embedder();
-  if (embed && (await embedPending(db, embed))) return true;
-  return model ? learnNext(db, model) : false;
+  return inBackground(async (signal) => {
+    try {
+      if (model && (await prepareNext(db, model, { signal }))) return true;
+      if (await nudgeNext(db, model, { signal })) return true;
+      const embed = embedder();
+      if (embed && (await embedPending(db, embed))) return true;
+      return model ? await learnNext(db, model, { signal }) : false;
+    } catch (error) {
+      if (signal.aborted) return false;
+      throw error;
+    }
+  });
 }
 
 /** Repeats a job, resting between rounds, and longer after a failure. */

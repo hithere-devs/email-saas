@@ -37,22 +37,22 @@ export function PeopleField({
   };
 
   return (
-    <div className="border-b py-1.5">
+    <div className="shrink-0 border-b px-4 py-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
-        <label htmlFor={id} className="w-8 text-sm text-faded">
+        <label htmlFor={id} className="w-7 text-soft">
           {label}
         </label>
         {people.map((person) => (
           <span
             key={person.address}
             title={person.address}
-            className="flex h-7 items-center gap-1 rounded-full bg-chosen pr-1 pl-2.5 text-sm"
+            className="flex h-7 items-center gap-0.5 rounded-sm bg-hover pr-0.5 pl-2"
           >
             {personName(person)}
             <button
               type="button"
               aria-label={`Remove ${personName(person)}`}
-              className="grid size-5 place-items-center rounded-full hover:bg-sheet"
+              className="grid size-6 place-items-center rounded-sm hover:bg-line"
               onClick={() => onChange(people.filter((p) => p !== person))}
             >
               <X size={11} weight="bold" />
@@ -66,7 +66,7 @@ export function PeopleField({
           // biome-ignore lint/a11y/noAutofocus: a new message starts with who it is for
           autoFocus={autoFocus}
           autoComplete="off"
-          className="h-8 min-w-32 flex-1 bg-transparent text-sm outline-none"
+          className="h-7 min-w-32 flex-1 bg-transparent outline-none"
           value={text}
           aria-invalid={problem}
           aria-describedby={problem ? `${id}-problem` : undefined}
@@ -94,7 +94,11 @@ export function PeopleField({
         </datalist>
       </div>
       {problem && (
-        <p id={`${id}-problem`} role="alert" className="pb-1 pl-9 text-sm text-stamp">
+        <p
+          id={`${id}-problem`}
+          role="alert"
+          className="pt-1 pb-1 pl-8 text-sm font-medium text-ember"
+        >
           "{text}" is not a full email address.
         </p>
       )}

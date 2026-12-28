@@ -5,6 +5,7 @@ import { writerFor } from "../ai/autopilot";
 import { isTimeZone } from "../ai/clock";
 import { aiStatus, chatModel, embedder } from "../ai/model";
 import { compileRule, composeMessage, matchRule, RuleProblem } from "../ai/prepare";
+import { forPerson } from "../ai/priority";
 import type { Db } from "../db";
 import { mailbox, rule, thread } from "../db/schema";
 import { env, sampleMailboxEnabled } from "../env";
@@ -215,7 +216,9 @@ export const appRouter = router({
     .mutation(async ({ ctx, input }) => {
       const model = needsModel();
       const contacts = await listContacts(ctx.db, ctx.user.id);
-      const rule = await compileRule(model, input.text, contacts.slice(0, 100)).catch((error) => {
+      const rule = await forPerson(() =>
+        compileRule(model, input.text, contacts.slice(0, 100)),
+      ).catch((error) => {
         if (error instanceof RuleProblem)
           throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
         throw modelFailed(error);
@@ -224,14 +227,16 @@ export const appRouter = router({
       const matches = rule.fromAddress
         ? recent.filter((t) => t.people.some((p) => p.address === rule.fromAddress))
         : (
-            await matchRule(
-              model,
-              rule.text,
-              recent.map((t) => ({
-                from: t.people[0] ?? { name: "", address: "" },
-                subject: t.subject,
-                gist: t.summary ?? t.snippet,
-              })),
+            await forPerson(() =>
+              matchRule(
+                model,
+                rule.text,
+                recent.map((t) => ({
+                  from: t.people[0] ?? { name: "", address: "" },
+                  subject: t.subject,
+                  gist: t.summary ?? t.snippet,
+                })),
+              ),
             ).catch((error) => {
               throw modelFailed(error);
             })
@@ -307,11 +312,9 @@ export const appRouter = router({
       const box = await findMailbox(ctx.db, ctx.user.id);
       if (!box) throw missing("mailbox");
       const contacts = await listContacts(ctx.db, ctx.user.id);
-      return composeMessage(
-        model,
-        input.instruction,
-        await writerFor(ctx.db, box),
-        contacts.slice(0, 100),
+      const me = await writerFor(ctx.db, box);
+      return forPerson(() =>
+        composeMessage(model, input.instruction, me, contacts.slice(0, 100)),
       ).catch((error) => {
         throw modelFailed(error);
       });

@@ -9,6 +9,25 @@ import type { Writer } from "./prompt";
 const DAY = 86_400_000;
 const MAX_ATTEMPTS = 3;
 
+type Options = { now?: Date; signal?: AbortSignal };
+
+/** Hands a conversation back untouched when background work is told to step aside. */
+async function orRelease<T>(db: Db, id: string, signal: AbortSignal | undefined, work: Promise<T>) {
+  try {
+    return await work;
+  } catch (error) {
+    if (signal?.aborted)
+      await db
+        .update(thread)
+        .set({
+          prepareClaimedAt: null,
+          prepareAttempts: sql`greatest(${thread.prepareAttempts} - 1, 0)`,
+        })
+        .where(eq(thread.id, id));
+    throw error;
+  }
+}
+
 const on = sql`coalesce(${autopilot.enabled}, true)`;
 const unclaimed = () =>
   and(
@@ -67,7 +86,11 @@ const unchanged = (found: typeof thread.$inferSelect) =>
   and(eq(thread.id, found.id), eq(thread.lastMessageAt, found.lastMessageAt));
 
 /** Reads the newest conversation that has not been read yet. Returns false when there is none. */
-export async function prepareNext(db: Db, model: LanguageModel, now = new Date()) {
+export async function prepareNext(
+  db: Db,
+  model: LanguageModel,
+  { now = new Date(), signal }: Options = {},
+) {
   const claimed = await claim(
     db,
     and(
@@ -88,12 +111,18 @@ export async function prepareNext(db: Db, model: LanguageModel, now = new Date()
         .from(rule)
         .where(and(eq(rule.userId, box.userId), eq(rule.enabled, true), isNull(rule.fromAddress)))
         .orderBy(asc(rule.createdAt));
-  const result = await prepareConversation(
-    model,
-    { subject: found.subject, messages },
-    me,
-    rules.map((r) => r.text),
-    now,
+  const result = await orRelease(
+    db,
+    found.id,
+    signal,
+    prepareConversation(
+      model,
+      { subject: found.subject, messages },
+      me,
+      rules.map((r) => r.text),
+      now,
+      signal,
+    ),
   );
 
   // A reply that promised something brings a finished conversation back.
@@ -137,7 +166,11 @@ const plainNudge = (to: string, me: string) =>
   `Hi ${to},\n\nJust checking in on this. Is there anything you need from me?\n\n${me}`;
 
 /** Prepares a follow-up for the longest unanswered conversation. Works without a model too. */
-export async function nudgeNext(db: Db, model: LanguageModel | null, now = new Date()) {
+export async function nudgeNext(
+  db: Db,
+  model: LanguageModel | null,
+  { now = new Date(), signal }: Options = {},
+) {
   const claimed = await claim(
     db,
     and(
@@ -154,7 +187,12 @@ export async function nudgeNext(db: Db, model: LanguageModel | null, now = new D
   const to = found.people[0]?.name.split(" ")[0] ?? "there";
   const mine = me.name.split(" ")[0] ?? me.name;
   const text = model
-    ? await writeNudge(model, { subject: found.subject, messages }, me, now)
+    ? await orRelease(
+        db,
+        found.id,
+        signal,
+        writeNudge(model, { subject: found.subject, messages }, me, now, signal),
+      )
     : plainNudge(to, mine);
   await db
     .update(thread)
@@ -168,7 +206,11 @@ export async function nudgeNext(db: Db, model: LanguageModel | null, now = new D
 }
 
 /** Learns how one person writes, once they have sent enough, and again every week. */
-export async function learnNext(db: Db, model: LanguageModel, now = new Date()) {
+export async function learnNext(
+  db: Db,
+  model: LanguageModel,
+  { now = new Date(), signal }: Options = {},
+) {
   const [due] = await db
     .select({ userId: mailbox.userId, name: mailbox.name })
     .from(message)
@@ -211,6 +253,7 @@ export async function learnNext(db: Db, model: LanguageModel, now = new Date()) 
     model,
     due.name,
     sent.map((m) => m.text),
+    signal,
   );
   if (style)
     await db

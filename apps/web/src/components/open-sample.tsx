@@ -5,7 +5,7 @@ import { useTRPCClient } from "@/lib/trpc";
 /** Opens a private sample mailbox, making a throwaway account if nobody is signed in. */
 export function OpenSample({
   children,
-  className = "button button-ink",
+  className = "btn btn-go",
 }: {
   children: React.ReactNode;
   className?: string;
@@ -35,7 +35,7 @@ export function OpenSample({
         {open.isPending ? "Opening the sample inbox" : children}
       </button>
       {open.isError && (
-        <span role="alert" className="text-sm text-stamp">
+        <span role="alert" className="font-medium text-ember">
           The sample inbox did not open. Try again in a moment.
         </span>
       )}

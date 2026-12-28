@@ -24,19 +24,31 @@ export function SignInForm() {
       }}
     >
       {creating && (
-        <label className="grid gap-1.5 text-sm font-medium">
+        <label className="grid gap-1.5 font-semibold">
           Your name
-          <input className="field" name="name" autoComplete="name" required maxLength={100} />
+          <input
+            className="input sheet h-11 font-normal"
+            name="name"
+            autoComplete="name"
+            required
+            maxLength={100}
+          />
         </label>
       )}
-      <label className="grid gap-1.5 text-sm font-medium">
+      <label className="grid gap-1.5 font-semibold">
         Email
-        <input className="field" name="email" type="email" autoComplete="email" required />
+        <input
+          className="input sheet h-11 font-normal"
+          name="email"
+          type="email"
+          autoComplete="email"
+          required
+        />
       </label>
-      <label className="grid gap-1.5 text-sm font-medium">
+      <label className="grid gap-1.5 font-semibold">
         Password
         <input
-          className="field"
+          className="input sheet h-11 font-normal"
           name="password"
           type="password"
           autoComplete={creating ? "new-password" : "current-password"}
@@ -45,22 +57,22 @@ export function SignInForm() {
           required
         />
         {creating && (
-          <span id="password-hint" className="font-normal text-faded">
+          <span id="password-hint" className="font-normal text-soft">
             At least 10 characters.
           </span>
         )}
       </label>
       {submit.isError && (
-        <p role="alert" className="text-sm font-medium text-stamp">
+        <p role="alert" className="font-medium text-ember">
           {submit.error.message}
         </p>
       )}
-      <button type="submit" className="button button-ink h-11" disabled={submit.isPending}>
+      <button type="submit" className="btn btn-go h-11 text-lg" disabled={submit.isPending}>
         {creating ? "Create account" : "Sign in"}
       </button>
       <button
         type="button"
-        className="button button-quiet"
+        className="btn btn-text h-11"
         onClick={() => {
           setCreating(!creating);
           submit.reset();

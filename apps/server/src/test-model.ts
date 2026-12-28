@@ -14,7 +14,11 @@ export function fakeModel(answers: (unknown | (() => unknown | Promise<unknown>)
     doGenerate: async (options) => {
       asked.push(JSON.stringify(options.prompt));
       const next = answers[Math.min(turn++, answers.length - 1)];
-      const answer = typeof next === "function" ? await next() : next;
+      // Like a real request, it stops when told to.
+      const stopped = new Promise<never>((_, reject) => {
+        options.abortSignal?.addEventListener("abort", () => reject(options.abortSignal?.reason));
+      });
+      const answer = typeof next === "function" ? await Promise.race([next(), stopped]) : next;
       return {
         content: [
           { type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) },

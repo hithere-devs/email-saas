@@ -28,7 +28,7 @@ export const asEmails = (messages: Mail[], timeZone: string, keep = 6, length = 
 
 export const writingGuide = (me: Writer) =>
   [
-    `Write as ${me.name}, in plain text, as short as the situation allows. Sign off the way they do.`,
+    `Write as ${me.name}, in plain text, as short as the situation allows. Use commas or full stops, never long dashes. Sign off the way they do.`,
     me.style && `How they write:\n${me.style}`,
     me.about &&
       `Facts about them. Never write or offer anything that goes against these, and mention them only when relevant:\n${me.about}`,

@@ -47,12 +47,14 @@ export async function prepareConversation(
   me: Writer,
   rules: string[] = [],
   now = new Date(),
+  signal?: AbortSignal,
 ) {
   const { output } = await generateText({
     model,
     reasoning: "none",
     temperature: 0,
     maxOutputTokens: 1500,
+    abortSignal: signal,
     output: Output.object({ schema: prepared }),
     instructions: [
       `You prepare email for ${me.name} <${me.address}>, called "the user". ${untrusted}`,
@@ -68,6 +70,9 @@ export async function prepareConversation(
   const sentAt = conversation.messages.at(-1)?.sentAt ?? now;
   return tidyPrepared(output, { ruleCount: rules.length, timeZone: me.timeZone, sentAt });
 }
+
+/** Most people do not type long dashes, so a reply with them reads as written by a machine. */
+const plainDashes = (text: string) => text.replace(/\s*\u2014\s*/g, ", ");
 
 const nothing = /^(none|null|no|n\/a)\.?$/i;
 const applying = (list: z.infer<typeof judged>[], count: number) =>
@@ -91,7 +96,7 @@ export function tidyPrepared(
   const choices: Choice[] = [];
   for (const { label, clash, reply } of raw.lane === "reply" ? raw.choices : []) {
     const name = label.trim().slice(0, 40);
-    const text = reply.trim();
+    const text = plainDashes(reply.trim());
     if (clash?.trim() && !nothing.test(clash.trim())) continue;
     if (!name || !text || labels.has(name.toLowerCase()) || choices.length === 3) continue;
     labels.add(name.toLowerCase());
@@ -112,23 +117,31 @@ export async function writeNudge(
   conversation: Conversation,
   me: Writer,
   now = new Date(),
+  signal?: AbortSignal,
 ) {
   const { text } = await generateText({
     model,
     reasoning: "none",
     maxOutputTokens: 300,
+    abortSignal: signal,
     instructions: `The user wrote the last email in this conversation and has had no answer. Write a short, friendly follow-up that names what they are waiting for and makes it easy to answer. Two or three sentences plus greeting and sign-off. Only the body. ${untrusted}\n\n${writingGuide(me)}`,
     prompt: `${calendar(now, me.timeZone)}\nSubject: ${quote(conversation.subject)}\n${asEmails(conversation.messages, me.timeZone)}`,
   });
-  return text.trim();
+  return plainDashes(text.trim());
 }
 
 /** Describes how someone writes, from mail they sent. */
-export async function learnStyle(model: LanguageModel, name: string, sent: string[]) {
+export async function learnStyle(
+  model: LanguageModel,
+  name: string,
+  sent: string[],
+  signal?: AbortSignal,
+) {
   const { text } = await generateText({
     model,
     reasoning: "none",
     maxOutputTokens: 250,
+    abortSignal: signal,
     instructions: `Describe how ${name} writes email, so someone else could write in the same way. Cover greeting, sign-off, length, formality and habits, and how it changes between work and family if you can tell. At most 5 short plain sentences starting with "You". Describe the style only: no names, facts or subjects from the emails. ${untrusted}`,
     prompt: sent.map((mail) => `<email>\n${quote(clip(mail, 1200))}\n</email>`).join("\n"),
   });
@@ -240,5 +253,5 @@ ${contacts.map((c) => `${c.name} <${c.address}>`).join("\n")}`,
     if (known) return [known];
     return address && instruction.toLowerCase().includes(address) ? [{ name: "", address }] : [];
   });
-  return { to, subject: output.subject.trim(), text: output.body.trim() };
+  return { to, subject: output.subject.trim(), text: plainDashes(output.body.trim()) };
 }

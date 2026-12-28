@@ -1,3 +1,5 @@
+import { forPerson } from "./priority";
+
 type Failure = { type: "error"; message: string };
 
 const failed: Failure = {
@@ -20,7 +22,7 @@ export function streamEvents<E extends { type: string }>(
         controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
       };
       try {
-        await run(emit);
+        await forPerson(() => run(emit));
         if (!sent) emit(failed);
       } catch (error) {
         if (open) console.error("AI request failed:", error);

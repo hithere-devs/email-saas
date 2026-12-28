@@ -6,7 +6,7 @@ export function EmailBody({ html }: { html: string }) {
   const plain = useMemo(() => (designed ? "" : cleanPlain(html)), [designed, html]);
   if (designed) return <DesignedEmail html={html} />;
   // biome-ignore lint/security/noDangerouslySetInnerHtml: cleanPlain keeps bare structure only
-  return <div className="letter max-w-[42rem]" dangerouslySetInnerHTML={{ __html: plain }} />;
+  return <div className="letter" dangerouslySetInnerHTML={{ __html: plain }} />;
 }
 
 /** Shows designed mail in a frame that cannot run scripts, submit forms or reach the app. */
@@ -19,13 +19,9 @@ function DesignedEmail({ html }: { html: string }) {
   return (
     <div className="grid gap-3">
       {blocked && (
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-faded">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-soft">
           Images are hidden, because loading them can tell the sender you opened this.
-          <button
-            type="button"
-            className="font-semibold text-ink underline underline-offset-4"
-            onClick={() => setShowImages(true)}
-          >
+          <button type="button" className="link text-ink" onClick={() => setShowImages(true)}>
             Show images
           </button>
         </p>

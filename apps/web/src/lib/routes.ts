@@ -2,24 +2,31 @@ import { useParams } from "@tanstack/react-router";
 import { router } from "@/router";
 
 export const lanes = [
-  { id: "reply", name: "Reply", empty: "Nobody is waiting for you." },
-  { id: "waiting", name: "Waiting", empty: "You aren't waiting on anyone." },
-  { id: "read", name: "Read", empty: "You're all caught up." },
-  { id: "rest", name: "Rest", empty: "No newsletters or offers." },
+  { id: "reply", name: "Reply", empty: "Nobody is waiting for you" },
+  { id: "waiting", name: "Waiting", empty: "You aren't waiting on anyone" },
+  { id: "read", name: "Read", empty: "Nothing new to read" },
+  { id: "rest", name: "Rest", empty: "No newsletters or offers" },
 ] as const;
 
 export const folders = [
-  { id: "snoozed", name: "Snoozed", empty: "Snooze a conversation and it waits here." },
-  { id: "starred", name: "Starred", empty: "Star a conversation to keep it close." },
-  { id: "drafts", name: "Drafts", empty: "No drafts and nothing waiting to send." },
-  { id: "sent", name: "Sent", empty: "Mail you send shows up here." },
-  { id: "done", name: "Done", empty: "Finished conversations go here." },
-  { id: "trash", name: "Trash", empty: "Trash is empty." },
+  { id: "snoozed", name: "Snoozed", empty: "Snoozed mail waits here until its time" },
+  { id: "starred", name: "Starred", empty: "Starred conversations stay here" },
+  { id: "drafts", name: "Drafts", empty: "No drafts, and nothing waiting to send" },
+  { id: "sent", name: "Sent", empty: "Mail you send shows up here" },
+  { id: "done", name: "Done", empty: "Finished conversations go here" },
+  { id: "trash", name: "Trash", empty: "Trash is empty" },
 ] as const;
 
-export const places = [...lanes, ...folders];
+const screens = [
+  { id: "today", name: "Today", empty: "" },
+  { id: "autopilot", name: "Autopilot", empty: "" },
+] as const;
+
+export const places = [...screens, ...lanes, ...folders];
 export type LaneId = (typeof lanes)[number]["id"];
 export type Place = (typeof places)[number]["id"];
+/** Places that are a list of conversations the server can page through. */
+export type ListPlace = Exclude<Place, "today" | "autopilot" | "drafts">;
 
 export const isLane = (place: Place): place is LaneId => lanes.some((lane) => lane.id === place);
 
@@ -27,7 +34,7 @@ export const isLane = (place: Place): place is LaneId => lanes.some((lane) => la
 export function useRoute() {
   const { place, threadId } = useParams({ strict: false });
   return {
-    place: places.find((p) => p.id === place)?.id ?? ("reply" as Place),
+    place: places.find((p) => p.id === place)?.id ?? ("today" as Place),
     threadId: threadId ?? null,
   };
 }

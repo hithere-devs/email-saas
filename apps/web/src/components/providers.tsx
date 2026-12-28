@@ -34,15 +34,16 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <Toaster
           position="bottom-left"
           offset={20}
+          style={{ "--width": "28rem" } as React.CSSProperties}
           toastOptions={{
             unstyled: true,
             classNames: {
               toast:
-                "flex w-full items-center gap-3 rounded-lg bg-ink px-4 py-3 text-sm text-sheet shadow-lift",
+                "flex w-full items-center gap-3 rounded-lg bg-ink py-2 pr-2 pl-4 text-base text-page shadow-lift",
               title: "font-medium",
+              content: "min-w-0 py-1",
               actionButton:
-                "ml-auto shrink-0 rounded-sm px-2 py-1 font-semibold underline underline-offset-4",
-              description: "opacity-80",
+                "ml-auto h-8 shrink-0 rounded-md bg-page/15 px-3 font-semibold hover:bg-page/25",
             },
           }}
         />

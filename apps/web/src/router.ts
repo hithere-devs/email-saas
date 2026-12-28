@@ -26,7 +26,7 @@ const signIn = createRoute({
   getParentRoute: () => root,
   path: "/sign-in",
   beforeLoad: async () => {
-    if (await session()) throw redirect({ to: "/mail/$place", params: { place: "reply" } });
+    if (await session()) throw redirect({ to: "/mail/$place", params: { place: "today" } });
   },
   component: lazyRouteComponent(() => import("@/pages/sign-in"), "SignIn"),
 });
@@ -47,7 +47,7 @@ const mailIndex = createRoute({
   getParentRoute: () => mail,
   path: "/",
   beforeLoad: () => {
-    throw redirect({ to: "/mail/$place", params: { place: "reply" }, replace: true });
+    throw redirect({ to: "/mail/$place", params: { place: "today" }, replace: true });
   },
 });
 const mailPlace = createRoute({ getParentRoute: () => mail, path: "$place" });

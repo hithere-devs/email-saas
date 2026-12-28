@@ -1,21 +1,13 @@
-import {
-  Eye,
-  EyeSlash,
-  ListBullets,
-  Sparkle,
-  TextB,
-  TextItalic,
-  Trash,
-} from "@phosphor-icons/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Eye, EyeSlash, ListBullets, TextB, TextItalic, Trash } from "@phosphor-icons/react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Placeholder from "@tiptap/extension-placeholder";
-import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
+import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
-import { textToHtml } from "@/lib/clean-html";
-import { readStream } from "@/lib/read-stream";
+import { findGap } from "@/lib/gaps";
 import { type Person, useTRPC, useTRPCClient } from "@/lib/trpc";
+import { TrackNote } from "./answer";
+import { useDesk } from "./desk";
 import { PeopleField } from "./people-field";
 
 export type Draft = {
@@ -32,20 +24,32 @@ export type Draft = {
 
 type Saving = "idle" | "saving" | "saved" | "failed";
 
+/** Selects the first [gap] so typing replaces it. */
+function selectGap(editor: Editor) {
+  let found: { from: number; to: number } | null = null;
+  editor.state.doc.descendants((node, position) => {
+    const gap = !found && node.isText && findGap(node.text ?? "");
+    if (gap) found = { from: position + gap.start, to: position + gap.end };
+  });
+  if (found) editor.chain().focus().setTextSelection(found).scrollIntoView().run();
+  return Boolean(found);
+}
+
 export function Composer({
   draft: initial,
-  note,
+  fresh,
+  focusTo,
   onClose,
   onSent,
-  onUnsend,
 }: {
   draft: Draft;
-  note?: string;
+  /** Written for the user a moment ago and not saved yet. */
+  fresh?: boolean;
+  focusTo?: boolean;
   onClose: () => void;
   onSent: () => void;
-  /** Reopens this message when a send is taken back. */
-  onUnsend: (draft: Draft) => void;
 }) {
+  const { canTrack, announce } = useDesk();
   const trpc = useTRPC();
   const client = useTRPCClient();
   const queryClient = useQueryClient();
@@ -53,9 +57,6 @@ export function Composer({
   const [draft, setDraft] = useState(initial);
   const [showCc, setShowCc] = useState(initial.cc.length > 0);
   const [showBcc, setShowBcc] = useState(initial.bcc.length > 0);
-  const { data: server } = useQuery(
-    trpc.server.queryOptions(undefined, { staleTime: Number.POSITIVE_INFINITY }),
-  );
   const [saving, setSaving] = useState<Saving>("idle");
   const latest = useRef(draft);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -86,20 +87,30 @@ export function Composer({
     [save],
   );
 
+  useEffect(() => {
+    if (fresh) change({});
+  }, [fresh, change]);
+
   // Closing early still keeps the last words typed.
   useEffect(
     () => () => {
       if (timer.current && !closed.current && latest.current !== initial)
         save()
           .catch(() => {})
-          .finally(() => queryClient.invalidateQueries({ queryKey: trpc.outgoing.pathKey() }));
+          .finally(() => {
+            queryClient.invalidateQueries({ queryKey: trpc.outgoing.pathKey() });
+            if (initial.threadId)
+              queryClient.invalidateQueries({
+                queryKey: trpc.thread.queryKey({ id: initial.threadId }),
+              });
+          });
     },
     [save, initial, queryClient, trpc],
   );
 
   const editor = useEditor({
     immediatelyRender: false,
-    autofocus: isReply ? "end" : false,
+    autofocus: isReply || fresh ? "end" : false,
     extensions: [
       StarterKit.configure({ link: { openOnClick: false } }),
       Placeholder.configure({ placeholder: "Write your message" }),
@@ -107,11 +118,14 @@ export function Composer({
     content: initial.html,
     editorProps: {
       attributes: {
-        class: "letter min-h-32 py-3 outline-none",
+        class: "letter min-h-40 px-4 py-3 outline-none",
         "aria-label": "Message",
         role: "textbox",
         "aria-multiline": "true",
       },
+    },
+    onCreate: ({ editor }) => {
+      if (isReply || fresh) selectGap(editor);
     },
     onUpdate: ({ editor }) => change({ html: editor.getHTML() }),
   });
@@ -119,28 +133,13 @@ export function Composer({
   const send = useMutation({
     mutationFn: async () => {
       if (!latest.current.to.length) throw new Error("Add someone to send this to.");
+      if (editor && selectGap(editor)) throw new Error("Fill in the gap before you send this.");
       await save();
       return client.send.mutate({ id: initial.id });
     },
     onSuccess: () => {
       closed.current = true;
-      const sent = latest.current;
-      queryClient.invalidateQueries({ queryKey: trpc.outgoing.pathKey() });
-      toast("Sending in 10 seconds", {
-        id: `send-${sent.id}`,
-        duration: 9500,
-        action: {
-          label: "Take it back",
-          onClick: () =>
-            client.unsend.mutate({ id: sent.id }).then(
-              () => {
-                queryClient.invalidateQueries({ queryKey: trpc.outgoing.pathKey() });
-                onUnsend(sent);
-              },
-              () => toast("Too late, it has been sent."),
-            ),
-        },
-      });
+      announce({ id: initial.id, to: latest.current.to });
       onSent();
     },
   });
@@ -168,7 +167,7 @@ export function Composer({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: catches the send shortcut from any field
     <div
-      className="flex min-h-0 flex-col"
+      className="sheet flex min-h-0 flex-col rounded-lg shadow-sheet"
       onKeyDown={(event) => {
         if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();
@@ -184,13 +183,13 @@ export function Composer({
           label="To"
           people={draft.to}
           onChange={(to) => change({ to })}
-          autoFocus={!isReply && !draft.to.length}
+          autoFocus={focusTo && !initial.to.length}
         />
-        <span className="absolute top-1.5 right-0 flex">
+        <span className="absolute top-0 right-2 flex h-11 items-center">
           {!showCc && (
             <button
               type="button"
-              className="button button-quiet h-8 px-2"
+              className="btn btn-text h-8! px-2"
               onClick={() => setShowCc(true)}
             >
               Cc
@@ -199,7 +198,7 @@ export function Composer({
           {!showBcc && (
             <button
               type="button"
-              className="button button-quiet h-8 px-2"
+              className="btn btn-text h-8! px-2"
               onClick={() => setShowBcc(true)}
             >
               Bcc
@@ -215,79 +214,79 @@ export function Composer({
         <input
           aria-label="Subject"
           placeholder="Subject"
-          className="h-11 border-b bg-transparent font-semibold outline-none placeholder:font-normal placeholder:text-faded"
+          className="h-11 shrink-0 border-b bg-transparent px-4 text-lg font-semibold outline-none placeholder:font-normal"
           value={draft.subject}
           onChange={(event) => change({ subject: event.target.value })}
         />
       )}
-      {note && <p className="pt-3 text-sm text-faded">{note}</p>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <EditorContent editor={editor} />
       </div>
-      {isReply && (
-        <DraftWithAi
-          threadId={initial.threadId as string}
-          onText={(text) => editor?.commands.setContent(textToHtml(text), { emitUpdate: true })}
-        />
-      )}
-      {send.isError && (
-        <p role="alert" className="pb-2 text-sm font-medium text-stamp">
-          {send.error.message}
-        </p>
-      )}
-      {draft.track && (
-        <p className="pb-2 text-sm text-faded">
-          {server && !server.canTrack
-            ? "This server runs on your own computer, so mail apps can't report back to it yet. Opens will show once it has a public address."
-            : "You'll see when this is opened and which links are clicked. Some mail apps hide opens."}
-        </p>
-      )}
-      <div className="flex items-center gap-1 pt-1">
-        <button
-          type="button"
-          className="button button-ink mr-2"
-          disabled={send.isPending}
-          onClick={() => send.mutate()}
-        >
-          Send
-        </button>
-        <FormatButton
-          label="Bold"
-          active={marks?.bold}
-          onClick={() => editor?.chain().focus().toggleBold().run()}
-        >
-          <TextB size={17} />
-        </FormatButton>
-        <FormatButton
-          label="Italic"
-          active={marks?.italic}
-          onClick={() => editor?.chain().focus().toggleItalic().run()}
-        >
-          <TextItalic size={17} />
-        </FormatButton>
-        <FormatButton
-          label="Bulleted list"
-          active={marks?.list}
-          onClick={() => editor?.chain().focus().toggleBulletList().run()}
-        >
-          <ListBullets size={17} />
-        </FormatButton>
-        <button
-          type="button"
-          className={`button h-9 px-2.5 ${draft.track ? "bg-chosen" : "button-quiet"}`}
-          aria-pressed={draft.track}
-          onClick={() => change({ track: !draft.track })}
-        >
-          {draft.track ? <Eye size={17} /> : <EyeSlash size={17} />}
-          <span className="hidden sm:inline">{draft.track ? "Tracking opens" : "Track opens"}</span>
-        </button>
-        <span className="ml-auto px-2 text-sm text-faded" aria-live="polite">
+      <div className="border-t px-3 pt-2.5 pb-2.5">
+        {send.isError && (
+          <p role="alert" className="px-1 pb-2 text-sm font-medium text-ember">
+            {send.error.message}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-0.5">
+          <button
+            type="button"
+            className="btn btn-go mr-1.5 px-4"
+            disabled={send.isPending}
+            onClick={() => send.mutate()}
+          >
+            Send{" "}
+            <span aria-hidden="true" className="key opacity-80 max-wide:hidden">
+              ⌘ Enter
+            </span>
+          </button>
+          <FormatButton
+            label="Bold"
+            active={marks?.bold}
+            onClick={() => editor?.chain().focus().toggleBold().run()}
+          >
+            <TextB size={16} />
+          </FormatButton>
+          <FormatButton
+            label="Italic"
+            active={marks?.italic}
+            onClick={() => editor?.chain().focus().toggleItalic().run()}
+          >
+            <TextItalic size={16} />
+          </FormatButton>
+          <FormatButton
+            label="Bulleted list"
+            active={marks?.list}
+            onClick={() => editor?.chain().focus().toggleBulletList().run()}
+          >
+            <ListBullets size={16} />
+          </FormatButton>
+          <button
+            type="button"
+            className="btn btn-text px-2"
+            aria-pressed={draft.track}
+            onClick={() => change({ track: !draft.track })}
+          >
+            {draft.track ? <Eye size={16} /> : <EyeSlash size={16} />}
+            <span className="max-wide:sr-only">
+              {draft.track ? "Tracking opens" : "Track opens"}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="btn-icon ml-auto"
+            aria-label="Delete this draft"
+            title="Delete this draft"
+            onClick={discard}
+          >
+            <Trash size={16} />
+          </button>
+        </div>
+        {draft.track && <TrackNote canTrack={canTrack} />}
+        <p className="min-h-5 px-1 pt-1.5 text-sm text-soft" aria-live="polite">
           {saving === "saved" && "Draft saved"}
           {saving === "failed" && "Draft not saved. Check your connection."}
-        </span>
-        <button type="button" className="icon-button" aria-label="Delete draft" onClick={discard}>
-          <Trash size={17} />
-        </button>
+        </p>
       </div>
     </div>
   );
@@ -307,7 +306,7 @@ function FormatButton({
   return (
     <button
       type="button"
-      className={`icon-button ${active ? "bg-chosen text-ink" : ""}`}
+      className="btn-icon"
       aria-label={label}
       aria-pressed={active}
       title={label}
@@ -315,62 +314,5 @@ function FormatButton({
     >
       {children}
     </button>
-  );
-}
-
-function DraftWithAi({ threadId, onText }: { threadId: string; onText: (text: string) => void }) {
-  const trpc = useTRPC();
-  const { data: ai } = useQuery(
-    trpc.server.queryOptions(undefined, { staleTime: Number.POSITIVE_INFINITY }),
-  );
-  const [instruction, setInstruction] = useState("");
-  const abort = useRef<AbortController | null>(null);
-  useEffect(() => () => abort.current?.abort(), []);
-  const write = useMutation({
-    mutationFn: async () => {
-      abort.current = new AbortController();
-      let text = "";
-      await readStream(
-        "/api/draft",
-        { threadId, instruction },
-        (event) => {
-          if (event.type === "error") throw new Error(event.message);
-          if (event.type === "text") {
-            text += event.text;
-            onText(text);
-          }
-        },
-        abort.current.signal,
-      );
-    },
-  });
-  if (!ai?.chat) return null;
-  return (
-    <form
-      className="my-2 flex items-center gap-2 rounded-md bg-hover pl-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        write.mutate();
-      }}
-    >
-      <Sparkle size={16} className="shrink-0 text-faded" />
-      <input
-        aria-label="Tell the AI what to say"
-        className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faded"
-        placeholder="Say yes, but ask for one more week"
-        value={instruction}
-        onChange={(event) => setInstruction(event.target.value)}
-        disabled={write.isPending}
-      />
-      {write.isError && (
-        <span role="alert" className="text-sm text-stamp">
-          {write.error.message}
-        </span>
-      )}
-      <button type="submit" className="button button-quiet" disabled={write.isPending}>
-        {write.isPending ? "Writing" : "Write it"}
-      </button>
-    </form>
   );
 }

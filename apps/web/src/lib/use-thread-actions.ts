@@ -2,20 +2,18 @@ import { type InfiniteData, useMutation, useQueryClient } from "@tanstack/react-
 import { useCallback, useRef } from "react";
 import { toast } from "sonner";
 import { type ThreadPage, type ThreadRow, useTRPC } from "./trpc";
+import { dropUndo, pushUndo } from "./undo";
 
 export type Patch = Partial<
   Pick<ThreadRow, "status" | "unread" | "starred" | "snoozedUntil" | "lane" | "labels">
 >;
 type Pages = InfiniteData<ThreadPage>;
 
-let undoLast: (() => void) | null = null;
-export const undo = () => undoLast?.();
-
 /** Changes threads on screen at once, saves in the background, and offers Undo. */
 export function useThreadActions() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const { mutate } = useMutation(
+  const { mutateAsync } = useMutation(
     trpc.updateThreads.mutationOptions({
       onMutate: async ({ ids, patch }) => {
         const listKey = trpc.threads.pathKey();
@@ -49,39 +47,42 @@ export function useThreadActions() {
       onSettled: (_data, _error, { ids }) => {
         queryClient.invalidateQueries({ queryKey: trpc.threads.pathKey() });
         queryClient.invalidateQueries({ queryKey: trpc.counts.pathKey() });
+        queryClient.invalidateQueries({ queryKey: trpc.today.pathKey() });
         for (const id of ids)
           queryClient.invalidateQueries({ queryKey: trpc.thread.queryKey({ id }) });
       },
     }),
   );
-  const mutateRef = useRef(mutate);
-  mutateRef.current = mutate;
+  const change = useRef(mutateAsync);
+  change.current = mutateAsync;
 
-  return useCallback((ids: string[], patch: Patch, message?: string) => {
+  return useCallback((ids: string[], patch: Patch, message?: string, onUndo?: () => void) => {
     if (!ids.length) return;
-    mutateRef.current(
-      { ids, patch },
-      {
-        onSuccess: (before) => {
-          if (!message || !before.length) return;
-          const revert = () => {
-            undoLast = null;
-            toast.dismiss("thread-action");
-            for (const { id, ...values } of before) {
-              const earlier = Object.fromEntries(
-                Object.entries(values).filter(([key]) => key in patch),
-              ) as Patch;
-              mutateRef.current({ ids: [id], patch: earlier });
-            }
-          };
-          undoLast = revert;
-          toast(message, {
-            id: "thread-action",
-            duration: 8000,
-            action: { label: "Undo", onClick: revert },
-          });
-        },
-      },
-    );
+    // Each change waits for its own answer, so quick presses can all be undone.
+    change
+      .current({ ids, patch })
+      .then((before) => {
+        if (!message || !before.length) return;
+        const step = crypto.randomUUID();
+        const revert = () => {
+          dropUndo(step);
+          toast.dismiss("thread-action");
+          onUndo?.();
+          for (const { id, ...values } of before) {
+            const earlier = Object.fromEntries(
+              Object.entries(values).filter(([key]) => key in patch),
+            ) as Patch;
+            change.current({ ids: [id], patch: earlier }).catch(() => {});
+          }
+        };
+        pushUndo(step, revert);
+        toast(message, {
+          id: "thread-action",
+          duration: 8000,
+          action: { label: "Undo", onClick: revert },
+        });
+      })
+      // onError has already put the lists back and said so.
+      .catch(() => onUndo?.());
   }, []);
 }

@@ -1,9 +1,9 @@
-import { Dialog } from "@base-ui/react/dialog";
-import { X } from "@phosphor-icons/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { go } from "@/lib/routes";
 import { useTRPC } from "@/lib/trpc";
+import { useDesk } from "./desk";
 
 const themes = [
   ["system", "Match my device"],
@@ -27,113 +27,128 @@ export async function signOut() {
   window.location.assign("/");
 }
 
-export function Settings({
-  open,
-  onOpenChange,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
+/** A panel on your side, with its heading and a way out. */
+export function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+  const { close } = useDesk();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-[rgb(10_20_45/0.45)]" />
-        <Dialog.Popup className="fixed inset-x-3 top-3 z-50 mx-auto max-h-[calc(100dvh-1.5rem)] max-w-xl overflow-y-auto rounded-lg border bg-sheet p-6 shadow-lift sm:top-[8vh]">
-          <div className="mb-6 flex items-center justify-between">
-            <Dialog.Title className="wide text-2xl font-bold">Settings</Dialog.Title>
-            <Dialog.Close className="icon-button" aria-label="Close settings">
-              <X size={18} />
-            </Dialog.Close>
-          </div>
-          <Contents />
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <section
+      aria-label={title}
+      className="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-10 wide:px-10 wide:pt-3"
+    >
+      <div className="mb-6 flex items-center justify-between">
+        <h2 ref={heading} tabIndex={-1} className="flare text-2xl outline-none">
+          {title}
+        </h2>
+        <button type="button" className="btn btn-text -mr-2 px-2" onClick={close}>
+          Close{" "}
+          <span aria-hidden="true" className="key max-wide:hidden">
+            Esc
+          </span>
+        </button>
+      </div>
+      {children}
+    </section>
   );
 }
 
-function Contents() {
+export function Settings() {
   const trpc = useTRPC();
-  const [theme, choose] = useState<Theme>("system");
-  useEffect(() => {
-    choose((localStorage.getItem("theme") as Theme | null) ?? "system");
-  }, []);
+  const { close } = useDesk();
+  const [theme, choose] = useState<Theme>(
+    () => (localStorage.getItem("theme") as Theme | null) ?? "system",
+  );
   const { data: ai } = useQuery(trpc.server.queryOptions());
   const { data: mailboxes = [] } = useQuery(trpc.mailboxes.queryOptions());
   const remove = useMutation(
     trpc.removeMailbox.mutationOptions({ onSuccess: () => window.location.assign("/mail") }),
   );
   return (
-    <div className="grid gap-8 text-sm">
-      <fieldset>
-        <legend className="mb-2 text-base font-semibold">Appearance</legend>
-        <div className="flex flex-wrap gap-2">
-          {themes.map(([id, name]) => (
-            <label
-              key={id}
-              className="button button-line cursor-pointer has-checked:bg-ink has-checked:text-sheet has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink"
-            >
-              <input
-                type="radio"
-                name="theme"
-                className="sr-only"
-                checked={theme === id}
-                onChange={() => {
-                  choose(id);
-                  setTheme(id);
-                }}
-              />
-              {name}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+    <Panel title="Settings">
+      <div className="grid gap-8">
+        <fieldset>
+          <legend className="mb-2 text-lg font-semibold">Appearance</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {themes.map(([id, name]) => (
+              <label
+                key={id}
+                className="btn btn-line cursor-pointer has-checked:bg-go has-checked:text-on-go has-checked:shadow-none has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink"
+              >
+                <input
+                  type="radio"
+                  name="theme"
+                  className="sr-only"
+                  checked={theme === id}
+                  onChange={() => {
+                    choose(id);
+                    setTheme(id);
+                  }}
+                />
+                {name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
 
-      <section>
-        <h3 className="mb-2 text-base font-semibold">AI</h3>
-        <p className="leading-relaxed text-faded">
-          {ai?.chat
-            ? `Using ${ai.chat} for drafts, sorting and questions.`
-            : "No AI model is connected. Sorting uses simple rules, and drafts and questions are off."}{" "}
-          {ai?.embeddings
-            ? `Search by meaning uses ${ai.embeddings}.`
-            : "Search matches words, not meaning, until an embedding model is set."}{" "}
-          Models are set by whoever runs this server.
-        </p>
-      </section>
-
-      <section>
-        <h3 className="mb-2 text-base font-semibold">Mailboxes</h3>
-        <ul className="divide-y rounded-md border">
-          {mailboxes.map((box) => (
-            <li key={box.id} className="flex items-center gap-3 px-4 py-3">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{box.address}</span>
-                {box.provider === "sample" && (
-                  <span className="text-faded">Sample mail. Nothing is really sent.</span>
-                )}
-              </span>
-              <Confirm
-                label="Remove"
-                question="Delete this mailbox and all its mail from here?"
-                action="Delete it"
-                busy={remove.isPending}
-                onConfirm={() => remove.mutate({ id: box.id })}
-              />
-            </li>
-          ))}
-        </ul>
-        {remove.isError && (
-          <p role="alert" className="mt-2 text-stamp">
-            The mailbox was not removed. Try again.
+        <section>
+          <h3 className="mb-1 text-lg font-semibold">AI</h3>
+          <p className="text-pretty text-soft">
+            {ai?.chat
+              ? `${ai.chat} reads, sorts and writes for you.`
+              : "No AI model is connected. Sorting uses simple rules, and answers and the assistant are off."}{" "}
+            {ai?.embeddings
+              ? `Search by meaning uses ${ai.embeddings}.`
+              : "Search matches words, not meaning, until an embedding model is set."}{" "}
+            Models are set by whoever runs this server.
           </p>
-        )}
-      </section>
+          <button
+            type="button"
+            className="link mt-2"
+            onClick={() => {
+              close();
+              go("autopilot");
+            }}
+          >
+            Rules, follow-ups and how you write
+          </button>
+        </section>
 
-      <button type="button" className="button button-line justify-self-start" onClick={signOut}>
-        Sign out
-      </button>
-    </div>
+        <section>
+          <h3 className="mb-1 text-lg font-semibold">Mailboxes</h3>
+          <ul className="divide-y border-y">
+            {mailboxes.map((box) => (
+              <li key={box.id} className="flex items-center gap-3 py-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{box.address}</span>
+                  {box.provider === "sample" && (
+                    <span className="text-sm text-soft">Sample mail. Nothing is really sent.</span>
+                  )}
+                </span>
+                <Confirm
+                  label="Remove"
+                  question="Delete this mailbox and all its mail from here?"
+                  action="Delete it"
+                  busy={remove.isPending}
+                  onConfirm={() => remove.mutate({ id: box.id })}
+                />
+              </li>
+            ))}
+          </ul>
+          {remove.isError && (
+            <p role="alert" className="mt-2 font-medium text-ember">
+              The mailbox was not removed. Try again.
+            </p>
+          )}
+        </section>
+
+        <button type="button" className="btn btn-line justify-self-start" onClick={signOut}>
+          Sign out
+        </button>
+      </div>
+    </Panel>
   );
 }
 
@@ -153,23 +168,18 @@ function Confirm({
   const [asking, setAsking] = useState(false);
   if (!asking)
     return (
-      <button type="button" className="button button-quiet" onClick={() => setAsking(true)}>
+      <button type="button" className="btn btn-text -mr-3" onClick={() => setAsking(true)}>
         {label}
       </button>
     );
   return (
-    <span className="grid justify-items-end gap-2 text-right">
-      {question}
-      <span className="flex gap-2">
-        <button type="button" className="button button-quiet" onClick={() => setAsking(false)}>
+    <span className="grid max-w-[14rem] justify-items-end gap-2 text-right">
+      <span className="font-medium text-pretty text-ember">{question}</span>
+      <span className="flex gap-1">
+        <button type="button" className="btn btn-text" onClick={() => setAsking(false)}>
           Keep it
         </button>
-        <button
-          type="button"
-          className="button bg-stamp text-on-stamp"
-          disabled={busy}
-          onClick={onConfirm}
-        >
+        <button type="button" className="btn btn-go" disabled={busy} onClick={onConfirm}>
           {action}
         </button>
       </span>

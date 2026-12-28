@@ -1,22 +1,46 @@
 @import "tailwindcss";
-@import "@fontsource-variable/mona-sans/wdth.css";
+@import "@fontsource-variable/commissioner/full.css";
 
 /*
- * Inland-letter blue: the pale sheet, the deep printing ink and the cancel-stamp crimson.
- * Crimson means one thing only: this needs you.
+ * Two sides. Their mail is on a plain page. Your side is the pistachio field.
+ *
+ *   pistachio  your side, and where you are: the current row, tab and choice
+ *   aubergine  ink, and the button that does it
+ *   ember      time is running out, or something went wrong
+ *   gold       kept for later: stars and snoozed mail
  */
 :root {
   color-scheme: light dark;
-  --frame: light-dark(#d3e1f0, #0d1730);
-  --sheet: light-dark(#f8fbfe, #15223f);
-  --hover: light-dark(#e9f1f9, #1c2c4f);
-  --chosen: light-dark(#dce8f4, #243762);
-  --line: light-dark(#c3d3e5, #2b3e66);
-  --ink: light-dark(#13203b, #e4edf8);
-  --faded: light-dark(#495a77, #a3b5d0);
-  --stamp: light-dark(#b0164a, #ff86a5);
-  --on-stamp: light-dark(#ffffff, #2b0713);
-  --gold: light-dark(#8a5a00, #f3bd4a);
+
+  --p-page: light-dark(#fdfcfd, #1a131c);
+  --p-sheet: light-dark(#ffffff, #231a26);
+  --p-hover: light-dark(#f4f1f4, #271d2a);
+  --p-line: light-dark(#e5e0e6, #3a2d3e);
+  --p-ink: light-dark(#261329, #f3edf3);
+  --p-soft: light-dark(#6a5c6d, #b3a5b6);
+  --p-ember: light-dark(#bd3208, #ff9a73);
+
+  --field: light-dark(#c6de9d, #34432a);
+  --field-hover: light-dark(#b9d48b, #3f5133);
+  --field-line: light-dark(#a3c172, #536a42);
+  --field-soft: light-dark(#44512c, #c3d2b0);
+  --field-ember: light-dark(#a02500, #ffb495);
+
+  --go: light-dark(#551c50, #c6de9d);
+  --go-hover: light-dark(#6f2b69, #d7eab6);
+  --on-go: light-dark(#ffffff, #1d2911);
+  --gold: light-dark(#8a5a00, #eabb58);
+  --shade: light-dark(rgb(47 62 20 / 0.28), rgb(0 0 0 / 0.5));
+
+  --your-side: clamp(23rem, 37vw, 34rem);
+
+  --page: var(--p-page);
+  --sheet: var(--p-sheet);
+  --hover: var(--p-hover);
+  --line: var(--p-line);
+  --ink: var(--p-ink);
+  --soft: var(--p-soft);
+  --ember: var(--p-ember);
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -30,23 +54,38 @@
   --color-transparent: transparent;
   --color-current: currentColor;
   --color-white: #fff;
-  --color-frame: var(--frame);
+  --color-page: var(--page);
   --color-sheet: var(--sheet);
   --color-hover: var(--hover);
-  --color-chosen: var(--chosen);
   --color-line: var(--line);
   --color-ink: var(--ink);
-  --color-faded: var(--faded);
-  --color-stamp: var(--stamp);
-  --color-on-stamp: var(--on-stamp);
+  --color-soft: var(--soft);
+  --color-field: var(--field);
+  --color-go: var(--go);
+  --color-on-go: var(--on-go);
+  --color-ember: var(--ember);
   --color-gold: var(--gold);
-  --font-sans: "Mona Sans Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --font-sans: "Commissioner Variable", ui-sans-serif, system-ui, sans-serif;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9063rem;
+  --text-lg: 1rem;
+  --text-xl: 1.1875rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 2.125rem;
+
+  /* Wide enough for both sides next to each other. */
+  --breakpoint-wide: 56rem;
+
   --radius-*: initial;
-  --radius-sm: 5px;
-  --radius-md: 8px;
-  --radius-lg: 14px;
-  --radius-full: 999px;
-  --shadow-lift: 0 1px 2px rgb(10 25 60 / 0.12), 0 12px 32px -8px rgb(10 25 60 / 0.28);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 9px;
+  --shadow-sheet: 0 1px 1px var(--shade), 0 10px 22px -14px var(--shade);
+  --shadow-lift: 0 1px 2px var(--shade), 0 18px 40px -16px var(--shade);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @layer base {
@@ -54,17 +93,22 @@
     border-color: var(--line);
   }
   html {
-    background: var(--frame);
+    background: var(--page);
     color: var(--ink);
     font-family: var(--font-sans);
+    font-size: 16px;
     -webkit-font-smoothing: antialiased;
+    scrollbar-color: color-mix(in oklab, var(--soft) 45%, transparent) transparent;
   }
   body {
     min-height: 100dvh;
+    font-size: var(--text-base);
+    line-height: 1.45;
   }
   button,
   [role="button"],
-  [role="menuitem"] {
+  [role="menuitem"],
+  summary {
     cursor: pointer;
   }
   button:disabled {
@@ -75,127 +119,207 @@
     outline-offset: 2px;
   }
   ::selection {
-    background: var(--ink);
-    color: var(--sheet);
+    background: var(--p-ink);
+    color: var(--p-page);
+  }
+  ::placeholder {
+    color: var(--soft);
+    opacity: 1;
   }
 }
 
-/* One typeface, used at three widths: narrow for facts, normal for reading, wide for headlines. */
-@utility narrow {
-  font-stretch: 80%;
-  font-variant-numeric: tabular-nums;
+/* Everything on the field uses the field's own tints, so one set of parts works on both sides. */
+@utility field {
+  --hover: var(--field-hover);
+  --line: var(--field-line);
+  --soft: var(--field-soft);
+  --ember: var(--field-ember);
+  background-color: var(--field);
+  color: var(--ink);
 }
-@utility wide {
-  font-stretch: 118%;
-  letter-spacing: -0.025em;
+@utility sheet {
+  --hover: var(--p-hover);
+  --line: var(--p-line);
+  --soft: var(--p-soft);
+  --ember: var(--p-ember);
+  background-color: var(--sheet);
+  color: var(--ink);
+}
+
+/* The voice for what people want. The same typeface as the rest, with its strokes flared. */
+@utility flare {
+  font-variation-settings:
+    "FLAR" 100,
+    "VOLM" 60;
+  font-weight: 640;
+  letter-spacing: -0.018em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+/* One reading column for every screen on their side. */
+@utility column {
+  width: 100%;
+  max-width: 45.5rem;
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+  @media (width >= 56rem) {
+    padding-inline: 2.25rem;
+  }
 }
 
 @layer components {
-  .button {
+  .btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
-    height: 2.25rem;
-    padding-inline: 0.875rem;
+    height: 2.125rem;
+    padding-inline: 0.75rem;
     border-radius: var(--radius-md);
-    font-size: 0.875rem;
+    font-size: var(--text-base);
     font-weight: 600;
     white-space: nowrap;
-    transition: background-color 120ms;
+    transition:
+      background-color 100ms,
+      transform 100ms;
   }
-  .button:disabled {
-    opacity: 0.55;
+  .btn:disabled {
+    opacity: 0.5;
   }
-  .button-ink {
-    background: var(--ink);
-    color: var(--sheet);
+  .btn:active:not(:disabled) {
+    transform: translateY(1px);
   }
-  .button-ink:hover:not(:disabled) {
-    background: color-mix(in oklab, var(--ink) 86%, var(--frame));
+  .btn-go {
+    background: var(--go);
+    color: var(--on-go);
   }
-  .button-line {
-    border: 1px solid var(--line);
-    background: var(--sheet);
+  .btn-go:hover:not(:disabled) {
+    background: var(--go-hover);
   }
-  .button-quiet {
+  .btn-line {
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--soft) 55%, transparent);
+  }
+  .btn-text {
     font-weight: 500;
-    color: var(--faded);
+    color: var(--soft);
   }
-  .button-line:hover:not(:disabled),
-  .button-quiet:hover:not(:disabled) {
+  .btn-line:hover:not(:disabled),
+  .btn-text:hover:not(:disabled),
+  .btn-line[data-popup-open],
+  .btn-text[data-popup-open] {
     background: var(--hover);
     color: var(--ink);
   }
-  .icon-button {
+  .btn-icon {
     display: inline-grid;
     place-items: center;
-    width: 2.25rem;
-    height: 2.25rem;
+    flex-shrink: 0;
+    width: 2rem;
+    height: 2rem;
     border-radius: var(--radius-md);
-    color: var(--faded);
-    transition: background-color 120ms;
+    color: var(--soft);
+    transition: background-color 100ms;
   }
-  .icon-button:hover {
+  .btn-icon:disabled {
+    opacity: 0.4;
+  }
+  .btn-icon:hover:not(:disabled),
+  .btn-icon[data-popup-open],
+  .btn-icon[aria-pressed="true"] {
     background: var(--hover);
     color: var(--ink);
   }
-  .field {
-    width: 100%;
-    height: 2.75rem;
-    padding-inline: 0.875rem;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--sheet);
-    font-size: 1rem;
+  @media (pointer: coarse) {
+    .btn {
+      height: 2.75rem;
+    }
+    .btn-icon {
+      width: 2.75rem;
+      height: 2.75rem;
+    }
   }
+  .link {
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+  .link:hover {
+    text-decoration-color: currentColor;
+  }
+
+  .input {
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--soft) 75%, transparent);
+    border-radius: var(--radius-md);
+    background: transparent;
+    font-size: var(--text-lg);
+  }
+  .input:focus-visible {
+    outline-offset: -1px;
+  }
+
   .popup {
     min-width: 13rem;
-    padding: 0.375rem;
-    border: 1px solid var(--line);
+    padding: 0.3125rem;
     border-radius: var(--radius-lg);
+    border: 1px solid var(--line);
     background: var(--sheet);
     color: var(--ink);
     box-shadow: var(--shadow-lift);
     outline: none;
+    transform-origin: var(--transform-origin);
+    transition:
+      opacity 100ms,
+      transform 100ms;
+  }
+  .popup[data-starting-style],
+  .popup[data-ending-style] {
+    opacity: 0;
+    transform: scale(0.98);
   }
   .popup-item {
     display: flex;
     align-items: center;
     gap: 0.625rem;
     width: 100%;
-    padding: 0.5rem 0.625rem;
+    min-height: 2rem;
+    padding: 0.3125rem 0.625rem;
     border-radius: var(--radius-md);
-    font-size: 0.875rem;
     text-align: left;
     outline: none;
   }
-  .popup-item[data-highlighted],
-  .popup-item[data-selected="true"],
-  button.popup-item:hover {
-    background: var(--hover);
+  .popup-item[data-highlighted] {
+    background: var(--field);
   }
+
+  /* A key you can press. It sits beside the word, so the word stays the label. */
   .key {
     display: inline-grid;
     place-items: center;
+    flex-shrink: 0;
     min-width: 1.25rem;
     height: 1.25rem;
-    padding-inline: 0.3rem;
-    border: 1px solid var(--line);
+    padding-inline: 0.3125rem;
+    border: 1px solid color-mix(in oklab, currentColor 45%, transparent);
     border-radius: var(--radius-sm);
-    font-size: 0.6875rem;
+    font-size: var(--text-xs);
     font-weight: 600;
-    color: var(--faded);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
   }
 
-  /* Plain mail and the editor share one reading style. */
+  /* Mail and everything written in reply share one reading style. */
   .letter {
-    font-size: 0.9375rem;
-    line-height: 1.6;
+    font-size: var(--text-lg);
+    line-height: 1.55;
     overflow-wrap: anywhere;
   }
   .letter > * + * {
-    margin-top: 0.75em;
+    margin-top: 0.8em;
   }
   .letter ul,
   .letter ol {
@@ -209,7 +333,7 @@
   }
   .letter a {
     text-decoration: underline;
-    text-underline-offset: 2px;
+    text-underline-offset: 0.2em;
   }
   .letter code {
     font-size: 0.9em;
@@ -224,43 +348,92 @@
     font-weight: 650;
   }
   .letter blockquote {
-    border-left: 2px solid var(--line);
+    border-left: 1px solid var(--soft);
     padding-left: 0.875rem;
-    color: var(--faded);
+    color: var(--soft);
   }
   .letter td {
-    padding: 0.4rem 1.5rem 0.4rem 0;
+    padding: 0.3rem 1.75rem 0.3rem 0;
     vertical-align: top;
   }
   .letter .is-editor-empty:first-child::before {
     content: attr(data-placeholder);
     float: left;
     height: 0;
-    color: var(--faded);
+    color: var(--soft);
     pointer-events: none;
+  }
+  .gap {
+    border-radius: 3px;
+    background: color-mix(in oklab, var(--ember) 24%, transparent);
+    color: transparent;
+  }
+
+  .wait {
+    border-radius: var(--radius-sm);
+    background: var(--hover);
+    animation: wait 1.2s ease-in-out infinite alternate;
   }
 }
 
-/* The one flourish: a postmark lands when a lane is cleared. */
-@keyframes postmark {
+/* The window: their side, then yours. On a phone, yours is under your thumb. */
+.desk {
+  display: grid;
+  height: 100dvh;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+@media (width >= 56rem) {
+  .desk {
+    grid-template-columns: minmax(0, 1fr) var(--your-side);
+    grid-template-rows: 3.5rem minmax(0, 1fr);
+  }
+}
+
+@keyframes wait {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+/* The next thing arrives from below, where the queue is. */
+@keyframes arrive {
   from {
     opacity: 0;
-    transform: rotate(-4deg) scale(1.35);
-  }
-  60% {
-    opacity: 1;
-    transform: rotate(-11deg) scale(0.97);
+    transform: translateY(14px);
   }
 }
-.postmark-lands {
-  transform: rotate(-10deg);
-  animation: postmark 420ms cubic-bezier(0.2, 0.9, 0.3, 1);
+.arrive {
+  animation: arrive 220ms var(--ease-out);
 }
+/* All clear: your side takes the whole window. */
+@keyframes sweep {
+  from {
+    clip-path: inset(var(--from));
+  }
+}
+.sweep {
+  --from: 86dvh 0 0 0;
+  animation: sweep 620ms cubic-bezier(0.65, 0, 0.15, 1);
+}
+@media (width >= 56rem) {
+  .sweep {
+    --from: 0 0 0 calc(100vw - var(--your-side));
+  }
+}
+.sweep > * {
+  animation: arrive 420ms 380ms var(--ease-out) backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 1ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
     scroll-behavior: auto !important;
   }

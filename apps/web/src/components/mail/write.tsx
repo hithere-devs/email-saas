@@ -1,0 +1,85 @@
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+import { textToHtml } from "@/lib/clean-html";
+import { useTRPC } from "@/lib/trpc";
+import { Composer, type Draft } from "./composer";
+import { useDesk } from "./desk";
+
+/** A new message. Describe it in a line, or write it yourself. */
+export function Write({ draft: initial }: { draft: Draft }) {
+  const trpc = useTRPC();
+  const { ai, close } = useDesk();
+  const [draft, setDraft] = useState(initial);
+  const [line, setLine] = useState("");
+  const fill = useMutation(
+    trpc.composeWithAi.mutationOptions({
+      onSuccess: ({ to, subject, text }) => {
+        // A fresh editor takes the new words. The earlier draft stays in Drafts if it had any.
+        setDraft({ ...draft, id: crypto.randomUUID(), to, subject, html: textToHtml(text) });
+      },
+    }),
+  );
+  return (
+    <section
+      aria-label="New message"
+      className="flex min-h-0 flex-1 flex-col gap-3 px-4 pt-1 pb-4 wide:px-6 wide:pt-3"
+    >
+      <div className="flex items-center justify-between pl-4">
+        <h2 className="flare text-2xl">New message</h2>
+        <button type="button" className="btn btn-text px-2" onClick={close}>
+          Close{" "}
+          <span aria-hidden="true" className="key max-wide:hidden">
+            Esc
+          </span>
+        </button>
+      </div>
+      {ai && (
+        <form
+          className="grid gap-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (line.trim().length > 2) fill.mutate({ instruction: line });
+          }}
+        >
+          <span className="flex items-center gap-2 rounded-lg border border-soft pr-1 pl-4 focus-within:outline-2 focus-within:outline-ink">
+            <input
+              aria-label="Describe the message in one line"
+              className="h-11 min-w-0 flex-1 bg-transparent text-lg outline-none"
+              placeholder="In one line: ask Omar for the ad numbers by Friday"
+              value={line}
+              disabled={fill.isPending}
+              // biome-ignore lint/a11y/noAutofocus: one line here fills in everything below
+              autoFocus={!initial.html && !initial.to.length}
+              onChange={(event) => setLine(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return;
+                event.stopPropagation();
+                close();
+              }}
+            />
+            <button
+              type="submit"
+              className="btn btn-go"
+              disabled={fill.isPending || line.trim().length < 3}
+            >
+              {fill.isPending ? "Writing" : "Write it"}
+            </button>
+          </span>
+          {fill.isError && (
+            <p role="alert" className="px-4 text-sm font-medium text-ember">
+              {fill.error.message}
+            </p>
+          )}
+        </form>
+      )}
+      <Composer
+        key={draft.id}
+        draft={draft}
+        onClose={close}
+        onSent={close}
+        fresh={draft !== initial}
+        focusTo={!ai}
+      />
+    </section>
+  );
+}
