@@ -1,7 +1,7 @@
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { and, asc, eq, inArray, isNull, like, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import type { Db } from "../../db";
-import { account, calendar, calendarSource, feature, mailbox } from "../../db/schema";
+import { account, calendar, calendarSource, feature, mailbox, user } from "../../db/schema";
 import { authSecret, googleEnabled } from "../../env";
 import { GmailError } from "../../gmail/client";
 import { gmailFor } from "../../gmail/connect";
@@ -37,7 +37,7 @@ export const myAddresses = async (db: Db, userId: string) =>
 
 /** Every calendar with where it comes from, and the Google addresses that could still be added. */
 export async function listSources(db: Db, userId: string) {
-  const [sources, calendars, accounts, boxes] = await Promise.all([
+  const [sources, calendars, accounts, boxes, [person]] = await Promise.all([
     db
       .select()
       .from(calendarSource)
@@ -56,9 +56,11 @@ export async function listSources(db: Db, userId: string) {
       .select({ address: mailbox.address, accountId: mailbox.accountId })
       .from(mailbox)
       .where(and(eq(mailbox.userId, userId), eq(mailbox.provider, "gmail"))),
+    db.select({ guest: user.isAnonymous }).from(user).where(eq(user.id, userId)),
   ]);
   return {
-    google: googleEnabled(),
+    // A sample visitor is gone after a day, and would take the connection along.
+    google: googleEnabled() && !person?.guest,
     /** Mailboxes whose calendar is not here yet. */
     canAdd: boxes
       .filter(

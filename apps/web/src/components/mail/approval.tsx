@@ -502,6 +502,20 @@ function Shown({
           <p className="mt-1.5 text-pretty whitespace-pre-wrap">{approval.task}</p>
         </>
       );
+    case "event":
+      return (
+        <>
+          {approval.title && <p className="text-lg font-semibold">{approval.title}</p>}
+          <p className="mt-1 text-pretty whitespace-pre-wrap">{approval.text}</p>
+          {approval.note && <p className="mt-1.5 text-pretty">Note: {approval.note}</p>}
+          {approval.guests.length > 0 && (
+            <p className="mt-1.5 text-pretty">
+              These people get an email:{" "}
+              <span className="font-semibold">{approval.guests.join(", ")}</span>
+            </p>
+          )}
+        </>
+      );
     case "other":
       return (
         <>

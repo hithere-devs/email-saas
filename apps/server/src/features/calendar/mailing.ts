@@ -6,10 +6,11 @@ import { findMailbox } from "../../mail/access";
 import { signatureHtml, textToHtml } from "../../mail/html";
 import { queueDraft, saveDraft } from "../../mail/outbox";
 import { getPreferences } from "../../mail/preferences";
+import { getFeature } from "../settings";
 import type { EventRow } from "./events";
 import { type WrittenEvent, writeCalendar } from "./ics";
 import { addDays } from "./time";
-import { whenText } from "./words";
+import { plainStyle, whenText } from "./words";
 
 /*
  * Telling people by mail. Every calendar program understands these, so it works with anyone.
@@ -48,7 +49,16 @@ async function send(db: Db, userId: string, letter: Letter): Promise<OnItsWay | 
   return queued?.sendAt ? { id, to: letter.to, sendAt: queued.sendAt } : null;
 }
 
-const when = (event: WrittenEvent, zone: string) => {
+/** The clock of the person who writes. */
+type Clock = { zone: string; clock: "12" | "24" };
+async function clockOf(db: Db, userId: string): Promise<Clock> {
+  const [{ timeZone: zone }, { settings }] = await Promise.all([
+    getPreferences(db, userId),
+    getFeature(db, userId, "calendar"),
+  ]);
+  return { zone, clock: settings.clock };
+}
+const when = (event: WrittenEvent, { zone, clock }: Clock) => {
   const day = event.startAt.toISOString().slice(0, 10);
   return whenText(
     {
@@ -60,11 +70,12 @@ const when = (event: WrittenEvent, zone: string) => {
     },
     // Many programs write every time in UTC. That is of no use to a reader.
     event.timeZone === "UTC" ? zone : event.timeZone,
+    { ...plainStyle, clock },
   );
 };
-const facts = (event: WrittenEvent, zone: string) =>
+const facts = (event: WrittenEvent, clock: Clock) =>
   [
-    `${event.title}\n${when(event, zone)}${event.rules.length ? ", and again after that" : ""}`,
+    `${event.title}\n${when(event, clock)}${event.rules.length ? ", and again after that" : ""}`,
     event.place && `Where: ${event.place}`,
     event.link && `Join: ${event.link}`,
   ]
@@ -89,7 +100,7 @@ export async function tellGuests(
   kind: "new" | "changed" | "cancelled",
   only?: Guest[],
 ) {
-  const { timeZone } = await getPreferences(db, userId);
+  const clock = await clockOf(db, userId);
   const guests = (only ?? event.guests).filter((g) => !g.self);
   if (!guests.length) return null;
   const part = writeCalendar(kind === "cancelled" ? "CANCEL" : "REQUEST", {
@@ -99,7 +110,7 @@ export async function tellGuests(
   const title = { new: "Invitation", changed: "Updated invitation", cancelled: "Cancelled" }[kind];
   const text = [
     kind === "cancelled" ? "This will not take place." : null,
-    facts(event, timeZone),
+    facts(event, clock),
     event.description.trim(),
     kind === "cancelled"
       ? null
@@ -145,7 +156,7 @@ export async function tellOrganizer(
   },
 ) {
   if (!event.organizer) return null;
-  const { timeZone } = await getPreferences(db, userId);
+  const clock = await clockOf(db, userId);
   const [subject, sentence] = words[answer];
   const part = writeCalendar("REPLY", {
     ...event,
@@ -158,7 +169,7 @@ export async function tellOrganizer(
     threadId,
     to: [event.organizer],
     subject: `${subject}: ${event.title}`,
-    text: [note.trim() || sentence, facts(event, timeZone)].join("\n\n"),
+    text: [note.trim() || sentence, facts(event, clock)].join("\n\n"),
     part,
   });
 }
@@ -186,7 +197,7 @@ export async function proposeTime(
   },
 ) {
   if (!event.organizer) return null;
-  const { timeZone } = await getPreferences(db, userId);
+  const clock = await clockOf(db, userId);
   const moved = { ...event, startAt, endAt, rules: event.original ? event.rules : [] };
   const part = writeCalendar("COUNTER", {
     ...moved,
@@ -201,7 +212,7 @@ export async function proposeTime(
     subject: `New time proposed: ${event.title}`,
     text: [
       note.trim() || "Could we do another time?",
-      `Proposed: ${when(moved, timeZone)}\nNow planned: ${when(event, timeZone)}`,
+      `Proposed: ${when(moved, clock)}\nNow planned: ${when(event, clock)}`,
     ].join("\n\n"),
     part,
   });

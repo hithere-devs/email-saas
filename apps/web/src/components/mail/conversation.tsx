@@ -11,6 +11,7 @@ import {
   shortTime,
 } from "@/lib/format";
 import type { FullMessage } from "@/lib/trpc";
+import { InvitationCard } from "../features/calendar/invitation";
 import { EmailBody } from "./email-body";
 import { History } from "./sent";
 
@@ -108,6 +109,7 @@ export function Messages({ messages, all }: { messages: FullMessage[]; all?: boo
             </button>
             {isOpen && (
               <div className="pt-2">
+                <InvitationCard messageId={message.id} />
                 <EmailBody html={message.html} />
                 <Files files={message.attachments} />
                 {message.outgoing && (message.tracking || message.delivery.length > 0) && (

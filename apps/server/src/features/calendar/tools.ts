@@ -48,7 +48,7 @@ const ref = (h: Pick<Happening, "id" | "original">) =>
   h.original ? `${short(h.id)}@${h.original}` : short(h.id);
 const inWords = (c: Context, h: Happening) =>
   [
-    `[event:${ref(h)}] ${whenText(h, c.me.timeZone, { clock: "24", sayZone: false, alsoZone: "" }, c.now)}: ${quote(h.title)}`,
+    `[event:${ref(h)}] ${whenText(h, c.me.timeZone, { clock: "12", sayZone: false, alsoZone: "" }, c.now)}: ${quote(h.title)}`,
     h.place && `at ${quote(h.place)}`,
     h.guests && `${h.guests} guests`,
     h.repeats && "repeats",
@@ -219,7 +219,7 @@ export const calendarTools: Toolbox = {
               .join("\n")
           : `Nothing is planned from ${first} to ${last}.`,
         mail.length &&
-          `Invitations in mail that wait for an answer:\n${mail.map((w) => `[invitation:${w.messageId}] ${slotText(w.start, zone, { clock: "24", sayZone: false, alsoZone: "" }, c.now)}: ${quote(w.title)}`).join("\n")}`,
+          `Invitations in mail that wait for an answer:\n${mail.map((w) => `[invitation:${w.messageId}] ${slotText(w.start, zone, { clock: "12", sayZone: false, alsoZone: "" }, c.now)}: ${quote(w.title)}`).join("\n")}`,
       ]
         .filter(Boolean)
         .join("\n\n");
@@ -261,7 +261,7 @@ export const calendarTools: Toolbox = {
         const [thread] = await findThreads(c, [input.thread]);
         if (thread) await rememberOffer(c.db, c.userId, { threadId: thread.id, times });
       }
-      const style = { clock: "24" as const, sayZone: false, alsoZone: "" };
+      const style = { clock: "12" as const, sayZone: false, alsoZone: "" };
       return [
         `Good ones to offer, written the way the person likes:\n${times.map((t) => `- ${t.text}`).join("\n")}`,
         `Everything that is free:\n${days
@@ -383,7 +383,7 @@ export const calendarTools: Toolbox = {
         (w) => w.messageId && event.includes(w.messageId),
       );
       const about = wait
-        ? `${slotText(wait.start, c.me.timeZone, { clock: "24", sayZone: false, alsoZone: "" }, c.now)}: ${wait.title}`
+        ? `${slotText(wait.start, c.me.timeZone, { clock: "12", sayZone: false, alsoZone: "" }, c.now)}: ${wait.title}`
         : inWords(c, (await pick(c, event)).happening).replace(/^\[[^\]]*\] /, "");
       return { title: `Answer ${answer}`, text: about, note: note ?? null };
     },
@@ -425,7 +425,7 @@ function preview(c: Context, title: string, input: Fields, guests: string[], now
             ? { allDay: true, start: c.now, end: c.now, day: when.day, lastDay: when.lastDay }
             : when,
           c.me.timeZone,
-          { clock: "24", sayZone: true, alsoZone: "" },
+          { clock: "12", sayZone: true, alsoZone: "" },
           c.now,
         ),
       input.place && `Where: ${input.place}`,

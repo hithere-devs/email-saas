@@ -2,13 +2,22 @@ import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ConnectGmail, googleProblem } from "@/components/connect-gmail";
+import { CalendarConnected } from "@/components/features/calendar/connect";
 import { Logo } from "@/components/logo";
 import { saveMailbox } from "@/lib/scope";
 import { useTRPC } from "@/lib/trpc";
 import { usePageTitle } from "@/lib/use-page-title";
 
-/** Where Google sends people back to. Adds the mailbox, then opens it. */
-export function Connect() {
+/** Where Google sends people back to, after they gave access to their mail or to their calendar. */
+export const Connect = () =>
+  new URLSearchParams(window.location.search).get("for") === "calendar" ? (
+    <CalendarConnected />
+  ) : (
+    <ConnectMail />
+  );
+
+/** Adds the mailbox, then opens it. */
+function ConnectMail() {
   usePageTitle("Connecting Gmail");
   const trpc = useTRPC();
   const [refused] = useState(() =>

@@ -5,6 +5,8 @@ export type AnswerTextHandle = {
   /** Selects the next [gap] so typing replaces it. Returns false when there is none. */
   fillGap: () => boolean;
   focus: () => void;
+  /** Puts words where the cursor was, in a paragraph of their own. */
+  insert: (text: string) => void;
 };
 
 /** Plain text you can edit in place. It grows with its words and marks gaps to fill in. */
@@ -37,7 +39,13 @@ export function AnswerText({
     filling.current = true;
     return true;
   };
-  useImperativeHandle(ref, () => ({ fillGap, focus: () => area.current?.focus() }));
+  const insert = (text: string) => {
+    const at = area.current?.selectionStart ?? value.length;
+    const before = value.slice(0, at).trimEnd();
+    const after = value.slice(at).trimStart();
+    onChange([before, text, after].filter(Boolean).join("\n\n"));
+  };
+  useImperativeHandle(ref, () => ({ fillGap, insert, focus: () => area.current?.focus() }));
 
   const same = "letter col-start-1 row-start-1 w-full whitespace-pre-wrap";
   return (

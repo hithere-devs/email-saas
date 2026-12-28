@@ -63,7 +63,7 @@ it("plans something in the person's own calendar at once, on their clock", async
   ]);
   const [event] = await db.select().from(calendarEvent);
   expect(event).toMatchObject({ title: "Write report", startAt: new Date("2027-01-05T09:00Z") });
-  expect(task.last()).toContain("Tuesday 5 January, 10:00 to 12:00: Write report");
+  expect(task.last()).toContain("Tuesday 5 January, 10am to 12pm: Write report");
 });
 
 it("asks before anyone is invited, shows who and when, and does nothing after a no", async () => {
@@ -75,7 +75,7 @@ it("asks before anyone is invited, shows who and when, and does nothing after a 
   const [call] = await waiting(task.id);
   expect(call?.preview).toMatchObject({
     title: "Budget",
-    text: expect.stringContaining("Tuesday 5 January, 10:00 to 10:30 (Berlin time)"),
+    text: expect.stringContaining("Tuesday 5 January, 10am to 10:30am (Berlin time)"),
     guests: ["Maya Chen"],
   });
   expect(await db.select().from(calendarEvent)).toHaveLength(0);
@@ -122,7 +122,7 @@ it("finds free time around what others cannot, and moves only one time of a seri
     { tool: "change_event", input: { event, which: "one", start: "2027-01-06T15:00" } },
     { text: "Done." },
   ]);
-  expect(task.asked.join()).toContain("10:00 to 11:00; Tuesday 5 January, 12:00 to 13:00");
+  expect(task.asked.join()).toContain("10am to 11am; Tuesday 5 January, 12pm to 1pm");
   const rows = await db
     .select()
     .from(calendarEvent)
@@ -147,7 +147,7 @@ it("gives real free times to the model that prepares answers, and remembers whic
     html: "<p>When can we talk?</p>",
     sentAt: now,
   });
-  const slot = "Monday 4 January at 12:00";
+  const slot = "Monday 4 January at 12pm";
   const answer = {
     lane: "reply",
     ask: "Give Nadia a time",

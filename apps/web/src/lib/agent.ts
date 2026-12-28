@@ -33,6 +33,7 @@ export type Approval =
   | { kind: "skill"; name: string; when: string; instructions: string }
   | { kind: "remember"; fact: string }
   | { kind: "plan"; task: string; start: string; repeat: Repeat | null }
+  | { kind: "event"; title: string; text: string; guests: string[]; note: string }
   | { kind: "question"; question: string; options: string[] }
   | { kind: "other"; service: string | null; tool: string; input: unknown };
 
@@ -146,6 +147,17 @@ export function approvalOf(call: Pick<Call, "tool" | "preview">): Approval {
         task: text(p.task),
         start: text(p.start),
         repeat: (text(p.repeat) || null) as Repeat | null,
+      };
+    case "create_event":
+    case "change_event":
+    case "delete_event":
+    case "answer_invitation":
+      return {
+        kind: "event",
+        title: text(p.title),
+        text: text(p.text),
+        guests: texts(p.guests),
+        note: text(p.note),
       };
     case "ask_person":
       return { kind: "question", question: text(p.question), options: texts(p.options) };

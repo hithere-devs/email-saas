@@ -4,7 +4,7 @@ import { addDays, dayOf } from "./time";
 /** Times the way people write them in an email. Never seconds, never a bare date. */
 
 type Style = Pick<FeatureSettings<"calendar">, "clock" | "sayZone" | "alsoZone">;
-export const plainStyle: Style = { clock: "24", sayZone: true, alsoZone: "" };
+export const plainStyle: Style = { clock: "12", sayZone: true, alsoZone: "" };
 
 const cache = new Map<string, Intl.DateTimeFormat>();
 function formatted(date: Date, timeZone: string, options: Intl.DateTimeFormatOptions) {
@@ -17,7 +17,7 @@ function formatted(date: Date, timeZone: string, options: Intl.DateTimeFormatOpt
   return format.format(date);
 }
 
-export const clockText = (date: Date, zone: string, clock: Style["clock"] = "24") =>
+export const clockText = (date: Date, zone: string, clock: Style["clock"] = "12") =>
   clock === "24"
     ? formatted(date, zone, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
     : formatted(date, zone, { hour: "numeric", minute: "2-digit", hourCycle: "h12" })

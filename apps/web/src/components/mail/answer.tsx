@@ -12,6 +12,8 @@ import { withSignature } from "@/lib/signature";
 import { type Choice, type Person, type ThreadRow, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
 import { usePreferences } from "@/lib/use-preferences";
+import { useOfferCheck } from "../features/calendar/hooks";
+import { OfferTimes } from "../features/calendar/offer";
 import { AnswerText, type AnswerTextHandle } from "./answer-text";
 import { AttachButton, FileDrop, FileList, useAttachments } from "./attachments";
 import { Composer, type Draft } from "./composer";
@@ -67,6 +69,9 @@ export function Answer({
   const editor = useRef<AnswerTextHandle>(null);
   const send = useRef<HTMLButtonElement>(null);
   const words = useRef<HTMLInputElement>(null);
+  const offers = useOfferCheck({ threadId: thread.id });
+  const [taken, setTaken] = useState<string | null>(null);
+  const checking = useRef(false);
 
   const waiting = thread.lane === "waiting" && thread.status === "inbox";
   const trpc = useTRPC();
@@ -132,8 +137,20 @@ export function Answer({
   const trySend = (sendAt?: Date) => {
     if (picked === null || say.isPending || uploading || !current.trim()) return;
     if (editor.current?.fillGap()) return;
-    answer({ thread, to, text: current, track, files, sendAt, nudge: waiting });
-    onAnswered();
+    const leave = () => {
+      answer({ thread, to, text: current, track, files, sendAt, nudge: waiting });
+      onAnswered();
+    };
+    if (!offers.on) return leave();
+    // Times that were offered may have been taken since they were written.
+    if (checking.current) return;
+    checking.current = true;
+    offers
+      .check(current)
+      .then((problem) => (problem ? setTaken(problem) : leave()))
+      .finally(() => {
+        checking.current = false;
+      });
   };
   const sayIt = () => {
     const wanted = instruction.trim();
@@ -305,6 +322,10 @@ export function Answer({
                       onSend={trySend}
                     />
                     <AttachButton add={attachments.add} />
+                    <OfferTimes
+                      threadId={thread.id}
+                      onInsert={(text) => editor.current?.insert(text)}
+                    />
                     <button
                       type="button"
                       className="btn-icon"
@@ -324,6 +345,11 @@ export function Answer({
                       Full editor
                     </button>
                   </div>
+                  {taken && (
+                    <p role="alert" className="mt-2 font-medium text-pretty text-ember">
+                      {taken}
+                    </p>
+                  )}
                   {track && <TrackNote canTrack={canTrack} />}
                 </FileDrop>
               </li>
@@ -360,6 +386,20 @@ export function Answer({
       </div>
 
       <div className="grid gap-1.5 px-4 pt-1 wide:px-6">
+        {picked === null && to[0] && (
+          <OfferTimes
+            threadId={thread.id}
+            onInsert={(text) => {
+              const [name] = (to[0]?.name ?? "").split(" ");
+              setTexts((all) => ({ ...all, [OWN]: `Hi${name ? ` ${name}` : ""},\n\n${text}` }));
+              setPicked(OWN);
+            }}
+          >
+            <button type="button" className="btn btn-text justify-self-start px-4">
+              Offer times you have free
+            </button>
+          </OfferTimes>
+        )}
         {ai ? (
           <form
             className="flex items-center gap-2 rounded-lg border border-soft pr-1 pl-4 focus-within:outline-2 focus-within:outline-ink"

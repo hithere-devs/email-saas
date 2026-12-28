@@ -24,6 +24,8 @@ export const calendarSettings = z.object({
   view: z.enum(["day", "week", "list"]).default("week"),
   weekStart: z.union([z.literal(0), z.literal(1), z.literal(6)]).default(1),
   showDeclined: z.boolean().default(false),
+  /** On the calendar, and in times that are sent to others. */
+  clock: z.enum(["12", "24"]).default("12"),
 
   /* New events. An empty calendar means the main one. */
   newIn: z.string().max(100).default(""),
@@ -52,7 +54,6 @@ export const calendarSettings = z.object({
   offerIntro: z.string().max(300).default("Would one of these times work for you?"),
   offerOutro: z.string().max(300).default(""),
   offerForm: z.enum(["list", "sentence"]).default("list"),
-  clock: z.enum(["24", "12"]).default("24"),
   sayZone: z.boolean().default(true),
   /** Times are written in this zone as well, for people elsewhere. */
   alsoZone: zone.default(""),
