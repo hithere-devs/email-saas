@@ -75,7 +75,7 @@ export async function listTeam(
     all: and(
       states[state],
       state === "open"
-        ? or(sql`${teamCase.assignedTo} is not null`, eq(thread.lane, "reply"))
+        ? or(sql`${teamCase.assignedTo} is not null`, and(eq(thread.lane, "reply"), awake()))
         : undefined,
     ),
     late,

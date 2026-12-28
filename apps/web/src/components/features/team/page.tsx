@@ -21,7 +21,7 @@ import { useFeature } from "@/lib/use-features";
 import { useKeys } from "@/lib/use-keys";
 import { type Patch, useThreadActions } from "@/lib/use-thread-actions";
 import { Act, Acts, Answer } from "../../mail/answer";
-import { Editable, Options } from "../../mail/controls";
+import { Options } from "../../mail/controls";
 import { Side, useDesk } from "../../mail/desk";
 import { Dot, MailboxTag } from "../../mail/mailbox";
 import { recipients } from "../../mail/recipients";
@@ -281,7 +281,10 @@ function Row({
           {row.state === "open" ? lead(row) : row.subject}
         </span>
         <span
-          className={clsx("text-sm", row.late ? "font-semibold text-ember" : "text-soft")}
+          className={clsx(
+            "justify-self-end text-sm",
+            row.late ? "font-semibold text-ember" : "text-soft",
+          )}
           title={row.late ? "This has waited too long" : undefined}
         >
           {row.late && <span className="max-wide:sr-only">Waiting since </span>}
@@ -294,7 +297,7 @@ function Row({
           </span>
           <span className="min-w-0 truncate">{row.subject}</span>
         </span>
-        <span className="flex items-center gap-1.5 text-sm text-soft">
+        <span className="flex items-center gap-1.5 justify-self-end text-sm text-soft">
           {holder ? (
             <>
               <Initials name={holder.name} me={holder.me} />
@@ -507,6 +510,7 @@ function Approval({ mail }: { mail: HeldMail }) {
   const refresh = useRefreshTeam();
   const { boxOf } = useDesk();
   const [refusing, setRefusing] = useState(false);
+  const [note, setNote] = useState("");
   const html = useMemo(() => cleanPlain(mail.html), [mail.html]);
   const decide = useMutation(
     trpc.team.decide.mutationOptions({
@@ -548,37 +552,47 @@ function Approval({ mail }: { mail: HeldMail }) {
           </ul>
         )}
       </article>
-      {refusing ? (
-        <div className="mt-3">
-          <Editable
-            label="What should change"
-            value=""
-            placeholder="What should change?"
-            maxLength={1000}
-            onSave={(note) => decide.mutateAsync({ id: mail.id, yes: false, note })}
-          />
-        </div>
-      ) : null}
+      {refusing && (
+        <textarea
+          // biome-ignore lint/a11y/noAutofocus: it opens because someone asked for it
+          autoFocus
+          aria-label="What should change"
+          placeholder="What should change? You can leave this empty."
+          className="input mt-3 field-sizing-content min-h-20 resize-none"
+          maxLength={1000}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
+      )}
       <div className="mt-3 flex flex-wrap gap-1">
+        {!refusing && (
+          <button
+            type="button"
+            className="btn btn-go px-4"
+            disabled={decide.isPending}
+            onClick={() => decide.mutate({ id: mail.id, yes: true })}
+          >
+            Yes, send it
+          </button>
+        )}
         <button
           type="button"
-          className="btn btn-go px-4"
-          disabled={decide.isPending}
-          onClick={() => decide.mutate({ id: mail.id, yes: true })}
-        >
-          Yes, send it
-        </button>
-        <button
-          type="button"
-          className="btn btn-line"
+          className={refusing ? "btn btn-go px-4" : "btn btn-line"}
           disabled={decide.isPending}
           onClick={() =>
-            refusing ? decide.mutate({ id: mail.id, yes: false }) : setRefusing(true)
+            refusing
+              ? decide.mutate({ id: mail.id, yes: false, note: note.trim() })
+              : setRefusing(true)
           }
         >
-          {refusing ? "Send it back without a word" : "Send it back"}
+          {refusing ? `Send it back to ${mail.by}` : "Send it back"}
         </button>
-        {mail.threadId && (
+        {refusing && (
+          <button type="button" className="btn btn-text" onClick={() => setRefusing(false)}>
+            Not now
+          </button>
+        )}
+        {mail.threadId && !refusing && (
           <button type="button" className="btn btn-text" onClick={() => go("team", mail.threadId)}>
             Open the conversation
           </button>

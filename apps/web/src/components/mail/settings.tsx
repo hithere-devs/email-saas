@@ -390,7 +390,10 @@ function TrackingWay() {
 export function mailboxState(box: Mailbox) {
   if (box.provider === "sample") return { text: "Sample mail. Nothing is really sent." };
   if (box.syncState === "reconnect")
-    return { text: "Access has ended. New mail won't arrive until you connect again.", bad: true };
+    return {
+      text: `Access has ended. New mail won't arrive until ${box.ownerName ? `${box.ownerName} connects it` : "you connect"} again.`,
+      bad: true,
+    };
   if (box.failing) return { text: "Gmail isn't answering. Trying again by itself.", bad: true };
   if (box.syncState === "importing")
     return { text: `Bringing in older mail, ${box.importedThreads.toLocaleString()} so far` };

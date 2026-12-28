@@ -19,12 +19,16 @@ export function SyncStatus() {
           <p>
             {name(box)}
             <span className="font-semibold text-ember">Gmail access has ended.</span> New mail won't
-            arrive until you connect {boxes.length > 1 ? box.address : "again"}
-            {boxes.length > 1 && " again"}.
+            arrive until{" "}
+            {box.ownerName
+              ? `${box.ownerName} connects it again.`
+              : `you connect ${boxes.length > 1 ? `${box.address} ` : ""}again.`}
           </p>
-          <ConnectGmail again={box.address} className="btn btn-go">
-            Connect again
-          </ConnectGmail>
+          {box.right === "own" && (
+            <ConnectGmail again={box.address} className="btn btn-go">
+              Connect again
+            </ConnectGmail>
+          )}
         </div>
       );
     const text = box.failing

@@ -215,7 +215,8 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
     }),
   );
 
-  const write = () =>
+  const write = () => {
+    if (!writable.length) return void toast("You can only read the mailboxes here, not write.");
     setView({
       kind: "write",
       draft: {
@@ -231,6 +232,7 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
         files: [],
       },
     });
+  };
   const openThread = (id: string) => go(hasThreads(place) ? place : "today", id);
   // Leaving the settings goes back to what was on screen before.
   const before = useRef<Place>("today");

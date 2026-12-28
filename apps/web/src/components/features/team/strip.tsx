@@ -226,7 +226,7 @@ function Together({
         <div className="mt-2">
           <button
             type="button"
-            className="link text-soft"
+            className="btn btn-text -ml-3"
             aria-expanded={history}
             onClick={() => setHistory(!history)}
           >
