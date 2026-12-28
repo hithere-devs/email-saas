@@ -1,4 +1,4 @@
-import { Panel } from "./settings";
+import { Panel } from "./panel";
 
 const groups: [string, [string, string][]][] = [
   [
@@ -6,6 +6,7 @@ const groups: [string, [string, string][]][] = [
     [
       ["1 to 3", "Pick a ready answer"],
       ["Enter", "Send the answer you picked"],
+      ["L", "Send it later"],
       ["W", "Say it in your own words"],
       ["R", "Write it yourself"],
       ["E", "Done"],
@@ -34,6 +35,9 @@ const groups: [string, [string, string][]][] = [
       ["C", "Write a message"],
       ["⌘ Enter", "Send what you're writing"],
       ["T", "Today"],
+      ["A", "Mail kept aside, on Today"],
+      ["M", "Switch mailbox"],
+      [",", "Settings"],
       ["1 to 4", "Reply, Waiting, Read and Rest"],
       ["?", "This list"],
     ],

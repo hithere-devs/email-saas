@@ -77,10 +77,14 @@ async function claim(db: Db, where: SQL | undefined, order: SQL[]) {
 
 export async function writerFor(
   db: Db,
-  box: Pick<typeof mailbox.$inferSelect, "userId" | "name" | "address" | "style" | "about">,
+  box: Pick<
+    typeof mailbox.$inferSelect,
+    "userId" | "name" | "address" | "style" | "about" | "signature"
+  >,
 ): Promise<Writer> {
   const { timeZone } = await getPreferences(db, box.userId);
-  return { name: box.name, address: box.address, style: box.style, about: box.about, timeZone };
+  const { name, address, style, about, signature } = box;
+  return { name, address, style, about, signature, timeZone };
 }
 
 /** Nothing new arrived while the model was reading, so its answer still fits. */

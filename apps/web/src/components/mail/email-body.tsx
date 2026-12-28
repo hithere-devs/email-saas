@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { cleanPlain, framedDocument, hasRemoteImages, isDesigned } from "@/lib/clean-html";
+import { usePreferences } from "@/lib/use-preferences";
 
 export function EmailBody({ html }: { html: string }) {
   const designed = isDesigned(html);
@@ -11,7 +12,9 @@ export function EmailBody({ html }: { html: string }) {
 
 /** Shows designed mail in a frame that cannot run scripts, submit forms or reach the app. */
 function DesignedEmail({ html }: { html: string }) {
-  const [showImages, setShowImages] = useState(false);
+  const { remoteImages } = usePreferences();
+  const [asked, setAsked] = useState(false);
+  const showImages = asked || remoteImages === "always";
   const [height, setHeight] = useState(240);
   const observer = useRef<ResizeObserver | null>(null);
   const source = useMemo(() => framedDocument(html, showImages), [html, showImages]);
@@ -21,7 +24,7 @@ function DesignedEmail({ html }: { html: string }) {
       {blocked && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-soft">
           Images are hidden, because loading them can tell the sender you opened this.
-          <button type="button" className="link text-ink" onClick={() => setShowImages(true)}>
+          <button type="button" className="link text-ink" onClick={() => setAsked(true)}>
             Show images
           </button>
         </p>

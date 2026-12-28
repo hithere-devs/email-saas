@@ -10,6 +10,8 @@ import { useKeys } from "@/lib/use-keys";
 import { useThreadActions } from "@/lib/use-thread-actions";
 import { Act, Acts } from "./answer";
 import { Side, useDesk } from "./desk";
+import { MailboxTag } from "./mailbox";
+import { AsideButton } from "./notices";
 
 /** The mail nobody is waiting on, read as summaries and cleared in one go. */
 export function Skim({
@@ -26,11 +28,21 @@ export function Skim({
   const trpc = useTRPC();
   const client = useTRPCClient();
   const queryClient = useQueryClient();
-  const { handle, unhandle, view, box } = useDesk();
+  const { handle, unhandle, view, boxOf } = useDesk();
   const act = useThreadActions();
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const [cursor, setCursor] = useState(0);
   const finished = rows.filter((row) => !kept.has(row.id));
+  const gmail = [...new Set(rows.map((row) => row.mailboxId))]
+    .map(boxOf)
+    .filter((box) => box.provider === "gmail");
+  const whereTheyGo = !gmail.length
+    ? "They move to Done, where you can still find them."
+    : gmail.every((box) => box.archiveOnDone)
+      ? "They move to Done here and are archived in Gmail, where you can still find them."
+      : gmail.some((box) => box.archiveOnDone)
+        ? "They move to Done here. In Gmail they are marked read, or archived where you chose that."
+        : "They move to Done here. In Gmail they stay in the inbox, marked read.";
 
   const keep = (id: string) =>
     setKept((ids) => {
@@ -53,13 +65,16 @@ export function Skim({
     mutationFn: async (row: ThreadRow) => {
       const sender = row.people[0];
       if (!sender) throw new Error("There is no sender to make a rule for.");
-      const same = rows.filter((other) => other.people[0]?.address === sender.address);
+      const same = rows.filter(
+        (other) => other.people[0]?.address === sender.address && other.mailboxId === row.mailboxId,
+      );
       const text = `Mark mail from ${personName(sender)} done`;
       const saved = await client.saveRule.mutate({
         text,
         fromAddress: sender.address,
         action: { status: "done" },
         applyTo: same.map((other) => other.id),
+        mailboxId: row.mailboxId,
       });
       return { rule: saved.id, text, same, name: personName(sender) };
     },
@@ -168,11 +183,7 @@ export function Skim({
           <p className="text-soft">
             {kept.size > 0
               ? `${plural(kept.size, "message")} you unticked ${kept.size === 1 ? "stays" : "stay"} where ${kept.size === 1 ? "it is" : "they are"}. The rest move to Done.`
-              : box.provider === "gmail"
-                ? box.archiveOnDone
-                  ? "They move to Done here and are archived in Gmail, where you can still find them. Untick any you want to keep."
-                  : "They move to Done here. In Gmail they stay in the inbox, marked read. Untick any you want to keep."
-                : "They move to Done, where you can still find them. Untick any you want to keep."}
+              : `${whereTheyGo} Untick any you want to keep.`}
           </p>
         </div>
         <Acts>
@@ -183,6 +194,7 @@ export function Skim({
           />
           <Act name="Open" keys="O" onClick={() => rows[at] && go("today", rows[at].id)} />
           <Act name="Leave them all" onClick={onLeave} />
+          <AsideButton />
         </Acts>
       </Side>
     </div>
@@ -239,6 +251,7 @@ function SkimRow({
           <span className="ml-2 text-soft">
             {peopleNames(row.people)}, {shortTime(row.lastMessageAt)}
           </span>
+          <MailboxTag id={row.mailboxId} className="ml-2" />
         </span>
         {summary && <span className="mt-0.5 block text-pretty text-soft">{summary}</span>}
       </button>

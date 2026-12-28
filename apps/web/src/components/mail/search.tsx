@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { personName, shortTime } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc";
 import { useDesk } from "./desk";
+import { MailboxTag } from "./mailbox";
 
 export type Action = { name: string; keys?: string; run: () => void };
 
@@ -36,7 +37,7 @@ export function Search({
   children: React.ReactNode;
 }) {
   const trpc = useTRPC();
-  const { ai, view, open, close } = useDesk();
+  const { ai, view, open, close, scope } = useDesk();
   const active = view.kind === "search";
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
@@ -44,7 +45,7 @@ export function Search({
   const settled = useSettled(term, 140);
   const search = useQuery(
     trpc.search.queryOptions(
-      { query: settled },
+      { query: settled, ...scope },
       { enabled: active && settled.length > 1, placeholderData: keepPreviousData },
     ),
   );
@@ -149,6 +150,7 @@ export function Search({
                   <span className="truncate font-semibold">{hit.subject}</span>
                   <span className="text-sm text-soft">{shortTime(new Date(hit.sentAt))}</span>
                   <span className="col-span-2 truncate text-sm text-soft">
+                    <MailboxTag id={hit.mailboxId} className="mr-1.5" />
                     {personName(hit.from)}: {hit.excerpt}
                   </span>
                 </Command.Item>

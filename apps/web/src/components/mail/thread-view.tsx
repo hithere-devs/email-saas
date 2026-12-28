@@ -10,6 +10,7 @@ import type { Patch } from "@/lib/use-thread-actions";
 import { Act, Acts, Answer } from "./answer";
 import { ConversationSkeleton, Messages, Wanted } from "./conversation";
 import { Side, useDesk } from "./desk";
+import { MailboxTag } from "./mailbox";
 import { recipients } from "./recipients";
 import { SnoozeMenu } from "./snooze-menu";
 
@@ -60,7 +61,7 @@ function Loaded({
   onFinish,
   onAnswered,
 }: Props & { thread: FullThread }) {
-  const { box } = useDesk();
+  const { boxOf } = useDesk();
   const opened = useRef(false);
   useEffect(() => {
     if (opened.current) return;
@@ -111,6 +112,7 @@ function Loaded({
       <div className="column arrive pt-6 pb-16">
         <Wanted
           who={peopleNames(thread.people)}
+          tag={<MailboxTag id={thread.mailboxId} className="mr-2.5" />}
           subject={thread.subject}
           ask={wants ? thread.ask : null}
           dueAt={wants ? thread.dueAt : null}
@@ -137,7 +139,7 @@ function Loaded({
           <Answer
             thread={thread}
             choices={thread.choices}
-            {...recipients(latest, box.address)}
+            {...recipients(latest, boxOf(thread.mailboxId).address)}
             unfinished={thread.draft}
             numbers={numbers}
             onAnswered={onAnswered}

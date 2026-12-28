@@ -3,17 +3,23 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { personName } from "@/lib/format";
-import { folders, go, lanes, useRoute } from "@/lib/routes";
-import { type Outgoing, type Person, useTRPC, useTRPCClient } from "@/lib/trpc";
+import { coming, personName } from "@/lib/format";
+import { folders, go, hasThreads, lanes, type Place, useRoute } from "@/lib/routes";
+import { readMailbox, saveMailbox } from "@/lib/scope";
+import { isScheduled } from "@/lib/send-later";
+import { withSignature } from "@/lib/signature";
+import { type Mailbox, type Outgoing, type Person, useTRPC, useTRPCClient } from "@/lib/trpc";
 import { dropUndo, pushUndo, undo } from "@/lib/undo";
 import { press, useKeys } from "@/lib/use-keys";
+import { usePreferences, useUpdatePreferences } from "@/lib/use-preferences";
 import { Assistant, useAssistant } from "./assistant";
 import { Autopilot } from "./autopilot";
 import type { Draft } from "./composer";
-import { type Desk, DeskProvider, type How, type Resumed, rowKey, type View } from "./desk";
+import { Countdown } from "./countdown";
+import { DeskProvider, type How, type Resumed, rowKey, type View } from "./desk";
 import { AccountMenu, Header } from "./header";
 import { Lane } from "./lane";
+import { KeptAside } from "./notices";
 import { type Action, Search } from "./search";
 import { Settings, setTheme, signOut } from "./settings";
 import { Shortcuts } from "./shortcuts";
@@ -22,10 +28,6 @@ import { Today } from "./today";
 import { Write } from "./write";
 
 export type User = { name: string; email: string; isGuest: boolean };
-type Box = Desk["box"];
-
-const TAKE_BACK_MS = 10_000;
-
 /** Mail someone chose to keep while skimming, so Today does not ask about it again tomorrow. */
 const KEPT = "kept-mail";
 function readKept(): string[] {
@@ -38,11 +40,12 @@ function readKept(): string[] {
 const saveKept = (key: string) =>
   localStorage.setItem(KEPT, JSON.stringify([...readKept(), key].slice(-500)));
 
-export function Workspace({ user, box }: { user: User; box: Box }) {
+export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
   const trpc = useTRPC();
   const client = useTRPCClient();
   const queryClient = useQueryClient();
-  const { place, threadId } = useRoute();
+  const { place, threadId, section } = useRoute();
+  const preferences = usePreferences();
   const { data: server } = useQuery(
     trpc.server.queryOptions(undefined, { staleTime: Number.POSITIVE_INFINITY }),
   );
@@ -54,6 +57,20 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
   );
   const [resumed, setResumed] = useState<Resumed | null>(null);
   const [clear, setClear] = useState(false);
+
+  // One mailbox on its own is never a choice, and a mailbox that is gone is not one either.
+  const [picked, setPicked] = useState(readMailbox);
+  const only = boxes.length > 1 ? (boxes.find((box) => box.id === picked) ?? null) : null;
+  const onlyId = only?.id;
+  const scope = useMemo(() => (onlyId ? { mailboxId: onlyId } : {}), [onlyId]);
+  const pickMailbox = (id: string | null) => {
+    setPicked(id);
+    saveMailbox(id);
+    // An open conversation may belong to a mailbox that is no longer in view.
+    if (threadId) go(place);
+  };
+  const boxOf = (id: string) => boxes.find((box) => box.id === id) ?? (boxes[0] as Mailbox);
+  const sender = only ?? boxOf(preferences.defaultMailboxId ?? "");
   const assistant = useAssistant();
   const close = useCallback(() => setView({ kind: "context" }), []);
 
@@ -68,7 +85,7 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
     ])
       queryClient.invalidateQueries({ queryKey: key });
   }, [queryClient, trpc]);
-  useOutbox(() => go("drafts"), refreshMail);
+  const leaving = useOutbox(() => go("drafts"), refreshMail);
 
   const unhandle = useCallback(
     (id: string) =>
@@ -81,7 +98,8 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
     unhandle(next.threadId);
     setResumed(next);
     close();
-    if (place !== "today" || threadId) go(place === "drafts" ? "reply" : place, next.threadId);
+    if (place === "today" && !threadId) return;
+    go(place === "drafts" ? "reply" : hasThreads(place) ? place : "today", next.threadId);
   };
   const openDraft = async (draft: Draft) => {
     if (!draft.threadId) return setView({ kind: "write", draft });
@@ -91,7 +109,8 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
   const latest = useRef({ openDraft, resume });
   latest.current = { openDraft, resume };
 
-  const announce = ({ id, to }: { id: string; to: Person[] }) => {
+  const announce = ({ id, to, sendAt }: { id: string; to: Person[]; sendAt: Date }) => {
+    const wait = sendAt.getTime() - Date.now();
     const takeBack = async () => {
       dropUndo(id);
       try {
@@ -103,30 +122,35 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
         toast("Too late, it has been sent", { id: `send-${id}`, action: null, duration: 4000 });
       }
     };
-    pushUndo(id, takeBack);
-    setTimeout(() => dropUndo(id), TAKE_BACK_MS);
     queryClient.invalidateQueries({ queryKey: trpc.outgoing.pathKey() });
     const [first] = to;
-    toast(
-      `Sending to ${first ? personName(first) : "them"}${to.length > 1 ? ` and ${to.length - 1} more` : ""} in 10 seconds`,
-      {
+    const name = `${first ? personName(first) : "them"}${to.length > 1 ? ` and ${to.length - 1} more` : ""}`;
+    if (wait < 1500) return void toast(`Sending to ${name}`, { id: `send-${id}`, duration: 3000 });
+    pushUndo(id, takeBack);
+    setTimeout(() => dropUndo(id), Math.min(wait, 60_000));
+    if (isScheduled(sendAt))
+      return void toast(`Goes to ${name} ${coming(sendAt)}`, {
         id: `send-${id}`,
-        duration: TAKE_BACK_MS - 500,
+        duration: 10_000,
         action: { label: "Take it back", onClick: takeBack },
-      },
-    );
+      });
+    toast(<Countdown to={name} until={sendAt} />, {
+      id: `send-${id}`,
+      duration: wait - 400,
+      action: { label: "Take it back", onClick: takeBack },
+    });
   };
 
   // Autopilot turns "by Friday" into a time, so it needs to know where the reader is.
-  const { data: autopilot } = useQuery(trpc.autopilot.queryOptions());
-  const { mutate: updateAutopilot } = useMutation(trpc.updateAutopilot.mutationOptions());
+  const { mutate: updatePreferences } = useUpdatePreferences();
+  const { timeZone } = preferences;
   const told = useRef(false);
   useEffect(() => {
-    if (!autopilot || told.current) return;
+    if (!timeZone || told.current) return;
     told.current = true;
-    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
-    if (timeZone && autopilot.timeZone !== timeZone) updateAutopilot({ timeZone });
-  }, [autopilot, updateAutopilot]);
+    const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (here && timeZone !== here) updatePreferences({ timeZone: here });
+  }, [timeZone, updatePreferences]);
 
   const { mutate: receiveSample } = useMutation(
     trpc.receiveSample.mutationOptions({
@@ -143,17 +167,21 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
       kind: "write",
       draft: {
         id: crypto.randomUUID(),
-        mailboxId: box.id,
+        mailboxId: sender.id,
         threadId: null,
         to: [],
         cc: [],
         bcc: [],
         subject: "",
-        html: "",
-        track: false,
+        html: withSignature("", sender.signature),
+        track: preferences.trackByDefault,
+        files: [],
       },
     });
-  const openThread = (id: string) => go(place === "autopilot" ? "today" : place, id);
+  const openThread = (id: string) => go(hasThreads(place) ? place : "today", id);
+  // Leaving the settings goes back to what was on screen before.
+  const before = useRef<Place>("today");
+  if (place !== "settings") before.current = place;
 
   // Going somewhere else ends a search, but keeps a letter or the assistant open.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the place changes
@@ -167,7 +195,8 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
     t: () => go("today"),
     "/": () => setView({ kind: "search" }),
     "?": () => setView({ kind: "shortcuts" }),
-    Escape: view.kind !== "context" && close,
+    ",": () => go("settings"),
+    Escape: view.kind !== "context" ? close : place === "settings" && (() => go(before.current)),
     ...Object.fromEntries(lanes.map((lane, i) => [String(i + 1), () => go(lane.id)])),
   });
   useEffect(() => {
@@ -178,6 +207,19 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // A file dropped next to a letter should not replace the whole app.
+  useEffect(() => {
+    const ignore = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+    };
+    window.addEventListener("dragover", ignore);
+    window.addEventListener("drop", ignore);
+    return () => {
+      window.removeEventListener("dragover", ignore);
+      window.removeEventListener("drop", ignore);
+    };
   }, []);
 
   const actions: Action[] = [
@@ -201,20 +243,30 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
       run: () => go(lane.id),
     })),
     ...folders.map((folder) => ({ name: `Go to ${folder.name}`, run: () => go(folder.id) })),
-    { name: "Autopilot, rules and writing style", run: () => go("autopilot") },
-    ...(box.provider === "sample"
+    { name: "Autopilot and rules", run: () => go("autopilot") },
+    ...(boxes.length > 1
+      ? [
+          { name: "Show all mailboxes", run: () => pickMailbox(null) },
+          ...boxes.map((box) => ({
+            name: `Show only ${box.label}`,
+            run: () => pickMailbox(box.id),
+          })),
+          { name: "Switch mailbox", keys: "M", run: () => press("m") },
+        ]
+      : []),
+    { name: "Add another mailbox", run: () => go("settings", "mailboxes") },
+    ...(boxes.some((box) => box.provider === "sample")
       ? [{ name: "Receive a sample email", run: () => receiveSample() }]
       : []),
     { name: "Use the light theme", run: () => setTheme("light") },
     { name: "Use the dark theme", run: () => setTheme("dark") },
-    { name: "Settings", run: () => setView({ kind: "settings" }) },
+    { name: "Settings", keys: ",", run: () => go("settings") },
     { name: "Keyboard shortcuts", keys: "?", run: () => setView({ kind: "shortcuts" }) },
     { name: "Sign out", run: signOut },
   ];
 
   const desk = useMemo(
     () => ({
-      box,
       ai: server?.chat ?? null,
       canTrack: server?.canTrack ?? true,
       view,
@@ -233,21 +285,30 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
       clear,
       setClear,
     }),
-    [box, server, view, close, slot, handled, unhandle, resumed, receiveSample, clear],
+    [server, view, close, slot, handled, unhandle, resumed, receiveSample, clear],
   );
 
-  const account = <AccountMenu user={user} box={box} onOpen={setView} />;
+  const account = <AccountMenu user={user} onOpen={setView} />;
   const talking = view.kind === "assistant" && assistant.turns.length > 0;
   return (
     <DeskProvider
       value={{
         ...desk,
+        boxes,
+        only,
+        pickMailbox,
+        scope,
+        tagged: boxes.length > 1 && !only,
+        sender,
+        boxOf,
+        leaving,
         announce,
         resume,
-        answer: ({ thread, to, text, track, nudge }) => {
+        answer: ({ thread, to, text, track, files, sendAt, nudge }) => {
           desk.handle(thread, nudge ? "nudged" : "answered");
-          client.answer.mutate({ threadId: thread.id, text, track }).then(
-            ({ id }) => announce({ id, to }),
+          const fileIds = files.map((file) => file.id);
+          client.answer.mutate({ threadId: thread.id, text, track, sendAt, fileIds }).then(
+            (sent) => announce({ id: sent.id, to, sendAt: sent.sendAt }),
             () => {
               unhandle(thread.id);
               toast("That reply was not saved, so it won't be sent.", {
@@ -271,11 +332,18 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
           <SyncStatus />
           <div className="relative min-h-0 flex-1">
             {place === "today" && !threadId ? (
-              <Today />
+              <Today key={onlyId ?? "all"} />
             ) : place === "autopilot" ? (
               <Autopilot onOpenThread={openThread} />
+            ) : place === "settings" ? (
+              <Settings section={section} />
             ) : (
-              <Lane place={place} threadId={threadId} onOpenDraft={openDraft} />
+              <Lane
+                key={onlyId ?? "all"}
+                place={place}
+                threadId={threadId}
+                onOpenDraft={openDraft}
+              />
             )}
           </div>
         </main>
@@ -292,7 +360,7 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
             onOpenThread={openThread}
             onAsk={(text) => {
               setView({ kind: "assistant" });
-              assistant.ask(text);
+              assistant.ask(text, onlyId);
             }}
             hasTalk={assistant.turns.length > 0 && !talking}
           >
@@ -312,7 +380,7 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
           />
           {view.kind === "assistant" && <Assistant talk={assistant} onOpenThread={openThread} />}
           {view.kind === "write" && <Write key={view.draft.id} draft={view.draft} />}
-          {view.kind === "settings" && <Settings />}
+          {view.kind === "aside" && <KeptAside />}
           {view.kind === "shortcuts" && <Shortcuts />}
         </aside>
       </div>
@@ -320,14 +388,24 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
   );
 }
 
+const leaves = (row: Outgoing) => row.status === "queued" || row.status === "sending";
+
 /** Watches mail on its way out, then says what really happened to it. */
 function useOutbox(showDrafts: () => void, refreshMail: () => void) {
   const trpc = useTRPC();
-  const moving = (row: Outgoing) => row.status === "queued" || row.status === "sending";
   const { data } = useQuery(
-    trpc.outgoing.queryOptions(undefined, {
-      refetchInterval: (query) => (query.state.data?.some(moving) ? 1500 : false),
-    }),
+    trpc.outgoing.queryOptions(
+      {},
+      {
+        refetchInterval: (query) => {
+          const rows = query.state.data?.filter(leaves) ?? [];
+          if (rows.some((row) => !isScheduled(row.sendAt))) return 1500;
+          // Mail for later only needs a look now and then, and right after its time.
+          const next = Math.min(...rows.map((row) => (row.sendAt?.getTime() ?? 0) - Date.now()));
+          return rows.length ? Math.min(Math.max(next, 1500), 60_000) : false;
+        },
+      },
+    ),
   );
   const before = useRef<Map<string, Outgoing["status"]>>(new Map());
   const calls = useRef({ showDrafts, refreshMail });
@@ -350,4 +428,11 @@ function useOutbox(showDrafts: () => void, refreshMail: () => void) {
     }
     before.current = now;
   }, [data]);
+  return useMemo(
+    () =>
+      new Map(
+        data?.flatMap((row) => (row.threadId && leaves(row) ? [[row.threadId, row] as const] : [])),
+      ),
+    [data],
+  );
 }

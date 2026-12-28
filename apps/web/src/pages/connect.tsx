@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ConnectGmail, googleProblem } from "@/components/connect-gmail";
 import { Logo } from "@/components/logo";
+import { saveMailbox } from "@/lib/scope";
 import { useTRPC } from "@/lib/trpc";
 import { usePageTitle } from "@/lib/use-page-title";
 
@@ -15,7 +16,11 @@ export function Connect() {
   );
   const { mutate, error } = useMutation(
     trpc.connectGmail.mutationOptions({
-      onSuccess: () => window.location.replace("/mail/today"),
+      onSuccess: ({ id }) => {
+        // The mailbox that was just added is the one in view.
+        saveMailbox(id);
+        window.location.replace("/mail/today");
+      },
     }),
   );
   const started = useRef(false);

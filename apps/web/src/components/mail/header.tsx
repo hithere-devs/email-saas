@@ -7,14 +7,16 @@ import { folders, go, lanes, type Place } from "@/lib/routes";
 import { useTRPC } from "@/lib/trpc";
 import { Mark } from "../logo";
 import { rowKey, useDesk, type View } from "./desk";
+import { Dot, Switcher } from "./mailbox";
 import { signOut } from "./settings";
 import type { User } from "./workspace";
 
 /** Today's mail, refreshed often while autopilot is still reading. */
 export function useToday() {
   const trpc = useTRPC();
+  const { scope } = useDesk();
   return useQuery(
-    trpc.today.queryOptions(undefined, {
+    trpc.today.queryOptions(scope, {
       refetchInterval: (query) => (query.state.data?.preparing ? 4000 : 30_000),
     }),
   );
@@ -22,18 +24,21 @@ export function useToday() {
 
 export function Header({ place, account }: { place: Place; account: React.ReactNode }) {
   const trpc = useTRPC();
-  const { handled, clear } = useDesk();
-  const counts = useQuery(trpc.counts.queryOptions(undefined, { refetchInterval: 30_000 })).data;
+  const { handled, leaving, clear, scope, boxes, only } = useDesk();
+  const counts = useQuery(trpc.counts.queryOptions(scope, { refetchInterval: 30_000 })).data;
   const today = useToday().data;
   const autopilot = useQuery(
-    trpc.autopilot.queryOptions(undefined, {
+    trpc.autopilot.queryOptions(scope, {
       refetchInterval: (query) => (query.state.data?.preparing ? 4000 : 30_000),
     }),
   ).data;
   const left = today
-    ? [...today.decisions, ...today.followUps].filter((card) => !handled.has(rowKey(card))).length
+    ? [...today.decisions, ...today.followUps].filter(
+        (card) => !handled.has(rowKey(card)) && !leaving.has(card.id),
+      ).length
     : 0;
   const folder = folders.find((f) => f.id === place);
+  const shown = only ? [only] : boxes.filter((box) => box.inCombined);
   return (
     <header
       className={clsx(
@@ -44,14 +49,15 @@ export function Header({ place, account }: { place: Place; account: React.ReactN
       <button
         type="button"
         aria-label="Go to Today"
-        className="mr-3 shrink-0 rounded-sm wide:mr-5"
+        className={clsx("shrink-0 rounded-sm", boxes.length > 1 ? "mr-1" : "mr-3 wide:mr-5")}
         onClick={() => go("today")}
       >
         <Mark />
       </button>
+      <Switcher />
       <nav
         aria-label="Mail"
-        className="flex min-w-0 items-center gap-0.5 max-wide:overflow-x-auto max-wide:py-1 max-wide:pr-6 max-wide:[mask-image:linear-gradient(to_right,black_calc(100%-1.75rem),transparent)] max-wide:[scrollbar-width:none]"
+        className="relative flex min-w-0 items-center gap-0.5 max-wide:overflow-x-auto max-wide:py-1 max-wide:pr-6 max-wide:[mask-image:linear-gradient(to_right,black_calc(100%-1.75rem),transparent)] max-wide:[scrollbar-width:none]"
       >
         <Tab place="today" active={place === "today"} count={left}>
           Today
@@ -84,8 +90,8 @@ export function Header({ place, account }: { place: Place; account: React.ReactN
                     {f.name}
                   </Menu.Item>
                 ))}
-                <Menu.Separator className="my-1 border-t wide:hidden" />
-                <Menu.Item className="popup-item wide:hidden" onClick={() => go("autopilot")}>
+                <Menu.Separator className="my-1 border-t roomy:hidden" />
+                <Menu.Item className="popup-item roomy:hidden" onClick={() => go("autopilot")}>
                   Autopilot
                 </Menu.Item>
               </Menu.Popup>
@@ -98,7 +104,7 @@ export function Header({ place, account }: { place: Place; account: React.ReactN
         aria-current={place === "autopilot" ? "page" : undefined}
         onClick={() => go("autopilot")}
         className={clsx(
-          "ml-auto h-8 shrink-0 rounded-md px-2.5 max-wide:hidden",
+          "ml-auto h-8 shrink-0 rounded-md px-2.5 max-roomy:hidden",
           place === "autopilot"
             ? "bg-field font-semibold"
             : "text-soft hover:bg-hover hover:text-ink",
@@ -106,13 +112,15 @@ export function Header({ place, account }: { place: Place; account: React.ReactN
       >
         {!autopilot
           ? "Autopilot"
-          : !autopilot.enabled
-            ? "Autopilot off"
-            : !autopilot.model
-              ? "Autopilot needs a model"
-              : autopilot.preparing
-                ? `Autopilot reading ${autopilot.preparing}`
-                : "Autopilot on"}
+          : !autopilot.model
+            ? "Autopilot needs a model"
+            : autopilot.preparing
+              ? `Autopilot reading ${autopilot.preparing}`
+              : shown.every((box) => box.autopilotOn)
+                ? "Autopilot on"
+                : shown.some((box) => box.autopilotOn)
+                  ? "Autopilot partly on"
+                  : "Autopilot off"}
       </button>
       <span className="ml-auto pl-1 wide:hidden">{account}</span>
     </header>
@@ -160,39 +168,43 @@ function Tab({
   );
 }
 
-export function AccountMenu({
-  user,
-  box,
-  onOpen,
-}: {
-  user: User;
-  box: { name: string; address: string; provider: string };
-  onOpen: (view: View) => void;
-}) {
-  const { receiveSample } = useDesk();
+export function AccountMenu({ user, onOpen }: { user: User; onOpen: (view: View) => void }) {
+  const { receiveSample, boxes } = useDesk();
+  const name = user.isGuest ? (boxes[0]?.name ?? "You") : user.name || user.email;
   return (
     <Menu.Root>
       <Menu.Trigger
         className="grid size-8 shrink-0 place-items-center rounded-md bg-ink text-sm font-semibold text-page"
         aria-label="Account menu"
       >
-        {box.name.charAt(0)}
+        {name.charAt(0).toUpperCase()}
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner sideOffset={6} align="end" className="z-50">
           <Menu.Popup className="popup">
-            <p className="px-2.5 pt-1.5 pb-2">
-              <span className="block font-semibold">{box.name}</span>
-              <span className="text-sm text-soft">
-                {user.isGuest ? "Sample inbox, deleted after a day" : box.address}
-              </span>
-            </p>
-            {box.provider === "sample" && (
+            <div className="px-2.5 pt-1.5 pb-2">
+              <p className="font-semibold">{name}</p>
+              {user.isGuest ? (
+                <p className="text-sm text-soft">Sample inbox, deleted after a day</p>
+              ) : boxes.length > 1 ? (
+                boxes.map((box) => (
+                  <p key={box.id} className="mt-0.5 flex items-center gap-2 text-sm text-soft">
+                    <Dot box={box} /> {box.address}
+                  </p>
+                ))
+              ) : (
+                <p className="text-sm text-soft">{boxes[0]?.address}</p>
+              )}
+            </div>
+            {boxes.some((box) => box.provider === "sample") && (
               <Menu.Item className="popup-item" onClick={receiveSample}>
                 Receive a sample email
               </Menu.Item>
             )}
-            <Menu.Item className="popup-item" onClick={() => onOpen({ kind: "settings" })}>
+            <Menu.Item className="popup-item" onClick={() => go("settings", "mailboxes")}>
+              Add another mailbox
+            </Menu.Item>
+            <Menu.Item className="popup-item" onClick={() => go("settings")}>
               Settings
             </Menu.Item>
             <Menu.Item className="popup-item" onClick={() => onOpen({ kind: "shortcuts" })}>

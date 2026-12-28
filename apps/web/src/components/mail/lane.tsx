@@ -1,14 +1,16 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { deadline, isPressing } from "@/lib/format";
-import { go, type ListPlace, type Place } from "@/lib/routes";
+import { go, hasThreads, type ListPlace, type Place, places } from "@/lib/routes";
 import { type ThreadRow, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
+import { usePreferences } from "@/lib/use-preferences";
 import { type Patch, useThreadActions } from "@/lib/use-thread-actions";
 import { Act, Acts, Answer } from "./answer";
 import type { Draft } from "./composer";
 import { rowKey, Side, useDesk } from "./desk";
 import { Drafts } from "./drafts";
+import { WithRail } from "./rail";
 import { recipients } from "./recipients";
 import { SnoozeMenu } from "./snooze-menu";
 import { ListSkeleton, ThreadList } from "./thread-list";
@@ -26,15 +28,16 @@ export function Lane({
 }) {
   const trpc = useTRPC();
   const act = useThreadActions();
-  const { handled } = useDesk();
+  const { handled, leaving, scope } = useDesk();
+  const { afterFinish } = usePreferences();
   const [cursor, setCursor] = useState(0);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [snoozing, setSnoozing] = useState(false);
-  const isList = place !== "drafts" && place !== "today" && place !== "autopilot";
+  const isList = hasThreads(place) && place !== "drafts" && place !== "today";
 
   const list = useInfiniteQuery(
     trpc.threads.infiniteQueryOptions(
-      { view: isList ? (place as ListPlace) : "reply" },
+      { view: isList ? (place as ListPlace) : "reply", ...scope },
       {
         getNextPageParam: (page) => page.nextCursor,
         enabled: isList,
@@ -48,10 +51,11 @@ export function Lane({
     // Answered mail leaves its lane at once, not ten seconds later.
     if (place !== "reply" && place !== "waiting") return all;
     return all.filter((row) => {
+      if (leaving.has(row.id)) return false;
       const how = handled.get(rowKey(row));
       return how !== "answered" && how !== "nudged";
     });
-  }, [list.data, isList, place, handled]);
+  }, [list.data, isList, place, handled, leaving]);
 
   // A new place starts from the top with nothing selected.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the place changes
@@ -74,6 +78,10 @@ export function Lane({
   };
   /** Leaves a finished conversation for the next one, or for the list when none is left. */
   const advance = () => {
+    if (afterFinish === "list") {
+      setCursor(Math.max(0, openIndex));
+      return go(place);
+    }
     const next = openIndex >= 0 ? (threads[openIndex + 1] ?? threads[openIndex - 1]) : undefined;
     setCursor(Math.max(0, Math.min(openIndex, threads.length - 2)));
     go(place, next?.id, { replace: true });
@@ -124,19 +132,26 @@ export function Lane({
 
   if (threadId)
     return (
-      <ThreadView
-        key={threadId}
-        id={threadId}
-        position={openIndex >= 0 ? { index: openIndex, total: threads.length } : null}
-        numbers
-        snoozing={snoozing}
-        onSnoozing={setSnoozing}
-        onBack={() => go(place)}
-        onStep={step}
-        onAct={(patch, message) => act([threadId], patch, message)}
-        onFinish={finish}
-        onAnswered={advance}
-      />
+      <WithRail
+        label={places.find((p) => p.id === place)?.name ?? "Mail"}
+        items={threads}
+        current={threadId}
+        onOpen={(id) => go(place, id, { replace: true })}
+      >
+        <ThreadView
+          key={threadId}
+          id={threadId}
+          position={openIndex >= 0 ? { index: openIndex, total: threads.length } : null}
+          numbers
+          snoozing={snoozing}
+          onSnoozing={setSnoozing}
+          onBack={() => go(place)}
+          onStep={step}
+          onAct={(patch, message) => act([threadId], patch, message)}
+          onFinish={finish}
+          onAnswered={advance}
+        />
+      </WithRail>
     );
   return (
     <div className="h-full overflow-y-auto">
@@ -263,7 +278,7 @@ function Peek({
   onOpen: () => void;
 }) {
   const trpc = useTRPC();
-  const { box } = useDesk();
+  const { boxOf } = useDesk();
   // Wait a moment, so holding J does not load every conversation on the way.
   const [settled, setSettled] = useState(false);
   useEffect(() => {
@@ -272,7 +287,7 @@ function Peek({
   }, []);
   const { data } = useQuery(trpc.thread.queryOptions({ id: row.id }, { enabled: settled }));
   const answerable = (row.lane === "reply" || row.lane === "waiting") && row.status === "inbox";
-  const { to, cc } = recipients(data?.messages.at(-1), box.address);
+  const { to, cc } = recipients(data?.messages.at(-1), boxOf(row.mailboxId).address);
   return (
     <div className="flex min-h-0 flex-col max-wide:hidden wide:flex-1">
       {(row.summary || row.dueAt) && (

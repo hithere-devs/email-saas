@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { dayName, deadline, ownWords, peopleNames, silence } from "./format";
+import { coming, dayName, deadline, ownWords, peopleNames, planTime, silence } from "./format";
 
 const now = new Date(2026, 11, 28, 10, 0);
 const on = (day: number, hour: number) => new Date(2026, 11, day, hour, 0);
@@ -17,6 +17,15 @@ it("names the day mail arrived", () => {
   expect(dayName(on(27, 23), now)).toBe("Yesterday");
   expect(dayName(on(4, 9), now)).toBe("Friday 4 December");
   expect(dayName(new Date(2025, 11, 5), now)).toBe("Friday 5 December 2025");
+});
+
+it("says when mail will leave", () => {
+  expect(planTime(on(29, 8), now)).toBe("Tomorrow 8am");
+  expect(planTime(new Date(2027, 0, 4, 8), now)).toBe("Mon 4 Jan, 8am");
+  expect(coming(on(28, 18), now)).toBe("today at 6pm");
+  expect(coming(on(29, 8), now)).toBe("tomorrow at 8am");
+  expect(coming(on(31, 8), now)).toBe("on Thursday at 8am");
+  expect(coming(new Date(2027, 0, 14, 8, 30), now)).toBe("on 14 January 2027 at 8:30am");
 });
 
 it("calls the reader You when nobody else is in the conversation", () => {

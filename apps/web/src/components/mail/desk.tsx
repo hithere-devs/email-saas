@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import { createPortal } from "react-dom";
-import type { Person, ThreadRow } from "@/lib/trpc";
+import type { Mailbox, MailFile, Outgoing, Person, ThreadRow } from "@/lib/trpc";
 import type { Draft } from "./composer";
 
 /** What your side shows. "context" belongs to whatever is open on their side. */
@@ -9,7 +9,7 @@ export type View =
   | { kind: "search" }
   | { kind: "assistant" }
   | { kind: "write"; draft: Draft }
-  | { kind: "settings" }
+  | { kind: "aside" }
   | { kind: "shortcuts" };
 
 export type How = "answered" | "nudged" | "done" | "snoozed" | "kept";
@@ -21,11 +21,24 @@ export type QuickAnswer = {
   to: Person[];
   text: string;
   track: boolean;
+  files: MailFile[];
+  /** A time chosen by the person. Without one it leaves after the undo time. */
+  sendAt?: Date;
   nudge?: boolean;
 };
 
 export type Desk = {
-  box: { id: string; address: string; name: string; provider: string; archiveOnDone: boolean };
+  boxes: Mailbox[];
+  /** The one mailbox in view, or null while all of them are. */
+  only: Mailbox | null;
+  pickMailbox: (id: string | null) => void;
+  /** What to ask the server for, so every screen follows the switcher. */
+  scope: { mailboxId?: string };
+  /** Mail from several mailboxes is on screen together, so each conversation says whose it is. */
+  tagged: boolean;
+  /** Who new mail comes from: the mailbox in view, then the default sender. */
+  sender: Mailbox;
+  boxOf: (mailboxId: string) => Mailbox;
   /** The name of the connected AI model, or null. */
   ai: string | null;
   canTrack: boolean;
@@ -35,12 +48,14 @@ export type Desk = {
   slot: HTMLElement | null;
   /** Conversations dealt with in this visit, so they leave the screen before the server catches up. */
   handled: ReadonlyMap<string, How>;
+  /** Replies that are planned or on their way, by conversation. These no longer need anyone. */
+  leaving: ReadonlyMap<string, Outgoing>;
   handle: (row: Row, how: How) => void;
   unhandle: (threadId: string) => void;
-  /** Sends a plain reply to everyone in the conversation, with ten seconds to take it back. */
+  /** Sends a plain reply to everyone in the conversation, with time to take it back. */
   answer: (answer: QuickAnswer) => void;
   /** Says a message is on its way and offers to take it back. */
-  announce: (message: { id: string; to: Person[] }) => void;
+  announce: (message: { id: string; to: Person[]; sendAt: Date }) => void;
   /** A message that was taken back, ready to edit again. */
   resumed: Resumed | null;
   resume: (resumed: Resumed) => void;

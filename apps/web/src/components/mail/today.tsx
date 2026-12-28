@@ -19,24 +19,29 @@ import { Act, Acts, Answer } from "./answer";
 import { ConversationSkeleton, Messages, Wanted } from "./conversation";
 import { type How, rowKey, Side, useDesk } from "./desk";
 import { useToday } from "./header";
+import { MailboxTag } from "./mailbox";
+import { AsideButton, Notices } from "./notices";
+import { WithRail } from "./rail";
 import { Skim } from "./skim";
 import { SnoozeMenu } from "./snooze-menu";
 
-/** Kept while people look at something else and come back. */
+/** Kept while people look at something else and come back, for each mailbox and for all together. */
 let startedAt: number | null = null;
-let leftAt: string | null = null;
+const leftAt = new Map<string, string>();
 
 /** Everything that needs a decision, one at a time, from the newest back to the oldest. */
 export function Today() {
   const desk = useDesk();
+  const view = desk.only?.id ?? "all";
   const act = useThreadActions();
   const { data, isPending, isError, refetch } = useToday();
-  const [at, setAt] = useState<string | null>(leftAt);
+  const [at, setAt] = useState<string | null>(leftAt.get(view) ?? null);
   const lastIndex = useRef(0);
   const wasClear = useRef(false);
   const lastCount = useRef(0);
 
-  const fresh = (row: Parameters<typeof rowKey>[0]) => !desk.handled.has(rowKey(row));
+  const fresh = (row: Parameters<typeof rowKey>[0]) =>
+    !desk.handled.has(rowKey(row)) && !desk.leaving.has(row.id);
   const decisions = data?.decisions.filter(fresh) ?? [];
   const followUps = data?.followUps.filter(fresh) ?? [];
   const skim = data?.skim.filter(fresh) ?? [];
@@ -53,9 +58,9 @@ export function Today() {
   useEffect(() => {
     lastIndex.current = index;
     if (!data) return;
-    leftAt = here;
+    leftAt.set(view, here);
     setAt(here);
-  }, [index, here, data]);
+  }, [index, here, data, view]);
   // New mail, or mail that was brought back, comes straight in after everything was cleared.
   useEffect(() => {
     if (stops.length > 1) startedAt ??= Date.now();
@@ -71,6 +76,10 @@ export function Today() {
   useEffect(() => {
     if (resumed) setAt(resumed.threadId);
   }, [resumed]);
+
+  const { open, view: side } = desk;
+  const aside = data?.shelf.length ?? 0;
+  useKeys({ a: aside > 0 && side.kind === "context" && (() => open({ kind: "aside" })) });
 
   const move = (by: 1 | -1) => {
     const next = stops[index + by];
@@ -117,29 +126,43 @@ export function Today() {
     />
   );
   const later = cards.filter((c) => c.id !== card?.id && cards.indexOf(c) > index).slice(0, 3);
-
-  if (stop.kind === "skim")
-    return <Skim rows={skim} progress={progress} onBack={() => move(-1)} onLeave={() => move(1)} />;
-  if (!card)
-    return (
-      <Skipped
-        cards={cards}
-        onOpen={setAt}
-        onBack={() => setAt(stopId(stops[0] ?? { kind: "end" }))}
-      />
-    );
+  const top = (
+    <>
+      <Notices />
+      {progress}
+    </>
+  );
   return (
-    <Card
-      key={card.id}
-      card={card}
-      nudge={followUps.includes(card)}
-      progress={progress}
-      later={later}
-      skimCount={skim.length}
-      onGo={setAt}
-      onMove={move}
-      onFinish={finish}
-    />
+    <WithRail
+      label="Everything for today"
+      items={cards}
+      current={here}
+      onOpen={setAt}
+      skim={skim.length}
+      onSkim={() => setAt("skim")}
+    >
+      {stop.kind === "skim" ? (
+        <Skim rows={skim} progress={top} onBack={() => move(-1)} onLeave={() => move(1)} />
+      ) : card ? (
+        <Card
+          key={card.id}
+          card={card}
+          nudge={followUps.includes(card)}
+          progress={top}
+          later={later}
+          skimCount={skim.length}
+          onGo={setAt}
+          onMove={move}
+          onFinish={finish}
+        />
+      ) : (
+        <Skipped
+          cards={cards}
+          onOpen={setAt}
+          onBack={() => setAt(stopId(stops[0] ?? { kind: "end" }))}
+        />
+      )}
+    </WithRail>
   );
 }
 
@@ -201,6 +224,7 @@ function Card({
         {progress}
         <Wanted
           who={nudge ? peopleNames(card.people) : latest.outgoing ? "You" : personName(latest.from)}
+          tag={<MailboxTag id={card.mailboxId} className="mr-2.5" />}
           day={dayName(latest.sentAt)}
           subject={card.subject}
           ask={card.ask}
@@ -229,7 +253,7 @@ function Card({
           )}
         </div>
         {(later.length > 0 || skimCount > 0) && (
-          <section className="mt-12" aria-label="After this">
+          <section className="mt-12 vast:hidden" aria-label="After this">
             <h2 className="text-sm text-soft">After this</h2>
             <ul className="mt-1">
               {later.map((next) => (
@@ -241,6 +265,7 @@ function Card({
                   >
                     <span className="min-w-0 truncate font-medium">{lead(next)}</span>
                     <span className="ml-auto shrink-0 text-sm text-soft">
+                      <MailboxTag id={next.mailboxId} className="mr-2" />
                       {peopleNames(next.people)}, {shortTime(next.lastMessageAt)}
                     </span>
                   </button>
@@ -283,6 +308,7 @@ function Card({
               <Act name="Snooze" keys="H" />
             </SnoozeMenu>
             <Act name="Skip" keys="J" onClick={() => onMove(1)} />
+            <AsideButton />
           </Acts>
         </div>
       </Side>
@@ -356,8 +382,9 @@ function Skipped({
   useKeys({ Enter: onBack, k: onBack, ArrowUp: onBack, ArrowLeft: onBack }, 1);
   return (
     <div className="h-full overflow-y-auto">
-      <div className="column arrive pt-16 pb-14">
-        <h1 className="flare text-3xl">
+      <div className="column arrive pt-5 pb-14">
+        <Notices />
+        <h1 className="flare mt-10 text-3xl">
           {plural(cards.length, "thing")} still {cards.length === 1 ? "needs" : "need"} you
         </h1>
         <ul className="mt-6 border-t">
@@ -370,6 +397,7 @@ function Skipped({
               >
                 <span className="min-w-0 truncate text-lg font-semibold">{lead(card)}</span>
                 <span className="ml-auto shrink-0 text-soft">
+                  <MailboxTag id={card.mailboxId} className="mr-2" />
                   {peopleNames(card.people)}, {shortTime(card.lastMessageAt)}
                 </span>
               </button>
@@ -378,7 +406,7 @@ function Skipped({
         </ul>
       </div>
       <Side>
-        <div className="px-4 py-3 wide:px-10 wide:pt-16">
+        <div className="px-4 py-3 wide:flex-1 wide:px-10 wide:pt-16">
           <button type="button" className="btn btn-go h-11 px-5 text-lg" onClick={onBack}>
             Go through them again{" "}
             <span aria-hidden="true" className="key opacity-80 max-wide:hidden">
@@ -386,6 +414,9 @@ function Skipped({
             </span>
           </button>
         </div>
+        <Acts>
+          <AsideButton />
+        </Acts>
       </Side>
     </div>
   );
@@ -402,7 +433,8 @@ function Clear({
   unread: number;
   onSkim: () => void;
 }) {
-  const { handled, box, receiveSample } = useDesk();
+  const { handled, boxes, only, receiveSample } = useDesk();
+  const inView = only ? [only] : boxes;
   const count = (how: How) => [...handled.values()].filter((h) => h === how).length;
   const parts = [
     count("answered") && `${count("answered")} answered`,
@@ -425,7 +457,7 @@ function Clear({
         <p className="mt-3 text-soft">Autopilot is reading {plural(preparing, "message")} now.</p>
       )}
       <div className="mt-8 flex flex-wrap gap-2">
-        {box.provider === "sample" && (
+        {inView.some((box) => box.provider === "sample") && (
           <button type="button" className="btn btn-go h-11 px-5" onClick={receiveSample}>
             Receive a sample email
           </button>
@@ -436,6 +468,16 @@ function Clear({
           </button>
         )}
       </div>
+      <div className="mt-10 max-w-[46rem]">
+        <Notices />
+      </div>
+      <Side>
+        <div className="mt-auto">
+          <Acts>
+            <AsideButton />
+          </Acts>
+        </div>
+      </Side>
     </div>
   );
 }
