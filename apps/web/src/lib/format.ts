@@ -30,6 +30,14 @@ export function recently(date: Date) {
   return `${day} at ${clock(date)}`;
 }
 
+/** The day mail arrived: "Today", "Yesterday", "Friday 4 December". */
+export function dayName(date: Date, now = new Date()) {
+  const days = differenceInCalendarDays(now, date);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return format(date, isSameYear(date, now) ? "EEEE d MMMM" : "EEEE d MMMM yyyy");
+}
+
 export const fullTime = (date: Date) => format(date, "EEEE d MMMM yyyy, h:mmaaa");
 
 /** Deadline or wake-up time: "Today 5pm", "Tomorrow 9am", "Thu 11am", "14 Jan". */
@@ -79,7 +87,8 @@ export const personName = (person: Person) => person.name || person.address;
 
 export function peopleNames(people: Person[]) {
   const [first, second] = people;
-  if (!first) return "No recipient";
+  // Only the reader is in a note they sent to themselves.
+  if (!first) return "You";
   if (!second) return personName(first);
   const short = people.slice(0, 2).map((p) => p.name.split(" ")[0] || p.address);
   return short.join(", ") + (people.length > 2 ? ` +${people.length - 2}` : "");

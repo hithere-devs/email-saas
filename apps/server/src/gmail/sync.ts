@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm
 import type { Db } from "../db";
 import { attachment, mailbox, message, thread } from "../db/schema";
 import { env } from "../env";
-import { applySenderRules, LOOK_BACK_DAYS } from "../mail/autopilot-rules";
+import { applySenderRules, lookBack } from "../mail/autopilot-rules";
 import { toSnippet } from "../mail/html";
 import { sortByRules } from "../mail/rules";
 import { AccessLost, type GmailClient, GmailError, type GmailHistory } from "./client";
@@ -14,13 +14,36 @@ type Message = typeof message.$inferSelect;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type Connect = (box: Mailbox) => GmailClient;
 
-const DAY = 86_400_000;
 const IGNORED = ["DRAFT", "SPAM", "CHAT"];
 const ignored = (labels: string[]) => labels.some((label) => IGNORED.includes(label));
 
 /** Sending and syncing both write to a mailbox. One at a time, so a sent message is saved once. */
 export const lockMailbox = (tx: Tx, mailboxId: string) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${mailboxId}))`);
+
+/*
+ * Two things exist only here and move nothing in Gmail: waiting for an answer, and mail that was
+ * marked done while the mailbox keeps such mail in the inbox. Both leave Gmail as it is. The one
+ * exception is mail taken out of the trash, which has to go somewhere, so it goes to the inbox.
+ */
+
+/** The status a conversation should have in Gmail. pushChanges makes it so when it differs. */
+export function statusInGmail({
+  status,
+  remoteStatus,
+  lane,
+  toArchive,
+}: Pick<Thread, "status" | "remoteStatus" | "lane" | "toArchive">) {
+  const onlyHere = (status === "inbox" && lane === "waiting") || (status === "done" && !toArchive);
+  if (!onlyHere || !remoteStatus) return status;
+  return remoteStatus === "trash" ? "inbox" : remoteStatus;
+}
+/** The same in SQL, for finding what still has to be sent. */
+const wantedInGmail = sql`case
+  when (${thread.status} = 'inbox' and ${thread.lane} = 'waiting')
+    or (${thread.status} = 'done' and not ${thread.toArchive})
+  then case when ${thread.remoteStatus} = 'trash' then 'inbox' else ${thread.remoteStatus} end
+  else ${thread.status} end`;
 
 /** What Gmail's labels say about a whole conversation. */
 export function stateFromLabels(messages: string[][]) {
@@ -82,10 +105,12 @@ async function refreshThread(
     .filter((p) => p.address.toLowerCase() !== box.address.toLowerCase());
 
   const newInbound = added && !latest.outgoing;
-  const recent = latest.sentAt.getTime() > now.getTime() - LOOK_BACK_DAYS * DAY;
+  const recent = latest.sentAt > lookBack(now);
   const sorted = added ? sortLatest(latest, box) : null;
   const lane = sorted?.lane ?? before.lane;
 
+  // Compared with what Gmail said before, and not with the status here. Mail that is done here and
+  // still in Gmail's inbox therefore stays done, until someone writes or moves it in Gmail.
   let status = before.status;
   if (isNew || newInbound || remote.status !== before.remoteStatus) status = remote.status;
   // Waiting is this app's own idea. Gmail files such mail away, and it should still wait here.
@@ -120,8 +145,12 @@ async function refreshThread(
         summary: null,
         choices: [],
         ...(newInbound && { snoozedUntil: null }),
-        // Autopilot reads what is open now, not years of filed mail.
-        preparedAt: importing && (!recent || status !== "inbox") ? now : null,
+        // Autopilot reads what is open now, not years of filed mail. Old mail only when it seems
+        // to want something.
+        preparedAt:
+          importing && !(status === "inbox" && (recent || lane === "reply" || lane === "waiting"))
+            ? now
+            : null,
         prepareClaimedAt: null,
         prepareAttempts: 0,
       }),
@@ -184,6 +213,7 @@ export async function saveMessages(
           html: mail.html,
           text: mail.text,
           unsubscribeUrl: mail.unsubscribeUrl,
+          automated: mail.automated,
           rfcId: mail.rfcId,
           references: mail.references,
           remoteLabels: mail.labels,
@@ -355,11 +385,7 @@ export async function pushChanges(db: Db, client: GmailClient, box: Mailbox) {
         eq(thread.mailboxId, box.id),
         sql`${thread.remoteStatus} is not null`,
         or(
-          and(
-            ne(thread.status, thread.remoteStatus),
-            // Waiting only exists here, so it never moves anything in Gmail.
-            sql`not (${thread.status} = 'inbox' and ${thread.lane} = 'waiting')`,
-          ),
+          sql`${wantedInGmail} <> ${thread.remoteStatus}`,
           ne(thread.unread, thread.remoteUnread),
           ne(thread.starred, thread.remoteStarred),
         ),
@@ -377,9 +403,8 @@ export async function pushChanges(db: Db, client: GmailClient, box: Mailbox) {
       .from(message)
       .where(and(eq(message.threadId, row.id), sql`${message.externalId} is not null`))
       .orderBy(asc(message.sentAt));
-    const keepsWaiting = row.status === "inbox" && row.lane === "waiting";
     const wanted = {
-      status: keepsWaiting ? (row.remoteStatus as Thread["status"]) : row.status,
+      status: statusInGmail(row),
       unread: row.unread,
       starred: row.starred,
     };
@@ -440,6 +465,7 @@ export async function pushChanges(db: Db, client: GmailClient, box: Mailbox) {
           remoteStatus: wanted.status,
           remoteUnread: wanted.unread,
           remoteStarred: wanted.starred,
+          ...(wanted.status !== row.remoteStatus && { toArchive: false }),
         })
         .where(eq(thread.id, row.id));
     });

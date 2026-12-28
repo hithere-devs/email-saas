@@ -1,6 +1,6 @@
 import { addressParser, decodeWords } from "postal-mime";
 import type { Person } from "../db/schema";
-import { htmlToText, textToHtml, withoutQuotes } from "../mail/html";
+import { htmlToText, textToHtml, tidyText, withoutQuotes } from "../mail/html";
 import type { GmailMessage, GmailPart } from "./client";
 
 export type ParsedFile = {
@@ -22,6 +22,8 @@ export type ParsedMessage = {
   html: string;
   text: string;
   unsubscribeUrl: string | null;
+  /** The headers say a program sent this, not a person. */
+  automated: boolean;
   rfcId: string | null;
   references: string | null;
   files: ParsedFile[];
@@ -64,16 +66,31 @@ function unsubscribePage(value: string) {
   return url && url.length < 2000 ? url : null;
 }
 
+/** Senders of automated mail say so, mostly to keep out-of-office replies away. */
+const sentByProgram = (top: GmailPart | undefined) =>
+  !/^\s*(no\b|$)/i.test(header(top, "auto-submitted")) ||
+  /^\s*(bulk|list|junk)\b/i.test(header(top, "precedence")) ||
+  ["list-id", "feedback-id", "x-auto-response-suppress"].some((name) => header(top, name).trim());
+
+/** An invitation, answer or cancellation written by a calendar. A file someone attached has no method. */
+function fromCalendar(part: GmailPart, type: string) {
+  if (type !== "text/calendar") return false;
+  const method = /\bmethod\s*[=:]\s*"?(request|reply|cancel)\b/i;
+  return method.test(header(part, "content-type")) || method.test(decodeBody(part));
+}
+
 /** Turns Gmail's nested description of a message into the few things the app needs. */
 export function parseMessage(message: GmailMessage): ParsedMessage {
   const top = message.payload;
   const bodies: { html: string[]; text: string[] } = { html: [], text: [] };
   const files: ParsedFile[] = [];
+  let automated = sentByProgram(top);
 
   const visit = (part: GmailPart) => {
     const type = (part.mimeType ?? "").toLowerCase();
     const contentId = header(part, "content-id").replace(/^<|>$/g, "") || null;
     const attached = /^attachment/i.test(header(part, "content-disposition"));
+    automated ||= fromCalendar(part, type);
     if (part.filename || part.body?.attachmentId) {
       files.push({
         name: clean(decodeWords(part.filename || contentId || "Attachment")).slice(0, 255),
@@ -95,7 +112,7 @@ export function parseMessage(message: GmailMessage): ParsedMessage {
 
   const plain = clean(bodies.text.join("\n\n"));
   const html = clean(bodies.html.join("")) || textToHtml(plain);
-  const readable = withoutQuotes(htmlToText(html)) || withoutQuotes(plain);
+  const readable = withoutQuotes(htmlToText(html)) || withoutQuotes(tidyText(plain));
   const ids = `${header(top, "references")} ${header(top, "in-reply-to")}`.match(/<[^<>\s]+>/g);
   const sentAt = new Date(Number(message.internalDate) || Date.parse(header(top, "date")) || 0);
   return {
@@ -114,6 +131,7 @@ export function parseMessage(message: GmailMessage): ParsedMessage {
     // Postgres can only search text up to a certain size.
     text: readable.slice(0, 200_000),
     unsubscribeUrl: unsubscribePage(header(top, "list-unsubscribe")),
+    automated,
     rfcId: header(top, "message-id").match(/<[^<>\s]+>/)?.[0] ?? null,
     references: ids ? [...new Set(ids)].slice(-30).join(" ") : null,
     files,

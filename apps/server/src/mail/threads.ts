@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
-import { attachment, type Lane, message, outgoing, thread } from "../db/schema";
+import { attachment, type Lane, message, outgoing, type ThreadStatus, thread } from "../db/schema";
 import { ownedBy } from "./access";
 import { trackingFor } from "./tracking";
 
@@ -195,6 +195,16 @@ export type ThreadPatch = Partial<
   >
 >;
 
+/**
+ * Every way to finish a conversation goes through here. Done also means read, unless the change says
+ * otherwise, which only Undo does. It notes whether the mail service should file it as well.
+ */
+export function withDone<P extends { status?: ThreadStatus; unread?: boolean }>(patch: P) {
+  if (patch.status !== "done") return patch;
+  const toArchive = sql<boolean>`(select b.archive_on_done from mailbox b where b.id = "thread"."mailbox_id")`;
+  return { unread: false, ...patch, toArchive };
+}
+
 /** Applies a change and returns the earlier values, which is what Undo sends back. */
 export async function updateThreads(db: Db, userId: string, ids: string[], patch: ThreadPatch) {
   return db.transaction(async (tx) => {
@@ -214,7 +224,7 @@ export async function updateThreads(db: Db, userId: string, ids: string[], patch
     if (before.length) {
       await tx
         .update(thread)
-        .set({ ...patch, ...(patch.lane && { sortedBy: "person" as const }) })
+        .set({ ...withDone(patch), ...(patch.lane && { sortedBy: "person" as const }) })
         .where(
           inArray(
             thread.id,

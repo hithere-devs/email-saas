@@ -1,4 +1,5 @@
 import type { Person } from "../db/schema";
+import { tidyText } from "../mail/html";
 import { localTime } from "./clock";
 
 /*
@@ -22,7 +23,7 @@ export const asEmails = (messages: Mail[], timeZone: string, keep = 6, length = 
     .slice(-keep)
     .map(
       (m) =>
-        `<email from="${quote(m.from.name)}" sent="${localTime(m.sentAt, timeZone)}"${m.outgoing ? ' written-by="user"' : ""}>\n${quote(clip(m.text, length))}\n</email>`,
+        `<email from="${quote(m.from.name)}" sent="${localTime(m.sentAt, timeZone)}"${m.outgoing ? ' written-by="user"' : ""}>\n${quote(clip(tidyText(m.text), length))}\n</email>`,
     )
     .join("\n");
 

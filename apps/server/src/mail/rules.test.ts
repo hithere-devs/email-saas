@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { htmlToText } from "./html";
+import { htmlToText, tidyText } from "./html";
 import { parseQuery } from "./query";
-import { sortByRules } from "./rules";
+import { isAutomatedAddress, sortByRules } from "./rules";
 import { searchTerms } from "./search";
 
 const me = { name: "Sam", address: "sam@rivera.example" };
@@ -25,6 +25,52 @@ describe("sorting by rules", () => {
   it("sends automated notices to Read", () => {
     const from = { name: "Bank", address: "no-reply@bank.example" };
     expect(sortByRules({ ...base, from, text: "Can you confirm?" }).lane).toBe("read");
+  });
+  it("believes headers that say a program wrote it", () => {
+    const notice = { ...base, text: "Was this you?", automated: true };
+    expect(sortByRules(notice)).toEqual({ lane: "read", ask: null });
+    expect(sortByRules({ ...notice, unsubscribeUrl: "https://x.example" }).lane).toBe("rest");
+  });
+  it("knows department and program addresses from people", () => {
+    for (const name of [
+      "info",
+      "accounts",
+      "account-update",
+      "security",
+      "verify",
+      "service",
+      "mailer-daemon",
+      "no_reply",
+      "noreply2",
+      "donotreply",
+      "jobs-noreply",
+      "calendar-notification",
+      "Notifications+abc",
+    ])
+      expect(isAutomatedAddress(`${name}@x.example`), name).toBe(true);
+    for (const name of [
+      "maya",
+      "norman.mailer",
+      "robert.service",
+      "infante",
+      "securo.b",
+      "accountant.jo",
+      "teamo",
+      "reply.to.ana",
+    ])
+      expect(isAutomatedAddress(`${name}@x.example`), name).toBe(false);
+    expect(isAutomatedAddress("maya@my-notifications.example")).toBe(false);
+  });
+  it("never waits for the user themselves", () => {
+    const note = { ...base, from: me, outgoing: true, text: "Can you check the lease?" };
+    expect(sortByRules({ ...note, to: [{ name: "", address: "SAM@rivera.example" }] })).toEqual({
+      lane: "read",
+      ask: null,
+    });
+    expect(sortByRules({ ...note, to: [me], cc: [maya] })).toEqual({
+      lane: "waiting",
+      ask: "Waiting on Maya",
+    });
   });
   it("waits when the user asked the last question", () => {
     expect(
@@ -67,4 +113,49 @@ it("turns HTML into text without styles, scripts or tags", () => {
   expect(
     htmlToText("<style>p{}</style><p>Hi &amp; bye</p><ul><li>One</li></ul><script>x</script>"),
   ).toBe("Hi & bye\n\n- One");
+});
+
+describe("text from designed mail", () => {
+  it("has no gaps, indentation or invisible padding", () => {
+    const padding = "&zwnj;&nbsp;&#847;&#8199;&shy;".repeat(40);
+    expect(
+      htmlToText(`<!-- a > b -->
+        <div style="display:none">New sign-in${padding}</div>
+        <table><tr><td>&nbsp;</td></tr><tr><td>
+              <p>   We saw a new sign-in.  </p>
+              <p>&nbsp;</p><p>\u200b</p>
+              <br><br>
+
+              <p>Was this you?</p>
+        </td></tr></table>`),
+    ).toBe("New sign-in\n\nWe saw a new sign-in.\n\nWas this you?");
+  });
+  it("keeps rows of a table and items of a list on their own lines", () => {
+    expect(
+      htmlToText(`<table>
+        <tr>
+          <td>Flight</td>
+          <td>
+            SK 482
+          </td>
+        </tr>
+        <tr><td>Bags</td><td>One</td></tr>
+      </table>
+      <ul>
+        <li>
+          <p>Passport</p>
+        </li>
+        <li>Charger</li>
+      </ul>`),
+    ).toBe("Flight  SK 482\n\nBags  One\n\n- Passport\n\n- Charger");
+  });
+  it("keeps joiners that belong to words and emoji", () => {
+    const words = "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u{1f469}\u200d\u{1f4bb}";
+    expect(tidyText(`${words}\u200c\u200c \u200d`)).toBe(words);
+  });
+  it("survives odd character codes", () => {
+    expect(htmlToText("a&#0;b&#xD800;c&#9999999;d&#8364;&constructor;")).toBe(
+      "abcd\u20ac&constructor;",
+    );
+  });
 });

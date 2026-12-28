@@ -1,8 +1,15 @@
 import type { LanguageModel } from "ai";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { activity, autopilot, mailbox, message, rule, thread } from "../db/schema";
-import { applyRules, getAutopilot, LOOK_BACK_DAYS } from "../mail/autopilot-rules";
+import {
+  applyRules,
+  getAutopilot,
+  lookBack,
+  toRead,
+  wantsSomething,
+} from "../mail/autopilot-rules";
+import { otherPeople } from "../mail/rules";
 import { learnStyle, prepareConversation, writeNudge } from "./prepare";
 import type { Writer } from "./prompt";
 
@@ -39,14 +46,14 @@ const unclaimed = () =>
   );
 
 /** Takes one conversation for this worker. Others skip it until the claim runs out. */
-async function claim(db: Db, where: ReturnType<typeof and>, oldestFirst = false) {
+async function claim(db: Db, where: SQL | undefined, order: SQL[]) {
   const next = db
     .select({ id: thread.id })
     .from(thread)
     .innerJoin(mailbox, eq(mailbox.id, thread.mailboxId))
     .leftJoin(autopilot, eq(autopilot.userId, mailbox.userId))
     .where(and(where, unclaimed(), on))
-    .orderBy(oldestFirst ? asc(thread.lastMessageAt) : desc(thread.lastMessageAt))
+    .orderBy(...order)
     .limit(1)
     .for("update", { of: thread, skipLocked: true });
   const [found] = await db
@@ -63,6 +70,8 @@ async function claim(db: Db, where: ReturnType<typeof and>, oldestFirst = false)
   const messages = await db
     .select({
       from: message.from,
+      to: message.to,
+      cc: message.cc,
       sentAt: message.sentAt,
       outgoing: message.outgoing,
       text: message.text,
@@ -85,20 +94,23 @@ export async function writerFor(
 const unchanged = (found: typeof thread.$inferSelect) =>
   and(eq(thread.id, found.id), eq(thread.lastMessageAt, found.lastMessageAt));
 
-/** Reads the newest conversation that has not been read yet. Returns false when there is none. */
+/**
+ * What seems to want something comes first, because Today waits for it. A first try goes before a
+ * second one, so mail that keeps failing does not hold up the rest. Then newest first.
+ */
+const readingOrder = [
+  sql`(${wantsSomething}) desc`,
+  asc(thread.prepareAttempts),
+  desc(thread.lastMessageAt),
+];
+
+/** Reads the next conversation that has not been read yet. Returns false when there is none. */
 export async function prepareNext(
   db: Db,
   model: LanguageModel,
   { now = new Date(), signal }: Options = {},
 ) {
-  const claimed = await claim(
-    db,
-    and(
-      isNull(thread.preparedAt),
-      sql`${thread.status} <> 'trash'`,
-      gt(thread.lastMessageAt, new Date(now.getTime() - LOOK_BACK_DAYS * DAY)),
-    ),
-  );
+  const claimed = await claim(db, and(toRead(now), sql`${thread.status} <> 'trash'`), readingOrder);
   if (!claimed) return false;
   const { found, box, messages, me } = claimed;
   const latest = messages.at(-1);
@@ -111,7 +123,7 @@ export async function prepareNext(
         .from(rule)
         .where(and(eq(rule.userId, box.userId), eq(rule.enabled, true), isNull(rule.fromAddress)))
         .orderBy(asc(rule.createdAt));
-  const result = await orRelease(
+  const answer = await orRelease(
     db,
     found.id,
     signal,
@@ -125,8 +137,22 @@ export async function prepareNext(
     ),
   );
 
+  // In a note to yourself there is no one to wait for or to answer.
+  const toSelf = latest.outgoing && !otherPeople([...latest.to, ...latest.cc], box.address).length;
+  const result = !toSelf
+    ? answer
+    : answer.lane === "waiting"
+      ? { ...answer, lane: "read" as const, ask: null, dueAt: null, choices: [] }
+      : { ...answer, choices: [] };
   // A reply that promised something brings a finished conversation back.
   const promised = latest.outgoing && found.status === "done" && result.lane === "reply";
+  // Sent mail was only open here to wait for an answer. When there is none to wait for, it is filed
+  // again, and not put in the inbox of the mail service.
+  const settled =
+    found.lane === "waiting" &&
+    found.status === "inbox" &&
+    found.remoteStatus === "done" &&
+    (result.lane === "read" || result.lane === "rest");
   const movedByPerson = found.sortedBy === "person";
   const [saved] = await db
     .update(thread)
@@ -140,6 +166,7 @@ export async function prepareNext(
       prepareAttempts: 0,
       ...(!movedByPerson && { lane: result.lane, sortedBy: "model" as const }),
       ...(promised && { status: "inbox" as const }),
+      ...(!movedByPerson && settled && { status: "done" as const }),
     })
     .where(unchanged(found))
     .returning({ id: thread.id });
@@ -165,6 +192,11 @@ export async function prepareNext(
 const plainNudge = (to: string, me: string) =>
   `Hi ${to},\n\nJust checking in on this. Is there anything you need from me?\n\n${me}`;
 
+const someoneElse = sql`exists (
+  select 1 from jsonb_array_elements(${thread.people}) p
+  where lower(p.value ->> 'address') <> lower(${mailbox.address})
+)`;
+
 /** Prepares a follow-up for the longest unanswered conversation. Works without a model too. */
 export async function nudgeNext(
   db: Db,
@@ -178,9 +210,12 @@ export async function nudgeNext(
       eq(thread.status, "inbox"),
       sql`jsonb_array_length(${thread.choices}) = 0`,
       sql`${thread.lastMessageAt} < ${now.toISOString()}::timestamptz - make_interval(days => coalesce(${autopilot.followUpDays}, 3))`,
+      // After that it is too late to ask.
+      gt(thread.lastMessageAt, lookBack(now)),
+      someoneElse,
       or(isNull(thread.snoozedUntil), lt(thread.snoozedUntil, now)),
     ),
-    true,
+    [asc(thread.lastMessageAt)],
   );
   if (!claimed) return false;
   const { found, messages, me } = claimed;

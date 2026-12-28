@@ -6,7 +6,8 @@ import { lockMailbox } from "../gmail/sync";
 import { ownedBy } from "./access";
 import { htmlToText, toSnippet } from "./html";
 import { type MailProvider, providerFor, type Receipt } from "./providers";
-import { sortByRules } from "./rules";
+import { otherPeople, sortByRules } from "./rules";
+import { withDone } from "./threads";
 import { startTracking } from "./tracking";
 
 export const UNDO_SECONDS = 10;
@@ -132,6 +133,7 @@ async function recordSent(
     text,
     from: me,
     to: row.to,
+    cc: row.cc,
     outgoing: true,
     myAddress: me.address,
   });
@@ -171,7 +173,7 @@ async function recordSent(
         .values({
           mailboxId: row.mailboxId,
           subject: row.subject || "No subject",
-          people: row.to,
+          people: otherPeople([...row.to, ...row.cc], me.address),
           messageCount: 0,
           ...next,
           ...(receipt && {
@@ -206,7 +208,7 @@ async function recordSent(
     await tx
       .update(thread)
       .set({
-        ...next,
+        ...withDone(next),
         messageCount: sql`(select count(*)::int from message m where m.thread_id = ${threadId})`,
       })
       .where(eq(thread.id, threadId));

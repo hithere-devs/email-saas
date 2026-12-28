@@ -11,7 +11,7 @@ import { press, useKeys } from "@/lib/use-keys";
 import { Assistant, useAssistant } from "./assistant";
 import { Autopilot } from "./autopilot";
 import type { Draft } from "./composer";
-import { DeskProvider, type How, type Resumed, rowKey, type View } from "./desk";
+import { type Desk, DeskProvider, type How, type Resumed, rowKey, type View } from "./desk";
 import { AccountMenu, Header } from "./header";
 import { Lane } from "./lane";
 import { type Action, Search } from "./search";
@@ -22,7 +22,7 @@ import { Today } from "./today";
 import { Write } from "./write";
 
 export type User = { name: string; email: string; isGuest: boolean };
-type Box = { id: string; address: string; name: string; provider: string };
+type Box = Desk["box"];
 
 const TAKE_BACK_MS = 10_000;
 

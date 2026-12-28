@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { recently } from "@/lib/format";
@@ -123,7 +123,7 @@ export function Settings() {
           <h3 className="mb-1 text-lg font-semibold">Mailboxes</h3>
           <ul className="divide-y border-y">
             {mailboxes.map((box) => (
-              <li key={box.id} className="flex items-center gap-3 py-3">
+              <li key={box.id} className="flex flex-wrap items-center gap-x-3 gap-y-4 py-3">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{box.address}</span>
                   {box.provider === "sample" && (
@@ -152,6 +152,7 @@ export function Settings() {
                   busy={remove.isPending}
                   onConfirm={() => remove.mutate({ id: box.id })}
                 />
+                {box.provider === "gmail" && <WhenDone id={box.id} archive={box.archiveOnDone} />}
               </li>
             ))}
           </ul>
@@ -173,6 +174,47 @@ export function Settings() {
         </button>
       </div>
     </Panel>
+  );
+}
+
+const whenDone = [
+  [false, "Keep it in the inbox, marked read"],
+  [true, "Archive it"],
+] as const;
+
+/** What marking mail done does in Gmail. */
+function WhenDone({ id, archive }: { id: string; archive: boolean }) {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const change = useMutation(
+    trpc.updateMailbox.mutationOptions({
+      onSettled: () => queryClient.invalidateQueries({ queryKey: trpc.mailboxes.pathKey() }),
+    }),
+  );
+  const chosen = change.isPending ? change.variables.archiveOnDone : archive;
+  return (
+    <fieldset className="w-full">
+      <legend className="mb-1.5">When I mark mail done, in Gmail:</legend>
+      <div className="grid justify-items-start gap-1.5">
+        {whenDone.map(([value, name]) => (
+          <label key={name} className="flex cursor-pointer items-center gap-2.5">
+            <input
+              type="radio"
+              name={`done-${id}`}
+              className="size-4 accent-go"
+              checked={chosen === value}
+              onChange={() => change.mutate({ id, archiveOnDone: value })}
+            />
+            {name}
+          </label>
+        ))}
+      </div>
+      {change.isError && (
+        <p role="alert" className="mt-2 font-medium text-ember">
+          That was not saved. Try again.
+        </p>
+      )}
+    </fieldset>
   );
 }
 

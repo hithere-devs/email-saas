@@ -1,6 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { lead, ownWords, peopleNames, personName, plural, recently, silence } from "@/lib/format";
+import {
+  dayName,
+  lead,
+  ownWords,
+  peopleNames,
+  personName,
+  plural,
+  recently,
+  shortTime,
+  silence,
+} from "@/lib/format";
 import { listStops, placeInQueue, stopId } from "@/lib/queue";
 import { type TodayCard, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
@@ -16,7 +26,7 @@ import { SnoozeMenu } from "./snooze-menu";
 let startedAt: number | null = null;
 let leftAt: string | null = null;
 
-/** Everything that needs a decision, one at a time. */
+/** Everything that needs a decision, one at a time, from the newest back to the oldest. */
 export function Today() {
   const desk = useDesk();
   const act = useThreadActions();
@@ -190,7 +200,8 @@ function Card({
       <article className="column arrive pt-5 pb-14">
         {progress}
         <Wanted
-          who={nudge ? peopleNames(card.people) : personName(latest.from)}
+          who={nudge ? peopleNames(card.people) : latest.outgoing ? "You" : personName(latest.from)}
+          day={dayName(latest.sentAt)}
           subject={card.subject}
           ask={card.ask}
           dueAt={card.dueAt}
@@ -230,7 +241,7 @@ function Card({
                   >
                     <span className="min-w-0 truncate font-medium">{lead(next)}</span>
                     <span className="ml-auto shrink-0 text-sm text-soft">
-                      {peopleNames(next.people)}
+                      {peopleNames(next.people)}, {shortTime(next.lastMessageAt)}
                     </span>
                   </button>
                 </li>
@@ -327,7 +338,7 @@ function Progress({
       </span>
       <span>{text}</span>
       {preparing > 0 && (
-        <span className="ml-auto">Autopilot is reading {plural(preparing, "new message")}</span>
+        <span className="ml-auto">Autopilot is reading {plural(preparing, "message")}</span>
       )}
     </div>
   );
@@ -347,7 +358,7 @@ function Skipped({
     <div className="h-full overflow-y-auto">
       <div className="column arrive pt-16 pb-14">
         <h1 className="flare text-3xl">
-          {plural(cards.length, "thing")} you skipped {cards.length === 1 ? "is" : "are"} left
+          {plural(cards.length, "thing")} still {cards.length === 1 ? "needs" : "need"} you
         </h1>
         <ul className="mt-6 border-t">
           {cards.map((card) => (
@@ -358,7 +369,9 @@ function Skipped({
                 onClick={() => onOpen(card.id)}
               >
                 <span className="min-w-0 truncate text-lg font-semibold">{lead(card)}</span>
-                <span className="ml-auto shrink-0 text-soft">{peopleNames(card.people)}</span>
+                <span className="ml-auto shrink-0 text-soft">
+                  {peopleNames(card.people)}, {shortTime(card.lastMessageAt)}
+                </span>
               </button>
             </li>
           ))}
@@ -395,13 +408,13 @@ function Clear({
     count("answered") && `${count("answered")} answered`,
     count("nudged") && `${count("nudged")} nudged`,
     count("snoozed") && `${count("snoozed")} snoozed`,
-    count("done") && `${count("done")} filed`,
+    count("done") && `${count("done")} done`,
   ].filter(Boolean);
   const minutes = startedAt ? Math.max(1, Math.round((Date.now() - startedAt) / 60_000)) : 0;
   return (
     <div className="field sweep fixed inset-0 z-10 flex flex-col justify-center px-5 pb-24 wide:px-[7vw]">
       <h1 className="flare text-[clamp(3.25rem,6.6vw,7rem)] leading-[0.94] tracking-[-0.03em]">
-        Nothing needs you
+        {preparing > 0 ? "Nothing needs you so far" : "Nothing needs you"}
       </h1>
       <p className="mt-6 max-w-[34rem] text-xl text-soft">
         {parts.length

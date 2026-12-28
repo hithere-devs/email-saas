@@ -8,7 +8,7 @@ Most inboxes list subject lines. Hithere Mail leads with the request ("Approve t
 
 ## What works
 
-- **Today**, a queue of decisions. Each email comes with finished answers, so clearing one takes two keys
+- **Today**, a queue of decisions, newest first. Each email comes with finished answers, so clearing one takes two keys
 - **Autopilot** reads new mail as it arrives: it sorts, summarizes, finds deadlines and prepares replies in the way you write
 - **Follow-ups** for people who haven't answered, and reminders of things you promised in your own replies
 - **Rules in plain words**, tried out on your real mail before you save them, with a log and undo
@@ -66,7 +66,8 @@ Google shows a warning that the app isn't verified. That's expected for your own
 How it behaves:
 
 - The inbox comes in first, newest first. Older mail follows, about 50 conversations a minute, because of Google's limits.
-- Done, trash, read and star go both ways within about 15 seconds. **Done archives the conversation in Gmail.**
+- Trash, read and star go both ways within about 15 seconds.
+- **Done keeps mail in your Gmail inbox and marks it read.** To have it archived instead, choose that in Settings. It then applies to what you finish from that moment on. Archiving in Gmail always marks the conversation done here.
 - Lanes, snoozing and Waiting exist only here and change nothing in Gmail.
 - Disconnecting removes the mail from here and hands the access back to Google. Your mail in Gmail stays.
 - Attachments can be downloaded, but not sent yet.
@@ -92,7 +93,7 @@ database      Postgres with pgvector (embedded PGlite in development)
 - **One address in production.** The server also serves the built frontend, so there is one container to run and no cross-site cookies.
 - **Search** runs in Postgres. It merges word matches with matches by meaning, when an embedding model is set.
 - **Sending** goes through a queue in the database. Rows are locked before sending, so mail is never sent twice, and a failed message goes back to Drafts with the reason.
-- **Autopilot** runs in the API server, apart from sending, so a slow model never holds up mail. New mail is sorted by simple rules at once and improved when the model has read it.
+- **Autopilot** runs in the API server, apart from sending, so a slow model never holds up mail. New mail is sorted by simple rules at once and improved when the model has read it. Today waits for that reading before it shows a decision.
 - **Dates** are worked out in code (`apps/server/src/ai/clock.ts`), because models are poor at weekdays and time zones.
 - **Mail services** each implement `MailProvider` in `apps/server/src/mail/providers.ts`.
 

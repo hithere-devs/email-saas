@@ -6,6 +6,7 @@ import { cancelQueued, discardDraft, queueDraft, saveDraft, sendDue } from "./ou
 import { createSampleMailbox } from "./sample";
 import { embedPending, searchMail } from "./search";
 import { countThreads, getThread, listThreads, updateThreads } from "./threads";
+import { getToday } from "./today";
 
 const handle = openEmbedded();
 const { db } = handle;
@@ -85,10 +86,28 @@ describe("lanes", () => {
     expect((await countThreads(db, "sam")).reply.total).toBe(before);
   });
 
-  it("returns the earlier values, so a change can be undone", async () => {
-    const id = await byName("sam", "Sunday lunch");
-    const [before] = await updateThreads(db, "sam", [id], { status: "done", unread: true });
-    expect(before).toMatchObject({ status: "inbox", unread: false });
+  it("shows Today newest first, starting with the budget", async () => {
+    const { decisions, followUps, skim } = await getToday(db, "eve");
+    expect(decisions.map((card) => card.ask)).toEqual([
+      "Approve the $10,500 budget",
+      expect.stringContaining("Pick a time to talk"),
+      "Choose 30 or 60 days' notice",
+      "Say if you're coming and what you'll bring",
+    ]);
+    expect(followUps).toHaveLength(1);
+    for (const lane of ["read", "rest"]) {
+      const times = skim.filter((row) => row.lane === lane).map((row) => +row.lastMessageAt);
+      expect(times).toEqual(times.toSorted((a, b) => b - a));
+    }
+  });
+
+  it("marks finished mail read, and gives back what is needed to undo both", async () => {
+    const id = await byName("eve", "Q1 launch plan");
+    const [before] = await updateThreads(db, "eve", [id], { status: "done" });
+    expect(before).toMatchObject({ status: "inbox", unread: true });
+    expect(await getThread(db, "eve", id)).toMatchObject({ status: "done", unread: false });
+    await updateThreads(db, "eve", [id], { status: "inbox", unread: true });
+    expect(await getThread(db, "eve", id)).toMatchObject({ status: "inbox", unread: true });
   });
 
   it("pages through every thread once, newest first", async () => {
@@ -195,6 +214,15 @@ describe("search", () => {
     expect(await subjects("from:priya invoice")).toEqual(["Invoice 1042"]);
     expect(await subjects("100%_\\' ); drop table")).toEqual([]);
     expect(await subjects("   ")).toEqual([]);
+  });
+
+  it("keeps finding mail that is done, but not mail in the trash", async () => {
+    const id = await byName("sam", "Winter sale: 30% off lamps");
+    const found = async () => (await searchMail(db, "sam", "lamps")).map((hit) => hit.threadId);
+    await updateThreads(db, "sam", [id], { status: "done" });
+    expect(await found()).toContain(id);
+    await updateThreads(db, "sam", [id], { status: "trash" });
+    expect(await found()).not.toContain(id);
   });
 
   it("finds mail by meaning when no word matches", async () => {

@@ -59,6 +59,7 @@ cookie = signUp.headers
 const { id: mailboxId } = await call("addSampleMailbox", undefined, "POST");
 const counts = await call("counts");
 assert.equal(counts.reply.total, 4);
+assert.equal((await call("today")).decisions[0].ask, "Approve the $10,500 budget");
 const waiting = await call("threads", { view: "waiting" });
 assert.ok(
   waiting.threads.some((t) => t.seenAt),

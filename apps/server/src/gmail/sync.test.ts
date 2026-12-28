@@ -1,11 +1,15 @@
 import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { nudgeNext, prepareNext } from "../ai/autopilot";
 import { openEmbedded } from "../db";
 import { mailbox, message, outgoing, thread, user } from "../db/schema";
+import { setArchiveOnDone } from "../mail/access";
+import { listActivity, saveRule, undoActivity } from "../mail/autopilot-rules";
 import { sendDue } from "../mail/outbox";
 import { gmailProvider } from "../mail/providers";
 import { listThreads, updateThreads } from "../mail/threads";
-import { answerThread } from "../mail/today";
+import { answerThread, getToday } from "../mail/today";
+import { fakeModel } from "../test-model";
 import { Budget } from "./client";
 import { FakeGmail } from "./fake";
 import { stateFromLabels, syncNext } from "./sync";
@@ -50,6 +54,14 @@ const find = async (externalId: string) =>
   )[0] as typeof thread.$inferSelect;
 const mails = (threadId: string) =>
   db.select().from(message).where(eq(message.threadId, threadId)).orderBy(asc(message.sentAt));
+const archiving = (on = true) => setArchiveOnDone(db, "sam", "box", on);
+/** Pretends Gmail has forgotten what changed, so everything is looked at again. */
+const checkEverything = async () => {
+  gmail.oldestHistory = 999;
+  await sync();
+  gmail.oldestHistory = 0;
+  while ((await box()).syncState === "importing") await sync();
+};
 const change = async (externalId: string, patch: Parameters<typeof updateThreads>[3]) =>
   updateThreads(db, "sam", [(await find(externalId)).id], patch);
 
@@ -65,6 +77,7 @@ describe("importing", () => {
     gmail.deliver({
       threadId: "ask",
       from: "sam@gmail.example",
+      to: "maya@x.example",
       labels: ["SENT"],
       text: "Could you send the draft?",
     });
@@ -127,10 +140,94 @@ describe("importing", () => {
     gmail.deliver({ id: "new" });
     gmail.deliver({ id: "filed", labels: [], daysAgo: 1 });
     gmail.deliver({ id: "stale", daysAgo: 25 });
+    gmail.deliver({ id: "asking", daysAgo: 25, text: "Can you confirm the budget?" });
     await connect();
     expect((await find("tnew")).preparedAt).toBeNull();
     expect((await find("tfiled")).preparedAt).not.toBeNull();
     expect((await find("tstale")).preparedAt).not.toBeNull();
+    // Old mail that seems to want something is read, because Today would show it.
+    expect(await find("tasking")).toMatchObject({ lane: "reply", preparedAt: null });
+  });
+});
+
+describe("mail that only looks like it wants something", () => {
+  const b64 = (text: string) => Buffer.from(text).toString("base64url");
+
+  it("does not reach Today: a login notice, a calendar invitation and a note to yourself", async () => {
+    gmail.deliver({
+      id: "login",
+      from: "X <x@login.example>",
+      subject: "New login to X",
+      text: "We noticed a login from a new device. Was this you? Can you confirm it?",
+      headers: { "Feedback-ID": "1:login:x" },
+      daysAgo: 24,
+    });
+    // Google sends these in the name of the person who invites.
+    gmail.deliver({
+      id: "meeting",
+      subject: "Invitation: Import review",
+      headers: { Sender: "Google Calendar <calendar-notification@google.example>" },
+      payload: {
+        mimeType: "multipart/alternative",
+        parts: [
+          {
+            mimeType: "text/plain",
+            body: { data: b64("Import review, 3 November. Going? Please reply for sam@.") },
+          },
+          {
+            mimeType: "text/calendar",
+            headers: [{ name: "Content-Type", value: "text/calendar; method=REQUEST" }],
+            body: { data: b64("BEGIN:VCALENDAR") },
+          },
+        ],
+      },
+      daysAgo: 55,
+    });
+    for (const daysAgo of [5, 40])
+      gmail.deliver({
+        id: `self${daysAgo}`,
+        from: "Sam <sam@gmail.example>",
+        labels: ["SENT", "INBOX"],
+        text: "Can you check the lease?",
+        daysAgo,
+      });
+    gmail.deliver({ id: "real", text: "Can you check the lease?", daysAgo: 24 });
+    await connect();
+    expect(await find("tlogin")).toMatchObject({ lane: "read", ask: null });
+    expect(await find("tmeeting")).toMatchObject({ lane: "read", ask: null });
+    expect(await find("tself5")).toMatchObject({ lane: "read", status: "inbox", people: [] });
+    expect(await nudgeNext(db, null)).toBe(false);
+    const { decisions, followUps } = await getToday(db, "sam");
+    expect(decisions.map((card) => card.latest.text)).toEqual(["Can you check the lease?"]);
+    expect(decisions[0]?.latest.outgoing).toBe(false);
+    expect(followUps).toEqual([]);
+  });
+
+  it("is filed again, not moved into Gmail's inbox, when sent mail turns out to need no answer", async () => {
+    gmail.deliver({
+      id: "sent",
+      from: "Sam <sam@gmail.example>",
+      to: "maya@x.example",
+      labels: ["SENT"],
+      text: "All done. Who would have thought?",
+    });
+    await connect();
+    expect(await find("tsent")).toMatchObject({ lane: "waiting", status: "inbox" });
+    const { model } = fakeModel([
+      {
+        lane: "read",
+        ask: null,
+        summary: "You finished it.",
+        dueSaid: null,
+        dueAt: null,
+        choices: [],
+        rules: [],
+      },
+    ]);
+    await prepareNext(db, model);
+    await sync();
+    expect(await find("tsent")).toMatchObject({ lane: "read", status: "done" });
+    expect(gmail.labels("sent")).toEqual(["SENT"]);
   });
 });
 
@@ -197,10 +294,131 @@ describe("changes made in Gmail", () => {
   });
 });
 
-describe("changes made here", () => {
+describe("marking done", () => {
+  const INBOX = ["INBOX"];
+
+  it("keeps mail in Gmail's inbox, marked read, and stays done here", async () => {
+    gmail.deliver({ id: "a" });
+    gmail.deliver({ id: "b" });
+    await connect();
+    await change("ta", { status: "done" });
+    await sync();
+    expect(gmail.labels("a")).toEqual(INBOX);
+    expect(gmail.labels("b")).toEqual(["INBOX", "UNREAD"]);
+
+    const count = gmail.count("batchModify");
+    await sync();
+    gmail.relabel(["a"], ["STARRED"], []);
+    await sync();
+    await checkEverything();
+    expect(await find("ta")).toMatchObject({ status: "done", unread: false, starred: true });
+    expect(gmail.count("batchModify")).toBe(count);
+    expect(gmail.labels("a")).toEqual(["INBOX", "STARRED"]);
+  });
+
+  it("can be undone, before and after Gmail has heard of it", async () => {
+    gmail.deliver({ id: "a" });
+    await connect();
+    for (const wait of [false, true]) {
+      const [before] = await change("ta", { status: "done" });
+      if (wait) await sync();
+      expect((await find("ta")).unread).toBe(false);
+      await change("ta", { status: before?.status, unread: before?.unread });
+      await sync();
+      expect(await find("ta")).toMatchObject({ status: "inbox", unread: true });
+      expect(gmail.labels("a")).toEqual(["INBOX", "UNREAD"]);
+    }
+  });
+
+  it("ends when someone writes again, and follows what is done in Gmail", async () => {
+    gmail.deliver({ id: "a", threadId: "talk" });
+    await connect();
+    await change("talk", { status: "done" });
+    await sync();
+    gmail.deliver({ id: "b", threadId: "talk", text: "One more thing" });
+    await sync();
+    expect(await find("talk")).toMatchObject({ status: "inbox", unread: true });
+
+    await change("talk", { status: "done" });
+    await sync();
+    gmail.relabel(["a", "b"], [], INBOX);
+    await sync();
+    expect(await find("talk")).toMatchObject({ status: "done", remoteStatus: "done" });
+    // Moving it back adds the inbox, because Gmail no longer has it there.
+    await change("talk", { status: "inbox" });
+    await sync();
+    expect(gmail.labels("a")).toEqual(INBOX);
+  });
+
+  it("still moves to the trash, and comes back out of it to the inbox", async () => {
+    gmail.deliver({ id: "a" });
+    await connect();
+    await change("ta", { status: "done" });
+    await sync();
+    const [before] = await change("ta", { status: "trash" });
+    await sync();
+    expect(gmail.labels("a")).toEqual(["TRASH"]);
+    await change("ta", { status: before?.status });
+    await sync();
+    expect(gmail.labels("a")).toEqual(INBOX);
+    await sync();
+    expect((await find("ta")).status).toBe("done");
+  });
+
+  it("by a rule does the same, and undoing the rule restores both", async () => {
+    await connect();
+    await saveRule(db, "sam", {
+      text: "Mark mail from Maya done",
+      fromAddress: "maya@x.example",
+      action: { status: "done" },
+      applyTo: [],
+    });
+    gmail.deliver({ id: "a" });
+    await sync();
+    await sync();
+    expect(await find("ta")).toMatchObject({ status: "done", unread: false });
+    expect(gmail.labels("a")).toEqual(INBOX);
+    const [entry] = await listActivity(db, "sam");
+    await undoActivity(db, "sam", entry?.id as string);
+    await sync();
+    expect(await find("ta")).toMatchObject({ status: "inbox", unread: true });
+    expect(gmail.labels("a")).toEqual(["INBOX", "UNREAD"]);
+  });
+
+  it("archives only what is finished after that was chosen", async () => {
+    gmail.deliver({ id: "before" });
+    gmail.deliver({ id: "after" });
+    await connect();
+    await change("tbefore", { status: "done" });
+    await sync();
+    await archiving();
+    await change("tafter", { status: "done" });
+    // Later changes to older done mail do not archive it either.
+    await change("tbefore", { starred: true });
+    await sync();
+    await checkEverything();
+    await sync();
+    expect(gmail.labels("before")).toEqual(["INBOX", "STARRED"]);
+    expect(gmail.labels("after")).toEqual([]);
+    for (const id of ["tbefore", "tafter"]) expect((await find(id)).status).toBe("done");
+  });
+
+  it("archives nothing more once that is turned off", async () => {
+    gmail.deliver({ id: "a" });
+    await connect();
+    await archiving();
+    await change("ta", { status: "done" });
+    await archiving(false);
+    await sync();
+    expect(gmail.labels("a")).toEqual(INBOX);
+  });
+});
+
+describe("changes made here, when done archives", () => {
   it("reach Gmail, and can be undone", async () => {
     gmail.deliver({ id: "a" });
     await connect();
+    await archiving();
     await change("ta", { status: "done", unread: false, starred: true });
     await sync();
     expect(gmail.labels("a")).toEqual(["STARRED"]);
@@ -224,7 +442,8 @@ describe("changes made here", () => {
   it("never file a message that arrived a moment ago and nobody has seen", async () => {
     gmail.deliver({ id: "a", threadId: "talk" });
     await connect();
-    await change("talk", { status: "done", unread: false });
+    await archiving();
+    await change("talk", { status: "done" });
     gmail.deliver({ id: "b", threadId: "talk", text: "Wait, please read this" });
     await sync();
     expect(gmail.labels("a")).toEqual([]);
@@ -243,12 +462,13 @@ describe("changes made here", () => {
   it("survive Gmail being busy", async () => {
     gmail.deliver({ id: "a" });
     await connect();
+    await archiving();
     let failures = 2;
     gmail.before = (r) =>
       r.includes("batchModify") && failures-- > 0 ? new Response("{}", { status: 429 }) : undefined;
     await change("ta", { status: "done" });
     await sync();
-    expect(gmail.labels("a")).toEqual(["UNREAD"]);
+    expect(gmail.labels("a")).toEqual([]);
   });
 });
 
@@ -259,9 +479,20 @@ describe("sending", () => {
     await sendDue(db, () => gmailProvider(gmail.client()));
   };
 
+  it("keeps answered mail in Gmail's inbox, marked read, unless done archives", async () => {
+    gmail.deliver({ id: "a", threadId: "talk" });
+    await connect();
+    await reply("All good.");
+    await sync();
+    await sync();
+    expect(await find("talk")).toMatchObject({ status: "done", unread: false });
+    expect(gmail.labels("a")).toEqual(["INBOX"]);
+  });
+
   it("replies inside the conversation, files it, and never shows it twice", async () => {
     gmail.deliver({ id: "a", threadId: "talk", headers: { References: "<first@x>" } });
     await connect();
+    await archiving();
     await reply("All good.");
     await sync();
     await sync();

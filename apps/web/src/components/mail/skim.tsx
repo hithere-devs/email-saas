@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { peopleNames, personName, plural } from "@/lib/format";
+import { peopleNames, personName, plural, shortTime } from "@/lib/format";
 import { go } from "@/lib/routes";
 import { type ThreadRow, useTRPC, useTRPCClient } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
@@ -169,7 +169,9 @@ export function Skim({
             {kept.size > 0
               ? `${plural(kept.size, "message")} you unticked ${kept.size === 1 ? "stays" : "stay"} where ${kept.size === 1 ? "it is" : "they are"}. The rest move to Done.`
               : box.provider === "gmail"
-                ? "They move to Done here and are archived in Gmail, where you can still find them. Untick any you want to keep."
+                ? box.archiveOnDone
+                  ? "They move to Done here and are archived in Gmail, where you can still find them. Untick any you want to keep."
+                  : "They move to Done here. In Gmail they stay in the inbox, marked read. Untick any you want to keep."
                 : "They move to Done, where you can still find them. Untick any you want to keep."}
           </p>
         </div>
@@ -234,7 +236,9 @@ function SkimRow({
       >
         <span className="block text-pretty">
           <span className="font-semibold">{row.subject}</span>
-          <span className="ml-2 text-soft">{peopleNames(row.people)}</span>
+          <span className="ml-2 text-soft">
+            {peopleNames(row.people)}, {shortTime(row.lastMessageAt)}
+          </span>
         </span>
         {summary && <span className="mt-0.5 block text-pretty text-soft">{summary}</span>}
       </button>

@@ -93,6 +93,11 @@ describe("two people on one server", () => {
     expect((await eve.call("thread", { id })).status).toBe(404);
     expect((await eve.call("search", { query: "launch" })).data).toEqual([]);
     expect((await eve.call("removeMailbox", { id: box.id }, "POST")).status).toBe(404);
+    const setting = { id: box.id, archiveOnDone: true };
+    expect((await eve.call("updateMailbox", setting, "POST")).status).toBe(404);
+    expect((await sam.call("mailboxes")).data).toMatchObject([{ archiveOnDone: false }]);
+    expect((await sam.call("updateMailbox", setting, "POST")).status).toBe(200);
+    expect((await sam.call("mailboxes")).data).toMatchObject([{ archiveOnDone: true }]);
     await eve.call("updateThreads", { ids: [id], patch: { status: "trash" } }, "POST");
 
     const rule = (

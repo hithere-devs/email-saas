@@ -69,8 +69,11 @@ export function useThreadActions() {
           toast.dismiss("thread-action");
           onUndo?.();
           for (const { id, ...values } of before) {
+            // Marking done also marks read, so whether it was read goes back together with the status.
             const earlier = Object.fromEntries(
-              Object.entries(values).filter(([key]) => key in patch),
+              Object.entries(values).filter(
+                ([key]) => key in patch || (key === "unread" && "status" in patch),
+              ),
             ) as Patch;
             change.current({ ids: [id], patch: earlier }).catch(() => {});
           }

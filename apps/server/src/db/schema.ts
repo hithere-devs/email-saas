@@ -126,6 +126,8 @@ export const mailbox = pgTable(
     syncClaimedAt: at("sync_claimed_at"),
     syncFailures: integer("sync_failures").notNull().default(0),
     syncedAt: at("synced_at"),
+    /** Marking mail done files it at the mail service too. Otherwise it stays in the inbox there. */
+    archiveOnDone: boolean("archive_on_done").notNull().default(false),
   },
   (t) => [
     index("mailbox_sync_idx").on(t.nextSyncAt),
@@ -175,6 +177,11 @@ export const thread = pgTable(
     remoteStatus: text("remote_status").$type<ThreadStatus>(),
     remoteUnread: boolean("remote_unread"),
     remoteStarred: boolean("remote_starred"),
+    /**
+     * Marked done while the mailbox was set to archive, so the mail service still has to be told.
+     * Kept per conversation, so changing that setting never archives what was finished before.
+     */
+    toArchive: boolean("to_archive").notNull().default(false),
     /** Who chose the lane. A person's choice is never overwritten. */
     sortedBy: text("sorted_by").$type<"rules" | "model" | "person">().notNull().default("rules"),
   },
@@ -202,6 +209,8 @@ export const message = pgTable(
     html: text("html").notNull(),
     text: text("text").notNull(),
     unsubscribeUrl: text("unsubscribe_url"),
+    /** Its headers say a program sent it, so nobody is waiting for an answer. */
+    automated: boolean("automated").notNull().default(false),
     externalId: text("external_id"),
     /** The Message-ID header, which replies refer to. */
     rfcId: text("rfc_id"),
@@ -338,7 +347,7 @@ export const rule = pgTable(
 );
 
 export type Undo = Partial<
-  Pick<typeof thread.$inferSelect, "status" | "lane" | "starred" | "labels">
+  Pick<typeof thread.$inferSelect, "status" | "unread" | "lane" | "starred" | "labels">
 >;
 
 /** Everything autopilot changed without being asked, with what is needed to put it back. */

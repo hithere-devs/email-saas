@@ -97,6 +97,55 @@ describe("reading Gmail messages", () => {
   });
 });
 
+describe("automated mail", () => {
+  const automated = (headers: Record<string, string>, extra: GmailPart = {}) =>
+    parse({ mimeType: "text/plain", ...extra, headers: h(headers) }).automated;
+
+  it("is recognised by its headers", () => {
+    expect(automated({ "Auto-Submitted": "auto-generated" })).toBe(true);
+    expect(automated({ "Auto-Submitted": "auto-replied; owner=x" })).toBe(true);
+    expect(automated({ Precedence: "Bulk" })).toBe(true);
+    expect(automated({ "List-Id": "<news.x.example>" })).toBe(true);
+    expect(automated({ "Feedback-ID": "1:login:x" })).toBe(true);
+    expect(automated({ "X-Auto-Response-Suppress": "All" })).toBe(true);
+    expect(automated({ "Auto-Submitted": "no", Precedence: "normal" })).toBe(false);
+    expect(automated({ From: "Maya <maya@x.example>" })).toBe(false);
+  });
+
+  it("includes what a calendar writes, but not a file a person attached", () => {
+    const calendar = (part: GmailPart) =>
+      automated(
+        {},
+        {
+          mimeType: "multipart/mixed",
+          parts: [{ mimeType: "text/plain", body: { data: b64("Hi") } }, part],
+        },
+      );
+    const type = (method: string) =>
+      h({ "Content-Type": `text/calendar; charset="UTF-8"; method=${method}` });
+    expect(calendar({ mimeType: "text/calendar", headers: type("REQUEST") })).toBe(true);
+    expect(
+      calendar({ mimeType: "text/calendar", filename: "invite.ics", headers: type("CANCEL") }),
+    ).toBe(true);
+    expect(
+      calendar({
+        mimeType: "text/calendar",
+        body: { data: b64("BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\n") },
+      }),
+    ).toBe(true);
+    expect(calendar({ mimeType: "text/calendar", filename: "trip.ics" })).toBe(false);
+    expect(calendar({ mimeType: "text/calendar", headers: type("PUBLISH") })).toBe(false);
+    // Someone forwarding an invitation is a person.
+    expect(
+      calendar({
+        mimeType: "message/rfc822",
+        filename: "forwarded.eml",
+        parts: [{ mimeType: "text/calendar", headers: type("REQUEST") }],
+      }),
+    ).toBe(false);
+  });
+});
+
 describe("quoted history", () => {
   it("is dropped below a reply", () => {
     expect(

@@ -12,7 +12,7 @@ import {
 import { sendDue } from "../mail/outbox";
 import { type IncomingMail, receiveMail } from "../mail/receive";
 import { updateThreads } from "../mail/threads";
-import { answerThread, getToday } from "../mail/today";
+import { answerThread, countUnprepared, getToday } from "../mail/today";
 import { fakeAgent, fakeModel } from "../test-model";
 import { type AssistantEvent, runAssistant } from "./assistant";
 import { learnNext, nudgeNext, prepareNext } from "./autopilot";
@@ -146,6 +146,103 @@ describe("new mail", () => {
   });
 });
 
+describe("what is read first", () => {
+  const ago = (days: number, extra: Partial<IncomingMail> = {}) =>
+    receive({ sentAt: new Date(Date.now() - days * DAY), ...extra });
+  const plain = { html: "<p>The office is closed on Friday.</p>" };
+
+  it("is what seems to want something, at any age, then the rest of two weeks", async () => {
+    const old = await ago(40);
+    const note = await ago(0, plain);
+    const recent = await ago(2);
+    const oldNote = await ago(20, plain);
+    const filed = await ago(30);
+    await updateThreads(db, "sam", [filed], { status: "done" });
+    const { model } = fakeModel([answer()]);
+    const order: string[] = [];
+    // The count shown to people is what is really going to be read.
+    for (let left = 3; left > 0; left--) {
+      expect(await countUnprepared(db, "sam")).toBe(left);
+      await prepareNext(db, model);
+      const all = await db.select().from(thread);
+      order.push(...all.filter((t) => t.preparedAt && !order.includes(t.id)).map((t) => t.id));
+    }
+    expect(order).toEqual([recent, old, note]);
+    expect(await prepareNext(db, model)).toBe(false);
+    expect(await countUnprepared(db, "sam")).toBe(0);
+    expect((await read(oldNote)).preparedAt).toBeNull();
+  });
+
+  it("does not wait behind mail that keeps failing", async () => {
+    const failing = await ago(0);
+    const next = await ago(1);
+    await db.update(thread).set({ prepareAttempts: 1 }).where(eq(thread.id, failing));
+    await prepareNext(db, fakeModel([answer()]).model);
+    expect((await read(next)).preparedAt).not.toBeNull();
+  });
+});
+
+describe("Today", () => {
+  const decisions = async (reading = true) =>
+    (await getToday(db, "sam", { reading })).decisions.map((card) => card.id);
+  const failedAt = (id: string, minutes: number, attempts = 1) =>
+    db
+      .update(thread)
+      .set({
+        prepareAttempts: attempts,
+        prepareClaimedAt: new Date(Date.now() - minutes * 60_000),
+      })
+      .where(eq(thread.id, id));
+
+  it("goes from the newest mail back to the oldest, whatever is due first", async () => {
+    const at = (days: number) => ({ sentAt: new Date(Date.now() - days * DAY) });
+    const [oldest, newest, middle] = [
+      await receive(at(9)),
+      await receive(at(0)),
+      await receive(at(3)),
+    ];
+    await db.update(thread).set({ dueAt: new Date() }).where(eq(thread.id, oldest));
+    expect(await decisions(false)).toEqual([newest, middle, oldest]);
+  });
+
+  it("waits until autopilot has read what the simple rules guessed", async () => {
+    const notice = await receive({ html: "<p>We saw a new sign-in. Was this you?</p>" });
+    const real = await receive();
+    expect(await decisions()).toEqual([]);
+    expect(await countUnprepared(db, "sam")).toBe(2);
+    const read = { lane: "read", ask: null, choices: [] };
+    const { model } = fakeModel([answer(), answer(read)]);
+    await prepareNext(db, model);
+    expect(await decisions()).toEqual([real]);
+    await prepareNext(db, model);
+    expect(await decisions()).toEqual([real]);
+    expect((await getToday(db, "sam")).skim.map((row) => row.id)).toEqual([notice]);
+  });
+
+  it("shows it anyway once a try has failed, and keeps showing it", async () => {
+    const id = await receive();
+    await failedAt(id, 1);
+    expect(await decisions()).toEqual([]);
+    await failedAt(id, 3);
+    expect(await decisions()).toEqual([id]);
+    // The second try has just begun.
+    await failedAt(id, 0, 2);
+    expect(await decisions()).toEqual([id]);
+    await db
+      .update(thread)
+      .set({ prepareAttempts: 1, prepareClaimedAt: null })
+      .where(eq(thread.id, id));
+    expect(await decisions()).toEqual([id]);
+  });
+
+  it("does not wait without a model, or for mail a person sorted", async () => {
+    const id = await receive();
+    expect(await decisions(false)).toEqual([id]);
+    await updateThreads(db, "sam", [id], { lane: "reply" });
+    expect(await decisions()).toEqual([id]);
+  });
+});
+
 describe("a model that does one thing at a time", () => {
   it("drops background reading when a person asks, and picks it up again", async () => {
     const id = await receive();
@@ -192,10 +289,12 @@ describe("rules", () => {
     expect(await read(id)).toMatchObject({ status: "done", labels: ["Maya"] });
     expect(await read(theirs)).toMatchObject({ status: "inbox", labels: [] });
 
+    // Done also means read, and undo puts both back.
+    expect((await read(id)).unread).toBe(false);
     const [entry] = await listActivity(db, "sam");
     expect(await undoActivity(db, "eve", entry?.id as string)).toBe(false);
     expect(await undoActivity(db, "sam", entry?.id as string)).toBe(true);
-    expect(await read(id)).toMatchObject({ status: "inbox", labels: [] });
+    expect(await read(id)).toMatchObject({ status: "inbox", unread: true, labels: [] });
     expect(await undoActivity(db, "sam", entry?.id as string)).toBe(false);
   });
 
@@ -271,13 +370,13 @@ describe("after a reply", () => {
 });
 
 describe("follow-ups", () => {
-  const ask = async (daysAgo: number) => {
+  const ask = async (daysAgo: number, to = maya) => {
     const [created] = await db
       .insert(thread)
       .values({
         mailboxId: "box",
         subject: "Draft post",
-        people: [maya],
+        people: [to],
         lane: "waiting",
         lastMessageAt: new Date(Date.now() - daysAgo * DAY),
         preparedAt: new Date(),
@@ -287,7 +386,7 @@ describe("follow-ups", () => {
       threadId: created?.id as string,
       subject: "Draft post",
       from: sam,
-      to: [maya],
+      to: [to],
       sentAt: new Date(Date.now() - daysAgo * DAY),
       outgoing: true,
       html: "",
@@ -305,6 +404,30 @@ describe("follow-ups", () => {
     expect(await nudgeNext(db, null)).toBe(false);
     const { followUps } = await getToday(db, "sam");
     expect(followUps).toMatchObject([{ id, replyTo: { to: [maya], cc: [] } }]);
+  });
+
+  it("are not prepared for mail older than two weeks", async () => {
+    await ask(15);
+    expect(await nudgeNext(db, null)).toBe(false);
+    await ask(13);
+    expect(await nudgeNext(db, null)).toBe(true);
+  });
+
+  it("are shown newest first", async () => {
+    const older = await ask(8);
+    const newer = await ask(5);
+    while (await nudgeNext(db, null));
+    const { followUps } = await getToday(db, "sam");
+    expect(followUps.map((card) => card.id)).toEqual([newer, older]);
+  });
+
+  it("are never written to the user themselves", async () => {
+    const id = await ask(4, { ...sam, address: "SAM@x.example" });
+    expect(await nudgeNext(db, null)).toBe(false);
+    // Nor does autopilot wait for them, even if the model says so.
+    await db.update(thread).set({ preparedAt: null }).where(eq(thread.id, id));
+    await prepareNext(db, fakeModel([answer({ lane: "waiting", ask: "Waiting on Sam" })]).model);
+    expect(await read(id)).toMatchObject({ lane: "read", ask: null, choices: [] });
   });
 
   it("follow the number of days the user set", async () => {

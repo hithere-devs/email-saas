@@ -24,8 +24,8 @@ export type QuickAnswer = {
   nudge?: boolean;
 };
 
-type Desk = {
-  box: { id: string; address: string; name: string; provider: string };
+export type Desk = {
+  box: { id: string; address: string; name: string; provider: string; archiveOnDone: boolean };
   /** The name of the connected AI model, or null. */
   ai: string | null;
   canTrack: boolean;

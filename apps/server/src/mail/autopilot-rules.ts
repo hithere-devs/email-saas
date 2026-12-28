@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import {
   activity,
@@ -10,12 +10,27 @@ import {
   type Undo,
 } from "../db/schema";
 import { ownedBy } from "./access";
+import { withDone } from "./threads";
 
 type Thread = typeof thread.$inferSelect;
 type Rule = typeof rule.$inferSelect;
 
-/** Older mail is left as it is, so connecting a large mailbox does not start a huge job. */
+/**
+ * Older mail is left as it is, so connecting a large mailbox does not start a huge job.
+ * Mail in the inbox that seems to want something is the exception: autopilot reads it at any age.
+ */
 export const LOOK_BACK_DAYS = 14;
+export const lookBack = (now = new Date()) => new Date(now.getTime() - LOOK_BACK_DAYS * 86_400_000);
+
+/** Open mail that the simple rules, or an earlier reading, say someone has to act on. */
+export const wantsSomething = and(
+  eq(thread.status, "inbox"),
+  inArray(thread.lane, ["reply", "waiting"]),
+) as SQL;
+
+/** What autopilot still has to read. Counting and reading share this, so the count is true. */
+export const toRead = (now?: Date) =>
+  and(isNull(thread.preparedAt), or(gt(thread.lastMessageAt, lookBack(now)), wantsSomething));
 
 const laneNames = { reply: "Reply", waiting: "Waiting", read: "Read", rest: "Rest" };
 
@@ -74,7 +89,8 @@ export const listRules = (db: Db, userId: string) =>
 /** Works out what a rule changes on a thread, and what it looked like before. */
 function changesFrom(before: Thread, action: RuleAction) {
   const patch: Undo = {};
-  if (action.status && before.status === "inbox") patch.status = action.status;
+  if (action.status && before.status === "inbox")
+    Object.assign(patch, { status: action.status, unread: false });
   if (action.lane && before.lane !== action.lane) patch.lane = action.lane;
   if (action.starred && !before.starred) patch.starred = true;
   if (action.label && !before.labels.includes(action.label))
@@ -96,7 +112,7 @@ export async function applyRules(
     if (!current || current.status === "trash") return;
     const { patch, undo } = changesFrom(current, action);
     if (!Object.keys(patch).length) continue;
-    await db.update(thread).set(patch).where(eq(thread.id, threadId));
+    await db.update(thread).set(withDone(patch)).where(eq(thread.id, threadId));
     await db
       .insert(activity)
       .values({ threadId, text: `${describeAction(action)}, because of "${text}"`, before: undo });
@@ -179,7 +195,7 @@ export async function undoActivity(db: Db, userId: string, id: string) {
     );
   if (!found) return false;
   if (Object.keys(found.before).length)
-    await db.update(thread).set(found.before).where(eq(thread.id, found.threadId));
+    await db.update(thread).set(withDone(found.before)).where(eq(thread.id, found.threadId));
   await db.update(activity).set({ undone: true }).where(eq(activity.id, id));
   return true;
 }

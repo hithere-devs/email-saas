@@ -24,6 +24,21 @@ export async function findMailbox(db: Db, userId: string, mailboxId?: string) {
   return found ?? null;
 }
 
+/** Chooses what marking mail done does at the mail service, from now on. */
+export async function setArchiveOnDone(db: Db, userId: string, mailboxId: string, on: boolean) {
+  return db.transaction(async (tx) => {
+    const [saved] = await tx
+      .update(mailbox)
+      .set({ archiveOnDone: on })
+      .where(and(eq(mailbox.id, mailboxId), eq(mailbox.userId, userId)))
+      .returning({ id: mailbox.id });
+    // Whatever was still on its way to the archive now stays in the inbox there.
+    if (saved && !on)
+      await tx.update(thread).set({ toArchive: false }).where(eq(thread.mailboxId, mailboxId));
+    return Boolean(saved);
+  });
+}
+
 export async function findAttachment(db: Db, userId: string, id: string) {
   const [found] = await db
     .select({

@@ -15,6 +15,7 @@ export type IncomingMail = {
   sentAt?: Date;
   html: string;
   unsubscribeUrl?: string | null;
+  automated?: boolean;
   attachments?: { name: string; mimeType: string; size: number }[];
 };
 
@@ -34,6 +35,7 @@ export async function receiveMail(db: Db, mailboxId: string, mail: IncomingMail)
       to: mail.to,
       outgoing: false,
       unsubscribeUrl: mail.unsubscribeUrl,
+      automated: mail.automated,
       myAddress: box.address,
     });
     const fresh = {
@@ -90,6 +92,7 @@ export async function receiveMail(db: Db, mailboxId: string, mail: IncomingMail)
         html: mail.html,
         text,
         unsubscribeUrl: mail.unsubscribeUrl ?? null,
+        automated: mail.automated ?? false,
       })
       .returning({ id: message.id });
     if (saved && mail.attachments?.length)

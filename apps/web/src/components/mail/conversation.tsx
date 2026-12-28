@@ -17,6 +17,7 @@ import { EmailBody } from "./email-body";
 /** What a conversation wants, in the words you would use yourself. The subject comes second. */
 export function Wanted({
   who,
+  day,
   subject,
   ask,
   dueAt,
@@ -24,6 +25,8 @@ export function Wanted({
   summary,
 }: {
   who: string;
+  /** The day it arrived, for a queue that goes back in time. */
+  day?: string;
   subject: string;
   ask: string | null;
   dueAt: Date | null;
@@ -34,6 +37,7 @@ export function Wanted({
     <header>
       <p className="text-lg text-soft">
         <span className="font-semibold text-ink">{who}</span>
+        {day && <span className="ml-2.5 text-ink">{day}</span>}
         {ask && <span className="ml-2.5">{subject}</span>}
       </p>
       <h1 className="flare mt-1.5 text-3xl">{lead({ ask, subject })}</h1>

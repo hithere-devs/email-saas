@@ -11,7 +11,7 @@ import { mailbox, rule, thread } from "../db/schema";
 import { env, googleEnabled, sampleMailboxEnabled } from "../env";
 import { GmailError } from "../gmail/client";
 import { ConnectProblem, connectGmail, revokeGoogle } from "../gmail/connect";
-import { findMailbox, ownedBy } from "../mail/access";
+import { findMailbox, ownedBy, setArchiveOnDone } from "../mail/access";
 import {
   describeAction,
   getAutopilot,
@@ -47,11 +47,11 @@ function needsModel() {
     throw new TRPCError({ code: "PRECONDITION_FAILED", message: "No AI model is connected." });
   return model;
 }
+const isReading = async (db: Db, userId: string) =>
+  Boolean(chatModel()) && (await getAutopilot(db, userId)).enabled;
 /** How many conversations autopilot is still going to read. */
-async function preparingCount(db: Db, userId: string) {
-  if (!chatModel() || !(await getAutopilot(db, userId)).enabled) return 0;
-  return countUnprepared(db, userId);
-}
+const preparingCount = async (db: Db, userId: string) =>
+  (await isReading(db, userId)) ? countUnprepared(db, userId) : 0;
 function modelFailed(cause: unknown) {
   console.error("AI request failed:", cause);
   return new TRPCError({
@@ -77,6 +77,7 @@ export const appRouter = router({
         syncState: mailbox.syncState,
         syncedAt: mailbox.syncedAt,
         importedThreads: mailbox.importedThreads,
+        archiveOnDone: mailbox.archiveOnDone,
         failing: sql<boolean>`${mailbox.syncFailures} >= 3`,
       })
       .from(mailbox)
@@ -108,6 +109,14 @@ export const appRouter = router({
       });
     }
   }),
+
+  updateMailbox: userProcedure
+    .input(z.object({ id: z.string(), archiveOnDone: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      if (!(await setArchiveOnDone(ctx.db, ctx.user.id, input.id, input.archiveOnDone)))
+        throw missing("mailbox");
+      return { id: input.id };
+    }),
 
   removeMailbox: userProcedure
     .input(z.object({ id: z.string() }))
@@ -170,9 +179,10 @@ export const appRouter = router({
     }),
 
   today: userProcedure.query(async ({ ctx }) => {
+    const reading = await isReading(ctx.db, ctx.user.id);
     const [mail, preparing] = await Promise.all([
-      getToday(ctx.db, ctx.user.id),
-      preparingCount(ctx.db, ctx.user.id),
+      getToday(ctx.db, ctx.user.id, { reading }),
+      reading ? countUnprepared(ctx.db, ctx.user.id) : 0,
     ]);
     return { ...mail, preparing };
   }),

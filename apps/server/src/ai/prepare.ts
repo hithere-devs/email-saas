@@ -28,10 +28,13 @@ const prepared = z.object({
 const guide = `Answer in JSON with these keys:
 
 lane: who has to act next.
-- "reply": the user does. Someone asks them a question, wants a decision, or needs something done. Also when the user's own latest email promises to do something they have not done yet.
-- "waiting": someone else does. The latest email is written by the user and asks for something.
-- "read": nobody. Personal mail, bookings, receipts, statements, alerts and notes worth knowing.
+- "reply": the user does. A person asks them a question, wants a decision, or needs something done, and it still matters today. Also when the user's own latest email promises to do something they have not done yet.
+- "waiting": someone else does. The latest email is written by the user and asks another person for something.
+- "read": nobody. Personal mail and notes worth knowing.
 - "rest": nobody. Newsletters, digests, promotions, marketing.
+Two kinds of email are always "read", even when they ask something:
+1. Automatic notices: sign-in and security alerts ("Was this you?"), codes, receipts, bookings, shipping, statements, calendar invitations and reminders. Buttons and set phrases added by such a system, like "Going? Yes No Maybe", are not a request from a person.
+2. Requests whose moment has passed. Compare the dates in the email, and the day it was sent, with Now: the meeting is over, the offer has ended, the code has expired.
 
 ask: for "reply", what the user must do, as a short instruction of at most 9 words that starts with a verb and names the decision itself, like "Approve the $10,500 budget" or "Pick a date for the team dinner". Never just "Reply to" someone. For "waiting", who and what, like "Waiting on Nadia for the draft". Otherwise null.
 summary: one or two plain sentences with the key facts. Speak to the user as "you".

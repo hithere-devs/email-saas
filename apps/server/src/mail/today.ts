@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { mailbox, message, type Person, thread } from "../db/schema";
 import { ownedBy } from "./access";
-import { LOOK_BACK_DAYS } from "./autopilot-rules";
+import { toRead } from "./autopilot-rules";
 import { textToHtml } from "./html";
 import { queueDraft, saveDraft } from "./outbox";
 import { threadRow } from "./threads";
@@ -40,8 +40,35 @@ async function latestMessages(db: Db, threadIds: string[]) {
   return new Map(rows.map(({ threadId, ...row }) => [threadId, row]));
 }
 
-/** The day's mail as decisions: what needs an answer, who to chase, and what to skim. */
-export async function getToday(db: Db, userId: string) {
+const MINUTES_TO_READ = 2;
+
+/**
+ * Whether autopilot has had its chance. The simple rules mistake some notices for questions, so
+ * their guess is not shown as a decision before a first try has given an answer or failed.
+ */
+const hadItsChance = () =>
+  or(
+    ne(thread.sortedBy, "rules"),
+    isNotNull(thread.preparedAt),
+    gt(thread.prepareAttempts, 1),
+    and(
+      eq(thread.prepareAttempts, 1),
+      or(
+        isNull(thread.prepareClaimedAt),
+        lte(thread.prepareClaimedAt, new Date(Date.now() - MINUTES_TO_READ * 60_000)),
+      ),
+    ),
+  );
+
+/**
+ * The day's mail as decisions: what needs an answer, who to chase, and what to skim.
+ * All of it newest first, so today's mail comes before what was left from earlier.
+ */
+export async function getToday(
+  db: Db,
+  userId: string,
+  { reading = false }: { /** A model is connected and autopilot is on. */ reading?: boolean } = {},
+) {
   const here = and(
     ownedBy(db, userId, thread.mailboxId),
     eq(thread.status, "inbox"),
@@ -52,14 +79,14 @@ export async function getToday(db: Db, userId: string) {
     db
       .select(columns)
       .from(thread)
-      .where(and(here, eq(thread.lane, "reply")))
-      .orderBy(sql`${thread.dueAt} asc nulls last`, desc(thread.lastMessageAt))
+      .where(and(here, eq(thread.lane, "reply"), reading ? hadItsChance() : undefined))
+      .orderBy(desc(thread.lastMessageAt))
       .limit(50),
     db
       .select(columns)
       .from(thread)
       .where(and(here, eq(thread.lane, "waiting"), sql`jsonb_array_length(${thread.choices}) > 0`))
-      .orderBy(asc(thread.lastMessageAt))
+      .orderBy(desc(thread.lastMessageAt))
       .limit(50),
     db
       .select(threadRow)
@@ -103,10 +130,9 @@ export async function countUnprepared(db: Db, userId: string) {
     .where(
       and(
         ownedBy(db, userId, thread.mailboxId),
-        isNull(thread.preparedAt),
+        toRead(),
         sql`${thread.prepareAttempts} < 3`,
         eq(thread.status, "inbox"),
-        gt(thread.lastMessageAt, new Date(Date.now() - LOOK_BACK_DAYS * 86_400_000)),
       ),
     );
   return row?.n ?? 0;
