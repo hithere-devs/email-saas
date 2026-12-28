@@ -367,6 +367,12 @@ describe("the assistant", () => {
     expect(asked.join()).not.toContain("Budget for Eve");
   });
 
+  it("keeps the overview small, and says there is more", async () => {
+    for (let i = 0; i < 45; i++) await receive({ subject: `Request ${i}` });
+    const { asked } = await run([{ text: "Hello." }]);
+    expect(asked[0]).toContain("Reply, newest 40, use list_mail for more");
+  });
+
   it("flags a new address the user has never heard from", async () => {
     const { proposals } = await run([
       {

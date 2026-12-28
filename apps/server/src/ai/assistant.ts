@@ -276,20 +276,23 @@ export async function runAssistant({
     }),
   };
 
-  /** Every open conversation in one line each, so "all" really means all. */
+  /** Open conversations in one line each. Capped, so a full inbox still fits a small model. */
   const overview = async () => {
+    const caps = { reply: 40, waiting: 20, read: 20, rest: 40 };
     const lanes = ["reply", "waiting", "read", "rest"] as const;
     const pages = await Promise.all(lanes.map((view) => listThreads(db, userId, { view })));
     return lanes
       .map((lane, i) => {
-        const { threads, nextCursor } = pages[i] ?? { threads: [], nextCursor: null };
+        const all = pages[i]?.threads ?? [];
+        const threads = all.slice(0, caps[lane]);
+        const more = threads.length < all.length || pages[i]?.nextCursor;
         const rows = show(threads.map(fromRow));
         const list = rows.map((s, j) => {
           const t = threads[j];
           const due = t?.dueAt ? ` (by ${localTime(t.dueAt, me.timeZone)})` : "";
           return line(s, clip(`${t?.ask ?? t?.summary ?? s.excerpt}${due}`, 160));
         });
-        return `${laneNames[lane]}, ${threads.length}${nextCursor ? " newest" : ""}:\n${list.join("\n") || "Empty."}`;
+        return `${laneNames[lane]}, ${more ? `newest ${threads.length}, use list_mail for more` : threads.length}:\n${list.join("\n") || "Empty."}`;
       })
       .join("\n\n");
   };
