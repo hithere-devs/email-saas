@@ -7,16 +7,18 @@ import { bodyLimit } from "hono/body-limit";
 import { csrf } from "hono/csrf";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
+import { type AssistantEvent, runAssistant } from "./ai/assistant";
+import { writerFor } from "./ai/autopilot";
 import { chatModel, embedder } from "./ai/model";
 import { streamEvents } from "./ai/stream";
-import { answerFromMail, draftReply } from "./ai/write";
+import { draftReply } from "./ai/write";
 import { appRouter } from "./api/router";
 import { createContext } from "./api/trpc";
 import { currentUser, getAuth } from "./auth";
 import { getDb } from "./db";
 import { env, webDir } from "./env";
 import { findMailbox } from "./mail/access";
-import { searchMail, searchTerms } from "./mail/search";
+import { listContacts } from "./mail/contacts";
 import { getThread } from "./mail/threads";
 import { recordClick, recordOpen } from "./mail/tracking";
 
@@ -64,30 +66,50 @@ app.all("/api/trpc/*", (c) =>
   }),
 );
 
-const askInput = z.object({ question: z.string().trim().min(1).max(500) });
-app.post("/api/ask", async (c) => {
+const assistantInput = z.object({
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant"]),
+        text: z.string().trim().min(1).max(8000),
+      }),
+    )
+    .min(1)
+    .max(30)
+    .refine((turns) => turns.at(-1)?.role === "user"),
+});
+app.post("/api/assistant", async (c) => {
   const user = await currentUser(c.req.raw);
   if (!user) return c.text("Sign in to continue.", 401);
-  const input = askInput.safeParse(await c.req.json().catch(() => null));
+  const input = assistantInput.safeParse(await c.req.json().catch(() => null));
   if (!input.success) return c.text("Ask a question first.", 400);
   const model = chatModel();
   if (!model) return c.text("No AI model is connected.", 412);
+  const box = await findMailbox(getDb(), user.id);
+  if (!box) return c.text("Add a mailbox first.", 404);
 
-  const { question } = input.data;
-  const hits = await searchMail(getDb(), user.id, searchTerms(question), {
-    embed: embedder(),
-    limit: 8,
-    anyWord: true,
-    meaning: question,
-  });
-  const sources = hits.map(({ text: _, ...hit }) => hit);
-  return streamEvents(
-    [{ type: "sources", sources }],
-    answerFromMail(model, question, hits).stream as AsyncIterable<{ type: string }>,
+  const db = getDb();
+  const [me, contacts] = await Promise.all([writerFor(db, box), listContacts(db, user.id)]);
+  return streamEvents<AssistantEvent>((emit) =>
+    runAssistant({
+      db,
+      model,
+      embed: embedder(),
+      userId: user.id,
+      me,
+      contacts,
+      turns: input.data.messages,
+      emit,
+      signal: c.req.raw.signal,
+    }),
   );
 });
 
-const draftInput = z.object({ threadId: z.string(), instruction: z.string().trim().max(1000) });
+const draftInput = z.object({
+  threadId: z.string(),
+  instruction: z.string().trim().max(1000),
+  current: z.string().max(20_000).optional(),
+});
 app.post("/api/draft", async (c) => {
   const user = await currentUser(c.req.raw);
   if (!user) return c.text("Sign in to continue.", 401);
@@ -96,15 +118,18 @@ app.post("/api/draft", async (c) => {
   const model = chatModel();
   if (!model) return c.text("No AI model is connected.", 412);
 
-  const thread = await getThread(getDb(), user.id, input.data.threadId);
-  const box = thread && (await findMailbox(getDb(), user.id, thread.mailboxId));
+  const db = getDb();
+  const { threadId, instruction, current } = input.data;
+  const thread = await getThread(db, user.id, threadId);
+  const box = thread && (await findMailbox(db, user.id, thread.mailboxId));
   if (!thread || !box) return c.text("That conversation no longer exists.", 404);
-  return streamEvents(
-    [],
-    draftReply(model, thread, box, input.data.instruction).stream as AsyncIterable<{
-      type: string;
-    }>,
-  );
+  const me = await writerFor(db, box);
+  return streamEvents<{ type: "text"; text: string }>(async (emit) => {
+    for await (const part of draftReply(model, thread, me, instruction, current).stream) {
+      if (part.type === "text-delta" && part.text) emit({ type: "text", text: part.text });
+      else if (part.type === "error") throw part.error;
+    }
+  });
 });
 
 app.all("/api/*", (c) => c.text("Not found.", 404));

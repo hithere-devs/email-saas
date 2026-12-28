@@ -26,6 +26,10 @@ export const EMBEDDING_DIMENSIONS = 768;
 
 export type Person = { name: string; address: string };
 export type Lane = "reply" | "waiting" | "read" | "rest";
+/** A ready answer to an email. The label names the decision, the text is the full reply. */
+export type Choice = { label: string; text: string };
+/** What a rule may do. Nothing here can send or delete. */
+export type RuleAction = { status?: "done"; lane?: Lane; starred?: true; label?: string };
 export type ThreadStatus = "inbox" | "done" | "trash";
 
 /* Sign-in. Column names follow Better Auth's schema. */
@@ -133,13 +137,18 @@ export const thread = pgTable(
     ask: text("ask"),
     dueAt: at("due_at"),
     summary: text("summary"),
-    preparedReply: text("prepared_reply"),
+    choices: jsonb("choices").$type<Choice[]>().notNull().default([]),
+    /** When autopilot last read this thread. Empty means a new message is waiting to be read. */
+    preparedAt: at("prepared_at"),
+    prepareClaimedAt: at("prepare_claimed_at"),
+    prepareAttempts: integer("prepare_attempts").notNull().default(0),
     /** Who chose the lane. A person's choice is never overwritten. */
     sortedBy: text("sorted_by").$type<"rules" | "model" | "person">().notNull().default("rules"),
   },
   (t) => [
     index("thread_list_idx").on(t.mailboxId, t.status, t.lane, t.lastMessageAt.desc()),
     index("thread_snoozed_idx").on(t.mailboxId, t.snoozedUntil),
+    index("thread_unprepared_idx").on(t.lastMessageAt).where(sql`${t.preparedAt} is null`),
   ],
 );
 
@@ -245,4 +254,59 @@ export const tracking = pgTable(
     index("tracking_message_idx").on(t.messageId),
     index("tracking_mailbox_idx").on(t.mailboxId),
   ],
+);
+
+/** How autopilot works for one person. No row means the defaults. */
+export const autopilot = pgTable("autopilot", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(true),
+  followUpDays: integer("follow_up_days").notNull().default(3),
+  /** How this person writes. Learned from sent mail until they edit it. */
+  style: text("style").notNull().default(""),
+  styleBy: text("style_by").$type<"model" | "person">(),
+  styleAt: at("style_at"),
+  /** Facts the person asked us to remember, such as "no calls before 11". */
+  about: text("about").notNull().default(""),
+  /** Set by the browser, so "by 5pm" means 5pm where the person is. */
+  timeZone: text("time_zone").notNull().default("UTC"),
+});
+
+export const rule = pgTable(
+  "rule",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    /** Set when the rule is only about a sender. Such rules need no AI model. */
+    fromAddress: text("from_address"),
+    action: jsonb("action").$type<RuleAction>().notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    uses: integer("uses").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("rule_user_idx").on(t.userId)],
+);
+
+export type Undo = Partial<
+  Pick<typeof thread.$inferSelect, "status" | "lane" | "starred" | "labels">
+>;
+
+/** Everything autopilot changed without being asked, with what is needed to put it back. */
+export const activity = pgTable(
+  "activity",
+  {
+    id: id(),
+    threadId: text("thread_id")
+      .notNull()
+      .references(() => thread.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    before: jsonb("before").$type<Undo>().notNull(),
+    undone: boolean("undone").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index("activity_thread_idx").on(t.threadId, t.createdAt.desc())],
 );

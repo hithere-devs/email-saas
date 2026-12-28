@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Db } from "../db";
 import {
   attachment,
+  type Choice,
   type Lane,
   mailbox,
   message,
@@ -45,7 +46,7 @@ type Conversation = {
   ask?: string;
   due?: Date;
   summary?: string;
-  reply?: string;
+  choices?: Choice[];
   unread?: boolean;
   starred?: boolean;
   labels?: string[];
@@ -89,7 +90,20 @@ function conversations(now: Date): Conversation[] {
       unread: true,
       labels: ["Launch"],
       summary: `Maya cut the launch budget from $12,000 to $10,500 after you asked. Legal needs your yes by ${day(signOff)} at 5pm to keep the ${long(launch)} date.`,
-      reply: `Hi Maya,\n\nApproved at $10,500, and ${long(launch)} works. Thanks for trimming the ad spend.\n\nPlease go ahead and send it to legal.\n\nSam`,
+      choices: [
+        {
+          label: "Approve it",
+          text: `Hi Maya,\n\nApproved at $10,500, and ${long(launch)} works. Thanks for trimming the ad spend.\n\nPlease go ahead and send it to legal.\n\nSam`,
+        },
+        {
+          label: "Ask for a breakdown",
+          text: "Hi Maya,\n\nThis is close. Before I say yes, could you send me the split between ads and partner posts?\n\nI'll answer as soon as I have it.\n\nSam",
+        },
+        {
+          label: "Hold at $10,000",
+          text: `Hi Maya,\n\nThanks for moving on this. I can approve $10,000. Is there one more thing we could drop to get there?\n\n${long(launch)} still works.\n\nSam`,
+        },
+      ],
       mails: [
         {
           from: maya,
@@ -128,7 +142,16 @@ function conversations(now: Date): Conversation[] {
       due: call,
       unread: true,
       summary: `Priya sent three directions and prefers the second. She is free ${day(call)} at 11.`,
-      reply: `Hi Priya,\n\nThese are great. I'm drawn to the second one too, mostly for the way the case studies open.\n\n${day(call)} at 11 works. Could you bring a phone version of that direction?\n\nSam`,
+      choices: [
+        {
+          label: `Yes to ${day(call)} at 11`,
+          text: `Hi Priya,\n\nThank you, these are a great start. ${day(call)} at 11 works for me.\n\nCould you bring a phone version of the second direction?\n\nSam`,
+        },
+        {
+          label: "Suggest another time",
+          text: `Hi Priya,\n\nThank you, these are a great start. I can't make ${day(call)} at 11. Would [another time] work for you?\n\nSam`,
+        },
+      ],
       mails: [
         {
           from: priya,
@@ -154,8 +177,16 @@ function conversations(now: Date): Conversation[] {
       labels: ["Legal"],
       summary:
         "Jonas says clause 4 can be 30 or 60 days' notice. He suggests 60, because the supplier took seven weeks to hand over last time.",
-      reply:
-        "Hi Jonas,\n\nLet's go with 60 days, for the reason you gave.\n\nPlease update clause 4 and send the final copy over for signature.\n\nSam",
+      choices: [
+        {
+          label: "60 days",
+          text: "Hi Jonas,\n\nLet's go with 60 days, for the reason you gave.\n\nPlease update clause 4 and send the final copy over for signature.\n\nSam",
+        },
+        {
+          label: "30 days",
+          text: "Hi Jonas,\n\nLet's keep it at 30 days. I'd like the flexibility this time.\n\nPlease update clause 4 and send the final copy over for signature.\n\nSam",
+        },
+      ],
       mails: [
         {
           from: jonas,
@@ -176,7 +207,16 @@ function conversations(now: Date): Conversation[] {
       lane: "reply",
       ask: "Say if you're coming and what you'll bring",
       summary: "Lunch is at one on Sunday. Your mother wants to know if you're coming.",
-      reply: "I'll be there at one. I'll bring dessert, the pistachio one.\n\nLove,\nSam",
+      choices: [
+        {
+          label: "I'll be there",
+          text: "I'll be there at one. I'll bring dessert.\n\nLove,\nSam",
+        },
+        {
+          label: "Can't make it",
+          text: "I'm sorry, I can't make it this Sunday. Save me some leftovers? I'll call you in the evening.\n\nLove,\nSam",
+        },
+      ],
       mails: [
         {
           from: amma,
@@ -193,6 +233,12 @@ function conversations(now: Date): Conversation[] {
       subject: "Partner post for the launch",
       lane: "waiting",
       ask: "Waiting on Nadia for the draft post",
+      choices: [
+        {
+          label: "Send a nudge",
+          text: "Hi Nadia,\n\nJust checking in on the draft post. Is there anything you need from me to finish it?\n\nSam",
+        },
+      ],
       due: inDays(4, 12),
       labels: ["Launch"],
       summary:
@@ -442,7 +488,8 @@ export async function createSampleMailbox(db: Db, userId: string, now = new Date
           ask: talk.ask ?? null,
           dueAt: talk.due ?? null,
           summary: talk.summary ?? null,
-          preparedReply: talk.reply ?? null,
+          choices: talk.choices ?? [],
+          preparedAt: now,
           sortedBy: "model",
         })
         .returning({ id: thread.id });

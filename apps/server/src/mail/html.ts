@@ -24,3 +24,16 @@ export function htmlToText(html: string) {
 export const toSnippet = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 160);
 export const firstName = (person?: { name: string; address: string }) =>
   person ? person.name.split(" ")[0] || person.address : "";
+
+const escapeText = (text: string) =>
+  text.replace(
+    /[&<>"]/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c,
+  );
+
+export const textToHtml = (text: string) =>
+  text
+    .trim()
+    .split(/\n{2,}/)
+    .map((block) => `<p>${escapeText(block).replace(/\n/g, "<br>")}</p>`)
+    .join("");

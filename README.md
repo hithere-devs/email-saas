@@ -8,11 +8,16 @@ Most inboxes list subject lines. Hithere Mail leads with the request ("Approve t
 
 ## What works
 
+- **Today**, a queue of decisions. Each email comes with finished answers, so clearing one takes two keys
+- **Autopilot** reads new mail as it arrives: it sorts, summarizes, finds deadlines and prepares replies in the way you write
+- **Follow-ups** for people who haven't answered, and reminders of things you promised in your own replies
+- **Rules in plain words**, tried out on your real mail before you save them, with a log and undo
+- **An assistant** you can tell what to do ("clear the newsletters and tell Jonas 60 days"). It lines up the actions and you approve them
 - Four lanes, plus snooze, star, done, trash and undo
 - Replies and new messages, saved as you type, with ten seconds to take back a send
 - Search across all mail, with filters like `from:maya has:attachment after:2026-12-01`
 - Open and link tracking, off unless you turn it on for a message
-- Drafts, sorting and answers from any AI model, including one on your own computer
+- Any AI model, including one on your own computer
 - Keyboard control for everything (press `?`), a phone layout, light and dark themes
 
 ## Start developing
@@ -64,10 +69,13 @@ database      Postgres with pgvector (embedded PGlite in development)
 - **One address in production.** The server also serves the built frontend, so there is one container to run and no cross-site cookies.
 - **Search** runs in Postgres. It merges word matches with matches by meaning, when an embedding model is set.
 - **Sending** goes through a queue in the database. Rows are locked before sending, so mail is never sent twice, and a failed message goes back to Drafts with the reason.
+- **Autopilot** runs in the API server, apart from sending, so a slow model never holds up mail. New mail is sorted by simple rules at once and improved when the model has read it.
+- **Dates** are worked out in code (`apps/server/src/ai/clock.ts`), because models are poor at weekdays and time zones.
 - **Mail services** each implement `MailProvider` in `apps/server/src/mail/providers.ts`.
 
 ## Privacy and safety
 
-- **AI can't act.** It has no tools. It can write text, but it can't send, delete or forward mail.
+- **AI never sends or deletes by itself.** The assistant's tools can only read your mail and show you a proposal. Your browser carries it out when you approve.
+- **Rules are reversible.** Autopilot may mark done, move, star or label mail under rules you turned on. Every change is logged and can be undone.
 - **Email is treated as hostile.** Designed mail opens in a frame that can't run scripts, and remote images stay hidden until you ask for them.
 - **Tracking keeps little.** It stores how often and when a message was opened and which links were clicked. It never stores IP addresses, devices or locations. Opens are estimates, because some mail apps hide them. Laws in some places require you to tell people about tracking.

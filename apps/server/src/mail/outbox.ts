@@ -139,7 +139,12 @@ async function recordSent(db: Db, row: Row, me: Person, trackingToken: string | 
     lane: sorted.lane,
     ask: sorted.ask,
     dueAt: null,
-    preparedReply: null,
+    summary: null,
+    choices: [],
+    // Autopilot reads the conversation again, in case the reply promised something.
+    preparedAt: null,
+    prepareClaimedAt: null,
+    prepareAttempts: 0,
     sortedBy: "rules" as const,
   };
   await db.transaction(async (tx) => {

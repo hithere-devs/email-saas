@@ -1,5 +1,6 @@
 import { and, eq, lt } from "drizzle-orm";
-import { embedder } from "./ai/model";
+import { learnNext, nudgeNext, prepareNext } from "./ai/autopilot";
+import { chatModel, embedder } from "./ai/model";
 import { getDb } from "./db";
 import { user } from "./db/schema";
 import { sendDue } from "./mail/outbox";
@@ -7,42 +8,66 @@ import { embedPending } from "./mail/search";
 
 const DAY = 24 * 60 * 60 * 1000;
 
-let embeddingPausedUntil = 0;
-
-/** Sends due mail, fills in search vectors and clears out old sample visitors. */
-async function tick() {
+/** Sends due mail and clears out old sample visitors. */
+async function deliver() {
   const db = getDb();
   await sendDue(db);
   await db
     .delete(user)
     .where(and(eq(user.isAnonymous, true), lt(user.createdAt, new Date(Date.now() - DAY))));
+}
 
+/** Reads new mail, prepares follow-ups, then learns. Does one thing and says if there is more. */
+async function think() {
+  const db = getDb();
+  const model = chatModel();
+  if (model && (await prepareNext(db, model))) return true;
+  if (await nudgeNext(db, model)) return true;
   const embed = embedder();
-  if (!embed || Date.now() < embeddingPausedUntil) return;
-  try {
-    await embedPending(db, embed);
-  } catch (error) {
-    // Word search keeps working, so wait a minute instead of filling the log.
-    embeddingPausedUntil = Date.now() + 60_000;
-    console.error("Could not reach the embedding model, retrying in a minute:", error);
-  }
+  if (embed && (await embedPending(db, embed))) return true;
+  return model ? learnNext(db, model) : false;
+}
+
+/** Repeats a job, resting between rounds, and longer after a failure. */
+function repeat(name: string, job: () => Promise<unknown>, rest: number, restAfterError: number) {
+  let stopped = false;
+  let wake = () => {};
+  const loop = (async () => {
+    while (!stopped) {
+      let wait = rest;
+      try {
+        if ((await job()) === true) wait = 0;
+      } catch (error) {
+        wait = restAfterError;
+        console.error(`${name} failed, will try again:`, error);
+      }
+      if (stopped || !wait) continue;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, wait);
+        wake = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+    }
+  })();
+  return () => {
+    stopped = true;
+    wake();
+    return loop;
+  };
 }
 
 /**
  * Runs inside the API server. Work is claimed with row locks, so several servers can run it at once.
- * Returns a function that stops it after the current round.
+ * Sending and thinking are separate, so a slow AI model never holds up mail.
  */
 export function startWorker() {
-  let round: Promise<void> | null = null;
-  const timer = setInterval(() => {
-    round ??= tick()
-      .catch((error) => console.error("Background work failed, will retry:", error))
-      .finally(() => {
-        round = null;
-      });
-  }, 1000);
+  const stopDelivery = repeat("Sending", deliver, 1000, 1000);
+  const stopThinking = repeat("Autopilot", think, 2000, 30_000);
   return async () => {
-    clearInterval(timer);
-    await round;
+    await stopDelivery();
+    // An AI answer can take a minute. Its claim runs out by itself, so there is no need to wait.
+    await Promise.race([stopThinking(), new Promise((resolve) => setTimeout(resolve, 2000))]);
   };
 }

@@ -39,7 +39,7 @@ export const threadRow = {
   ask: thread.ask,
   dueAt: thread.dueAt,
   summary: thread.summary,
-  hasPreparedReply: sql<boolean>`${thread.preparedReply} is not null`,
+  hasPreparedReply: sql<boolean>`jsonb_array_length(${thread.choices}) > 0`,
   /**
    * When someone last opened tracked mail in this thread.
    * Names are written out because Drizzle drops table names from single-table selects.
@@ -80,6 +80,15 @@ export async function listThreads(
     nextCursor: rows.length > PAGE && last ? { at: last.lastMessageAt, id: last.id } : null,
   };
 }
+
+/** The latest mail in the inbox, for trying a rule out on. */
+export const recentInbox = (db: Db, userId: string) =>
+  db
+    .select(threadRow)
+    .from(thread)
+    .where(and(ownedBy(db, userId, thread.mailboxId), eq(thread.status, "inbox")))
+    .orderBy(desc(thread.lastMessageAt))
+    .limit(40);
 
 export async function countThreads(db: Db, userId: string) {
   const rows = await db
@@ -141,8 +150,9 @@ export async function getThread(db: Db, userId: string, id: string) {
     .where(and(eq(outgoing.threadId, id), inArray(outgoing.status, ["draft", "failed"])))
     .orderBy(desc(outgoing.updatedAt))
     .limit(1);
+  const { prepareClaimedAt: _claimed, prepareAttempts: _attempts, ...visible } = found;
   return {
-    ...found,
+    ...visible,
     draft: draft ?? null,
     messages: messages.map((m) => ({
       ...m,

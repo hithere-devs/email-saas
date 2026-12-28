@@ -1,35 +1,36 @@
-export type StreamEvent =
-  | { type: "sources"; sources: unknown[] }
-  | { type: "text"; text: string }
-  | { type: "error"; message: string };
+type Failure = { type: "error"; message: string };
 
-type Part = { type: string; text?: string; error?: unknown };
+const failed: Failure = {
+  type: "error",
+  message: "The AI model did not answer. Check that it is running, then try again.",
+};
 
-/** Sends events as one JSON object per line. Model failures reach the reader as an error event. */
-export function streamEvents(first: StreamEvent[], parts: AsyncIterable<Part>) {
+/** Sends events as one JSON object per line. Failures reach the reader as an error event. */
+export function streamEvents<E extends { type: string }>(
+  run: (emit: (event: E | Failure) => void) => Promise<void>,
+) {
   const encoder = new TextEncoder();
-  const line = (event: StreamEvent) => encoder.encode(`${JSON.stringify(event)}\n`);
-  const failed: StreamEvent = {
-    type: "error",
-    message: "The AI model did not answer. Check that it is running, then try again.",
-  };
+  let open = true;
   const body = new ReadableStream({
     async start(controller) {
-      for (const event of first) controller.enqueue(line(event));
-      let wrote = false;
+      let sent = 0;
+      const emit = (event: E | Failure) => {
+        if (!open) return;
+        if (event.type === "text" || event.type === "proposal") sent++;
+        controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+      };
       try {
-        for await (const part of parts) {
-          if (part.type === "text-delta" && part.text) {
-            wrote = true;
-            controller.enqueue(line({ type: "text", text: part.text }));
-          } else if (part.type === "error") throw part.error;
-        }
-        if (!wrote) controller.enqueue(line(failed));
+        await run(emit);
+        if (!sent) emit(failed);
       } catch (error) {
-        console.error("AI request failed:", error);
-        controller.enqueue(line(failed));
+        if (open) console.error("AI request failed:", error);
+        emit(failed);
       }
-      controller.close();
+      if (open) controller.close();
+      open = false;
+    },
+    cancel() {
+      open = false;
     },
   });
   return new Response(body, {

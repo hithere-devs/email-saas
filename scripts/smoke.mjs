@@ -90,6 +90,31 @@ const sent = await until("the reply to be sent", async () => {
   return thread.status === "done" && thread;
 });
 assert.equal(sent.messages.at(-1).tracking.opens, 0);
+
+// Autopilot, without an AI model: a sender rule files new mail and can be undone.
+const today = await call("today");
+assert.equal(today.decisions.length, 3);
+assert.ok(today.decisions[0].choices.length >= 2);
+assert.equal(today.followUps[0].choices[0].label, "Send a nudge");
+assert.ok((await call("contacts")).some((c) => c.address === "omar@northwind.example"));
+await call(
+  "saveRule",
+  {
+    text: "Mark mail from Ines done",
+    fromAddress: "ines@fjordworks.example",
+    action: { status: "done" },
+    applyTo: [],
+  },
+  "POST",
+);
+const { threadId } = await call("receiveSample", undefined, "POST");
+assert.equal((await call("thread", { id: threadId })).status, "done");
+const { activity } = await call("autopilot");
+await call("undoActivity", { id: activity[0].id }, "POST");
+assert.equal((await call("thread", { id: threadId })).status, "inbox");
+const queued = await call("answer", { threadId, text: "The first one, please." }, "POST");
+assert.equal((await call("unsend", { id: queued.id }, "POST")).status, "draft");
+
 await call("removeMailbox", { id: mailboxId }, "POST");
 assert.deepEqual(await call("mailboxes"), []);
 console.log("Everything works.");

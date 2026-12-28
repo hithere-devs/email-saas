@@ -58,14 +58,22 @@ async function signUp(name: string) {
 describe("signed out", () => {
   it("can see only the welcome information", async () => {
     expect((await app.request("/api/trpc/welcome")).status).toBe(200);
-    for (const path of ["mailboxes", "counts", "outgoing", "contacts", "server"])
+    for (const path of [
+      "mailboxes",
+      "counts",
+      "outgoing",
+      "contacts",
+      "server",
+      "today",
+      "autopilot",
+    ])
       expect((await app.request(`/api/trpc/${path}`)).status, path).toBe(401);
     const post = {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: origin },
       body: "{}",
     };
-    for (const path of ["/api/ask", "/api/draft"])
+    for (const path of ["/api/assistant", "/api/draft"])
       expect((await app.request(path, post)).status, path).toBe(401);
   });
 });
@@ -87,6 +95,21 @@ describe("two people on one server", () => {
     expect((await eve.call("removeMailbox", { id: box.id }, "POST")).status).toBe(404);
     await eve.call("updateThreads", { ids: [id], patch: { status: "trash" } }, "POST");
 
+    const rule = (
+      await sam.call(
+        "saveRule",
+        { text: "Star it", fromAddress: null, action: { starred: true }, applyTo: [] },
+        "POST",
+      )
+    ).data;
+    expect((await eve.call("deleteRule", { id: rule.id }, "POST")).status).toBe(404);
+    expect((await eve.call("updateRule", { id: rule.id, enabled: false }, "POST")).status).toBe(
+      404,
+    );
+    expect((await eve.call("answer", { threadId: id, text: "Hi" }, "POST")).status).toBe(404);
+    expect((await eve.call("today")).data.decisions).toEqual([]);
+    expect((await sam.call("autopilot")).data.rules).toMatchObject([{ enabled: true }]);
+
     expect((await sam.call("thread", { id })).data.status).toBe("inbox");
     expect((await sam.call("mailboxes")).data).toHaveLength(1);
   });
@@ -100,7 +123,7 @@ describe("two people on one server", () => {
 });
 
 it("refuses form posts from other sites", async () => {
-  const response = await app.request("/api/ask", {
+  const response = await app.request("/api/assistant", {
     method: "POST",
     headers: { Origin: "https://evil.example", "Content-Type": "text/plain" },
     body: "{}",

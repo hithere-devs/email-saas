@@ -15,6 +15,27 @@
       "when": 1798450789746,
       "tag": "0001_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798453467913,
+      "tag": "0002_autopilot",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798453468327,
+      "tag": "0003_drop_prepared_reply",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798454162859,
+      "tag": "0004_time_zone",
+      "breakpoints": true
     }
   ]
 }

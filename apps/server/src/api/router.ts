@@ -1,20 +1,61 @@
 import { TRPCError } from "@trpc/server";
-import { eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { writerFor } from "../ai/autopilot";
+import { isTimeZone } from "../ai/clock";
 import { aiStatus, chatModel, embedder } from "../ai/model";
-import { sortThread } from "../ai/write";
-import { mailbox, message, thread } from "../db/schema";
+import { compileRule, composeMessage, matchRule, RuleProblem } from "../ai/prepare";
+import type { Db } from "../db";
+import { mailbox, rule, thread } from "../db/schema";
 import { env, sampleMailboxEnabled } from "../env";
 import { findMailbox, ownedBy } from "../mail/access";
+import {
+  describeAction,
+  getAutopilot,
+  listActivity,
+  listRules,
+  saveRule,
+  undoActivity,
+  updateAutopilot,
+} from "../mail/autopilot-rules";
+import { listContacts } from "../mail/contacts";
 import { cancelQueued, discardDraft, listOutgoing, queueDraft, saveDraft } from "../mail/outbox";
 import { createSampleMailbox } from "../mail/sample";
+import { receiveSample } from "../mail/sample-new";
 import { searchMail } from "../mail/search";
-import { countThreads, getThread, listThreads, threadViews, updateThreads } from "../mail/threads";
+import {
+  countThreads,
+  getThread,
+  listThreads,
+  recentInbox,
+  threadViews,
+  updateThreads,
+} from "../mail/threads";
+import { answerThread, countUnprepared, getToday } from "../mail/today";
 import { publicProcedure, router, userProcedure } from "./trpc";
 
 const person = z.object({ name: z.string().max(200), address: z.email() });
 const missing = (what: string) =>
   new TRPCError({ code: "NOT_FOUND", message: `That ${what} no longer exists.` });
+
+function needsModel() {
+  const model = chatModel();
+  if (!model)
+    throw new TRPCError({ code: "PRECONDITION_FAILED", message: "No AI model is connected." });
+  return model;
+}
+/** How many conversations autopilot is still going to read. */
+async function preparingCount(db: Db, userId: string) {
+  if (!chatModel() || !(await getAutopilot(db, userId)).enabled) return 0;
+  return countUnprepared(db, userId);
+}
+function modelFailed(cause: unknown) {
+  console.error("AI request failed:", cause);
+  return new TRPCError({
+    code: "BAD_GATEWAY",
+    message: "The AI model did not answer. Check that it is running, then try again.",
+  });
+}
 
 export const appRouter = router({
   /** What a visitor may know before signing in. */
@@ -85,22 +126,196 @@ export const appRouter = router({
     )
     .mutation(({ ctx, input }) => updateThreads(ctx.db, ctx.user.id, input.ids, input.patch)),
 
-  sortWithAi: userProcedure.input(z.object({ id: z.string() })).mutation(async ({ ctx, input }) => {
-    const model = chatModel();
-    if (!model)
-      throw new TRPCError({ code: "PRECONDITION_FAILED", message: "No AI model is connected." });
-    const found = await getThread(ctx.db, ctx.user.id, input.id);
-    if (!found) throw missing("conversation");
-    const box = await findMailbox(ctx.db, ctx.user.id, found.mailboxId);
-    if (!box) throw missing("mailbox");
-    const { lane, ...rest } = await sortThread(model, found, box);
-    const byPerson = found.sortedBy === "person";
-    await ctx.db
-      .update(thread)
-      .set({ ...rest, ...(!byPerson && { lane, sortedBy: "model" as const }) })
-      .where(eq(thread.id, found.id));
-    return { lane: byPerson ? found.lane : lane, ...rest };
+  /** Asks autopilot to read a conversation again. */
+  prepareAgain: userProcedure
+    .input(z.object({ id: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      needsModel();
+      const [found] = await ctx.db
+        .update(thread)
+        .set({ preparedAt: null, prepareClaimedAt: null, prepareAttempts: 0 })
+        .where(and(eq(thread.id, input.id), ownedBy(ctx.db, ctx.user.id, thread.mailboxId)))
+        .returning({ id: thread.id });
+      if (!found) throw missing("conversation");
+      return found;
+    }),
+
+  today: userProcedure.query(async ({ ctx }) => {
+    const [mail, preparing] = await Promise.all([
+      getToday(ctx.db, ctx.user.id),
+      preparingCount(ctx.db, ctx.user.id),
+    ]);
+    return { ...mail, preparing };
   }),
+
+  answer: userProcedure
+    .input(
+      z.object({
+        threadId: z.string(),
+        text: z.string().trim().min(1).max(50_000),
+        track: z.boolean().optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const queued = await answerThread(ctx.db, ctx.user.id, input);
+      if (!queued) throw missing("conversation");
+      return queued;
+    }),
+
+  autopilot: userProcedure.query(async ({ ctx }) => {
+    const [settings, rules, activity, preparing] = await Promise.all([
+      getAutopilot(ctx.db, ctx.user.id),
+      listRules(ctx.db, ctx.user.id),
+      listActivity(ctx.db, ctx.user.id),
+      preparingCount(ctx.db, ctx.user.id),
+    ]);
+    const { enabled, followUpDays, style, styleBy, about, timeZone } = settings;
+    return {
+      enabled,
+      followUpDays,
+      style,
+      styleBy,
+      about,
+      timeZone,
+      model: aiStatus().chat,
+      preparing,
+      activity,
+      rules: rules.map((r) => ({
+        id: r.id,
+        text: r.text,
+        fromAddress: r.fromAddress,
+        action: r.action,
+        actionLabel: describeAction(r.action),
+        enabled: r.enabled,
+        uses: r.uses,
+      })),
+    };
+  }),
+
+  updateAutopilot: userProcedure
+    .input(
+      z
+        .object({
+          enabled: z.boolean(),
+          followUpDays: z.number().int().min(1).max(30),
+          style: z.string().max(2000),
+          about: z.string().max(2000),
+          timeZone: z.string().max(60).refine(isTimeZone),
+        })
+        .partial()
+        .refine((patch) => Object.keys(patch).length > 0),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await updateAutopilot(ctx.db, ctx.user.id, input);
+      return { ok: true };
+    }),
+
+  previewRule: userProcedure
+    .input(z.object({ text: z.string().trim().min(3).max(300) }))
+    .mutation(async ({ ctx, input }) => {
+      const model = needsModel();
+      const contacts = await listContacts(ctx.db, ctx.user.id);
+      const rule = await compileRule(model, input.text, contacts.slice(0, 100)).catch((error) => {
+        if (error instanceof RuleProblem)
+          throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+        throw modelFailed(error);
+      });
+      const recent = await recentInbox(ctx.db, ctx.user.id);
+      const matches = rule.fromAddress
+        ? recent.filter((t) => t.people.some((p) => p.address === rule.fromAddress))
+        : (
+            await matchRule(
+              model,
+              rule.text,
+              recent.map((t) => ({
+                from: t.people[0] ?? { name: "", address: "" },
+                subject: t.subject,
+                gist: t.summary ?? t.snippet,
+              })),
+            ).catch((error) => {
+              throw modelFailed(error);
+            })
+          ).flatMap((index) => recent[index] ?? []);
+      return {
+        rule: { ...rule, actionLabel: describeAction(rule.action) },
+        matches: matches.map(({ id, subject, people, lastMessageAt }) => ({
+          id,
+          subject,
+          people,
+          lastMessageAt,
+        })),
+      };
+    }),
+
+  saveRule: userProcedure
+    .input(
+      z.object({
+        text: z.string().trim().min(3).max(300),
+        fromAddress: z.email().nullable(),
+        action: z
+          .object({
+            status: z.literal("done"),
+            lane: z.enum(["reply", "waiting", "read", "rest"]),
+            starred: z.literal(true),
+            label: z.string().trim().min(1).max(40),
+          })
+          .partial()
+          .refine((action) => Object.keys(action).length > 0),
+        applyTo: z.array(z.string()).max(200),
+      }),
+    )
+    .mutation(({ ctx, input }) => saveRule(ctx.db, ctx.user.id, input)),
+
+  updateRule: userProcedure
+    .input(z.object({ id: z.string(), enabled: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const [saved] = await ctx.db
+        .update(rule)
+        .set({ enabled: input.enabled })
+        .where(and(eq(rule.id, input.id), eq(rule.userId, ctx.user.id)))
+        .returning({ id: rule.id });
+      if (!saved) throw missing("rule");
+      return saved;
+    }),
+
+  deleteRule: userProcedure.input(z.object({ id: z.string() })).mutation(async ({ ctx, input }) => {
+    const [gone] = await ctx.db
+      .delete(rule)
+      .where(and(eq(rule.id, input.id), eq(rule.userId, ctx.user.id)))
+      .returning({ id: rule.id });
+    if (!gone) throw missing("rule");
+    return gone;
+  }),
+
+  undoActivity: userProcedure
+    .input(z.object({ id: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      if (!(await undoActivity(ctx.db, ctx.user.id, input.id))) throw missing("change");
+      return { id: input.id };
+    }),
+
+  receiveSample: userProcedure.mutation(async ({ ctx }) => {
+    const received = await receiveSample(ctx.db, ctx.user.id);
+    if (!received) throw missing("sample mailbox");
+    return received;
+  }),
+
+  composeWithAi: userProcedure
+    .input(z.object({ instruction: z.string().trim().min(3).max(1000) }))
+    .mutation(async ({ ctx, input }) => {
+      const model = needsModel();
+      const box = await findMailbox(ctx.db, ctx.user.id);
+      if (!box) throw missing("mailbox");
+      const contacts = await listContacts(ctx.db, ctx.user.id);
+      return composeMessage(
+        model,
+        input.instruction,
+        await writerFor(ctx.db, box),
+        contacts.slice(0, 100),
+      ).catch((error) => {
+        throw modelFailed(error);
+      });
+    }),
 
   search: userProcedure
     .input(z.object({ query: z.string().max(300) }))
@@ -109,20 +324,7 @@ export const appRouter = router({
       return hits.map(({ text: _, ...hit }) => hit);
     }),
 
-  contacts: userProcedure.query(async ({ ctx }) => {
-    const rows = await ctx.db
-      .select({
-        name: sql<string>`max(${message.from}->>'name')`,
-        address: sql<string>`${message.from}->>'address'`,
-      })
-      .from(message)
-      .innerJoin(thread, eq(thread.id, message.threadId))
-      .where(sql`${ownedBy(ctx.db, ctx.user.id, thread.mailboxId)} and not ${message.outgoing}`)
-      .groupBy(sql`${message.from}->>'address'`)
-      .orderBy(sql`count(*) desc`)
-      .limit(500);
-    return rows;
-  }),
+  contacts: userProcedure.query(({ ctx }) => listContacts(ctx.db, ctx.user.id)),
 
   outgoing: userProcedure.query(({ ctx }) => listOutgoing(ctx.db, ctx.user.id)),
 

@@ -133,7 +133,7 @@ describe("sending", () => {
     await queueDraft(db, "sam", mail.id, past());
     await sendDue(db);
     const found = await getThread(db, "sam", id);
-    expect(found).toMatchObject({ status: "done", messageCount: 4, preparedReply: null });
+    expect(found).toMatchObject({ status: "done", messageCount: 4, choices: [] });
     expect(found?.messages.at(-1)).toMatchObject({ outgoing: true, text: "Approved." });
   });
 

@@ -1,0 +1,244 @@
+import { generateText, type LanguageModel, Output } from "ai";
+import { z } from "zod";
+import type { Choice, Person, RuleAction } from "../db/schema";
+import { calendar, fromLocal, matchWeekday } from "./clock";
+import { asEmails, clip, quote, untrusted, type Writer, writingGuide } from "./prompt";
+
+type Mail = { from: Person; sentAt: Date; outgoing: boolean; text: string };
+type Conversation = { subject: string; messages: Mail[] };
+
+/** The reason comes first, so the model thinks about exceptions before it decides. */
+const judged = z.object({ number: z.number(), why: z.string(), applies: z.boolean() });
+const howToJudge =
+  'Give "number", then "why" in at most 12 words, then "applies". Check exceptions such as "unless", "except" and "only if" first: when the exception is true, "applies" is false.';
+
+const prepared = z.object({
+  lane: z.enum(["reply", "waiting", "read", "rest"]),
+  ask: z.string().nullable(),
+  summary: z.string(),
+  dueSaid: z.string().nullable(),
+  dueAt: z.string().nullable(),
+  choices: z.array(
+    z.object({ label: z.string(), clash: z.string().nullable(), reply: z.string() }),
+  ),
+  rules: z.array(judged),
+});
+
+// Written out in the prompt because many local models never see descriptions inside a JSON schema.
+const guide = `Answer in JSON with these keys:
+
+lane: who has to act next.
+- "reply": the user does. Someone asks them a question, wants a decision, or needs something done. Also when the user's own latest email promises to do something they have not done yet.
+- "waiting": someone else does. The latest email is written by the user and asks for something.
+- "read": nobody. Personal mail, bookings, receipts, statements, alerts and notes worth knowing.
+- "rest": nobody. Newsletters, digests, promotions, marketing.
+
+ask: for "reply", what the user must do, as a short instruction of at most 9 words that starts with a verb and names the decision itself, like "Approve the $10,500 budget" or "Pick a date for the team dinner". Never just "Reply to" someone. For "waiting", who and what, like "Waiting on Nadia for the draft". Otherwise null.
+summary: one or two plain sentences with the key facts. Speak to the user as "you".
+dueSaid: the exact words that give the deadline or promised time, like "by Thursday 5pm", or null if there is none.
+dueAt: that time, as YYYY-MM-DDTHH:MM, or YYYY-MM-DD when no time is given. Look weekdays up in the calendar. Null if dueSaid is null.
+choices: only for "reply" when someone is waiting for an answer, otherwise []. Two or three different decisions the user could make, most likely first. "label" is the decision in at most 4 words, like "Approve it". "clash": compare it with each fact about the user first. If it goes against one, say which, like "away 3 to 9 May". Otherwise null. "reply" is the complete email that carries it out, with greeting and sign-off.
+rules: one entry for each of the user's rules that could be about this conversation, otherwise []. ${howToJudge}`;
+
+/** Reads a conversation the way an assistant would: what it wants, by when, and possible answers. */
+export async function prepareConversation(
+  model: LanguageModel,
+  conversation: Conversation,
+  me: Writer,
+  rules: string[] = [],
+  now = new Date(),
+) {
+  const { output } = await generateText({
+    model,
+    reasoning: "none",
+    temperature: 0,
+    maxOutputTokens: 1500,
+    output: Output.object({ schema: prepared }),
+    instructions: [
+      `You prepare email for ${me.name} <${me.address}>, called "the user". ${untrusted}`,
+      guide,
+      `For the replies:\n${writingGuide(me)}`,
+      rules.length > 0 &&
+        `The user's rules:\n${rules.map((text, i) => `${i + 1}. ${text}`).join("\n")}`,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    prompt: `${calendar(now, me.timeZone)}\nSubject: ${quote(conversation.subject)}\n${asEmails(conversation.messages, me.timeZone)}${me.about ? `\n\nBefore you answer, check every choice against what the user told you about themselves, and fill in "clash" where it conflicts:\n${me.about}` : ""}`,
+  });
+  const sentAt = conversation.messages.at(-1)?.sentAt ?? now;
+  return tidyPrepared(output, { ruleCount: rules.length, timeZone: me.timeZone, sentAt });
+}
+
+const nothing = /^(none|null|no|n\/a)\.?$/i;
+const applying = (list: z.infer<typeof judged>[], count: number) =>
+  [...new Set(list.filter((j) => j.applies).map((j) => j.number))].filter(
+    (n) => Number.isInteger(n) && n > 0 && n <= count,
+  );
+
+/** Models do not always follow the format to the letter. */
+export function tidyPrepared(
+  raw: z.infer<typeof prepared>,
+  {
+    ruleCount = 0,
+    timeZone = "UTC",
+    sentAt = new Date(),
+  }: { ruleCount?: number; timeZone?: string; sentAt?: Date } = {},
+) {
+  const acts = raw.lane === "reply" || raw.lane === "waiting";
+  const due = acts && raw.dueAt ? fromLocal(raw.dueAt, timeZone) : null;
+  const wanted = raw.ask?.trim() ?? "";
+  const labels = new Set<string>();
+  const choices: Choice[] = [];
+  for (const { label, clash, reply } of raw.lane === "reply" ? raw.choices : []) {
+    const name = label.trim().slice(0, 40);
+    const text = reply.trim();
+    if (clash?.trim() && !nothing.test(clash.trim())) continue;
+    if (!name || !text || labels.has(name.toLowerCase()) || choices.length === 3) continue;
+    labels.add(name.toLowerCase());
+    choices.push({ label: name, text });
+  }
+  return {
+    lane: raw.lane,
+    ask: acts && wanted && !nothing.test(wanted) ? wanted.slice(0, 90) : null,
+    summary: raw.summary.trim(),
+    dueAt: due && matchWeekday(due, raw.dueSaid ?? "", sentAt, timeZone),
+    choices,
+    rules: applying(raw.rules, ruleCount),
+  };
+}
+
+export async function writeNudge(
+  model: LanguageModel,
+  conversation: Conversation,
+  me: Writer,
+  now = new Date(),
+) {
+  const { text } = await generateText({
+    model,
+    reasoning: "none",
+    maxOutputTokens: 300,
+    instructions: `The user wrote the last email in this conversation and has had no answer. Write a short, friendly follow-up that names what they are waiting for and makes it easy to answer. Two or three sentences plus greeting and sign-off. Only the body. ${untrusted}\n\n${writingGuide(me)}`,
+    prompt: `${calendar(now, me.timeZone)}\nSubject: ${quote(conversation.subject)}\n${asEmails(conversation.messages, me.timeZone)}`,
+  });
+  return text.trim();
+}
+
+/** Describes how someone writes, from mail they sent. */
+export async function learnStyle(model: LanguageModel, name: string, sent: string[]) {
+  const { text } = await generateText({
+    model,
+    reasoning: "none",
+    maxOutputTokens: 250,
+    instructions: `Describe how ${name} writes email, so someone else could write in the same way. Cover greeting, sign-off, length, formality and habits, and how it changes between work and family if you can tell. At most 5 short plain sentences starting with "You". Describe the style only: no names, facts or subjects from the emails. ${untrusted}`,
+    prompt: sent.map((mail) => `<email>\n${quote(clip(mail, 1200))}\n</email>`).join("\n"),
+  });
+  return text.trim().slice(0, 1200);
+}
+
+const compiled = z.object({
+  understood: z.boolean(),
+  problem: z.string().nullable(),
+  sender: z.string().nullable(),
+  markDone: z.boolean(),
+  lane: z.enum(["reply", "waiting", "read", "rest"]).nullable(),
+  star: z.boolean(),
+  label: z.string().nullable(),
+});
+
+export class RuleProblem extends Error {}
+
+/** Turns "archive build failures" into something that can run. */
+export async function compileRule(model: LanguageModel, text: string, senders: Person[]) {
+  const { output } = await generateText({
+    model,
+    reasoning: "none",
+    temperature: 0,
+    output: Output.object({ schema: compiled }),
+    instructions: `The user describes a rule for their email. Say what it does, in JSON with these keys:
+
+understood: true if it names any kind of mail and something to do with it. Conditions about what an email says are fine, like "unless something failed". Every email will be read and judged later, so never ask how to recognise it.
+problem: null when understood, otherwise one short plain sentence that says what is missing.
+sender: when the rule is simply about everything from one person or company in the list below, their address. Null when there is any other condition, or when it is about a kind of mail.
+markDone: true for archive, hide, skip, clear, get rid of, or mark done.
+lane: "reply", "waiting", "read" or "rest" if mail should move there, otherwise null. Newsletters and unimportant mail go to "rest".
+star: true if it should be starred, flagged or marked important.
+label: a label to add, or null.
+
+Rules cannot send, reply, forward or delete. If the user asks for that, understood is false and problem says so.
+
+Senders:
+${senders.map((s) => `${s.name} <${s.address}>`).join("\n")}`,
+    prompt: text,
+  });
+  const action: RuleAction = {
+    ...(output.markDone && { status: "done" as const }),
+    ...(output.lane && { lane: output.lane }),
+    ...(output.star && { starred: true as const }),
+    ...(output.label?.trim() && { label: output.label.trim().slice(0, 40) }),
+  };
+  if (!output.understood || !Object.keys(action).length)
+    throw new RuleProblem(
+      output.problem?.trim() || "Say which mail this is about and what should happen to it.",
+    );
+  const sender = output.sender?.toLowerCase();
+  const known = senders.find((s) => sender?.includes(s.address.toLowerCase()));
+  return { text, fromAddress: known?.address ?? null, action };
+}
+
+export async function matchRule(
+  model: LanguageModel,
+  text: string,
+  mails: { from: Person; subject: string; gist: string }[],
+) {
+  if (!mails.length) return [];
+  const { output } = await generateText({
+    model,
+    reasoning: "none",
+    temperature: 0,
+    output: Output.object({ schema: z.object({ emails: z.array(judged) }) }),
+    instructions: `Which emails does this rule cover? Rule: "${text}". Answer in JSON with "emails": one entry for each email the rule could be about, [] if none. ${howToJudge} ${untrusted}`,
+    prompt: mails
+      .map(
+        (m, i) =>
+          `<email number="${i + 1}" from="${quote(m.from.name)}" subject="${quote(m.subject)}">${quote(clip(m.gist, 200))}</email>`,
+      )
+      .join("\n"),
+  });
+  return applying(output.emails, mails.length).map((n) => n - 1);
+}
+
+/** Fills in a new message from one line, like "ask Omar for the March numbers". */
+export async function composeMessage(
+  model: LanguageModel,
+  instruction: string,
+  me: Writer,
+  contacts: Person[],
+  now = new Date(),
+) {
+  const { output } = await generateText({
+    model,
+    reasoning: "none",
+    maxOutputTokens: 900,
+    output: Output.object({
+      schema: z.object({ to: z.array(z.string()), subject: z.string(), body: z.string() }),
+    }),
+    instructions: `The user describes an email they want to send. Write it, in JSON with these keys:
+to: addresses of the people it is for, chosen only from the contacts below or written in the request. [] if unclear.
+subject: at most 8 words.
+body: the complete email with greeting and sign-off.
+
+${writingGuide(me)}
+
+Contacts:
+${contacts.map((c) => `${c.name} <${c.address}>`).join("\n")}`,
+    prompt: `${calendar(now, me.timeZone)}\n${instruction}`,
+  });
+  // Addresses must come from the user or their contacts, never from the model's imagination.
+  const to = output.to.flatMap((raw) => {
+    const address = (raw.match(/[^\s<>]+@[^\s<>]+/)?.[0] ?? "").toLowerCase();
+    const known = contacts.find((c) => c.address.toLowerCase() === address);
+    if (known) return [known];
+    return address && instruction.toLowerCase().includes(address) ? [{ name: "", address }] : [];
+  });
+  return { to, subject: output.subject.trim(), text: output.body.trim() };
+}
