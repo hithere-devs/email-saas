@@ -1,0 +1,253 @@
+import { and, desc, eq, inArray, lt, lte, sql } from "drizzle-orm";
+import type { Db } from "../db";
+import { mailbox, message, outgoing, type Person, thread, tracking } from "../db/schema";
+import { env } from "../env";
+import { ownedBy } from "./access";
+import { htmlToText, toSnippet } from "./html";
+import { type MailProvider, providerFor } from "./providers";
+import { sortByRules } from "./rules";
+import { startTracking } from "./tracking";
+
+export const UNDO_SECONDS = 10;
+
+export type DraftInput = {
+  id: string;
+  mailboxId: string;
+  threadId?: string | null;
+  to: Person[];
+  cc: Person[];
+  bcc: Person[];
+  subject: string;
+  html: string;
+  track: boolean;
+};
+
+/** Creates or updates a draft. The browser picks the ID, so retries never make duplicates. */
+export async function saveDraft(db: Db, userId: string, input: DraftInput) {
+  const { id, mailboxId, threadId = null, ...content } = input;
+  const [box] = await db
+    .select({ id: mailbox.id })
+    .from(mailbox)
+    .where(and(eq(mailbox.id, mailboxId), eq(mailbox.userId, userId)));
+  if (!box) return null;
+  if (threadId) {
+    const [owned] = await db
+      .select({ id: thread.id })
+      .from(thread)
+      .where(and(eq(thread.id, threadId), eq(thread.mailboxId, mailboxId)));
+    if (!owned) return null;
+  }
+  const [saved] = await db
+    .insert(outgoing)
+    .values({ id, mailboxId, threadId, ...content })
+    .onConflictDoUpdate({
+      target: outgoing.id,
+      set: { ...content, status: "draft", error: null, updatedAt: new Date() },
+      setWhere: and(
+        eq(outgoing.mailboxId, mailboxId),
+        inArray(outgoing.status, ["draft", "failed"]),
+      ),
+    })
+    .returning();
+  return saved ?? null;
+}
+
+export async function queueDraft(db: Db, userId: string, id: string, sendAt?: Date) {
+  const [queued] = await db
+    .update(outgoing)
+    .set({
+      status: "queued",
+      error: null,
+      sendAt: sendAt ?? new Date(Date.now() + UNDO_SECONDS * 1000),
+    })
+    .where(
+      and(
+        eq(outgoing.id, id),
+        ownedBy(db, userId, outgoing.mailboxId),
+        inArray(outgoing.status, ["draft", "failed"]),
+      ),
+    )
+    .returning();
+  return queued ?? null;
+}
+
+/** Pulls mail back while it is still waiting. Returns null once it is on its way. */
+export async function cancelQueued(db: Db, userId: string, id: string) {
+  const [draft] = await db
+    .update(outgoing)
+    .set({ status: "draft", sendAt: null })
+    .where(
+      and(
+        eq(outgoing.id, id),
+        ownedBy(db, userId, outgoing.mailboxId),
+        eq(outgoing.status, "queued"),
+      ),
+    )
+    .returning();
+  return draft ?? null;
+}
+
+export async function discardDraft(db: Db, userId: string, id: string) {
+  const [gone] = await db
+    .delete(outgoing)
+    .where(
+      and(
+        eq(outgoing.id, id),
+        ownedBy(db, userId, outgoing.mailboxId),
+        inArray(outgoing.status, ["draft", "failed"]),
+      ),
+    )
+    .returning();
+  return gone ?? null;
+}
+
+export async function listOutgoing(db: Db, userId: string) {
+  return db
+    .select()
+    .from(outgoing)
+    .where(
+      and(
+        ownedBy(db, userId, outgoing.mailboxId),
+        inArray(outgoing.status, ["draft", "queued", "sending", "failed"]),
+      ),
+    )
+    .orderBy(desc(outgoing.updatedAt))
+    .limit(100);
+}
+
+type Row = typeof outgoing.$inferSelect;
+
+/** Files sent mail in its thread, then moves the thread to Waiting or Done. */
+async function recordSent(db: Db, row: Row, me: Person, trackingToken: string | null) {
+  const now = new Date();
+  const text = htmlToText(row.html);
+  const sorted = sortByRules({
+    text,
+    from: me,
+    to: row.to,
+    outgoing: true,
+    myAddress: me.address,
+  });
+  const waiting = sorted.lane === "waiting";
+  const next = {
+    snippet: toSnippet(text),
+    lastMessageAt: now,
+    hasOutgoing: true,
+    unread: false,
+    snoozedUntil: null,
+    status: waiting ? ("inbox" as const) : ("done" as const),
+    lane: sorted.lane,
+    ask: sorted.ask,
+    dueAt: null,
+    preparedReply: null,
+    sortedBy: "rules" as const,
+  };
+  await db.transaction(async (tx) => {
+    let threadId = row.threadId;
+    if (threadId) {
+      await tx
+        .update(thread)
+        .set({ ...next, messageCount: sql`${thread.messageCount} + 1` })
+        .where(eq(thread.id, threadId));
+    } else {
+      const [created] = await tx
+        .insert(thread)
+        .values({
+          mailboxId: row.mailboxId,
+          subject: row.subject || "No subject",
+          people: row.to,
+          ...next,
+        })
+        .returning({ id: thread.id });
+      threadId = created?.id ?? null;
+    }
+    if (!threadId) throw new Error("Thread missing after send.");
+    const [saved] = await tx
+      .insert(message)
+      .values({
+        threadId,
+        subject: row.subject || "No subject",
+        from: me,
+        to: row.to,
+        cc: row.cc,
+        sentAt: now,
+        outgoing: true,
+        // The copy kept here is the original, without tracking links.
+        html: row.html,
+        text,
+      })
+      .returning({ id: message.id });
+    if (trackingToken && saved) {
+      await tx
+        .update(tracking)
+        .set({ messageId: saved.id })
+        .where(eq(tracking.token, trackingToken));
+    }
+    await tx
+      .update(outgoing)
+      .set({ status: "sent", threadId, updatedAt: now })
+      .where(eq(outgoing.id, row.id));
+  });
+}
+
+/**
+ * Sends everything that is due. Each row is claimed first, so two workers never send the same mail.
+ * If a worker stops mid-send we cannot know whether it left, so we say so instead of sending twice.
+ */
+export async function sendDue(
+  db: Db,
+  providers: (kind: string) => MailProvider = providerFor,
+): Promise<number> {
+  await db
+    .update(outgoing)
+    .set({
+      status: "failed",
+      error: "Sending was interrupted. Check with the recipient before sending again.",
+    })
+    .where(
+      and(
+        eq(outgoing.status, "sending"),
+        lt(outgoing.claimedAt, new Date(Date.now() - 5 * 60_000)),
+      ),
+    );
+
+  const due = db
+    .select({ id: outgoing.id })
+    .from(outgoing)
+    .where(and(eq(outgoing.status, "queued"), lte(outgoing.sendAt, new Date())))
+    .limit(10)
+    .for("update", { skipLocked: true });
+  const claimed = await db
+    .update(outgoing)
+    .set({ status: "sending", claimedAt: new Date() })
+    .where(inArray(outgoing.id, due))
+    .returning();
+
+  for (const row of claimed) {
+    const [box] = await db.select().from(mailbox).where(eq(mailbox.id, row.mailboxId));
+    if (!box) continue;
+    const me = { name: box.name, address: box.address };
+    let tracked: Awaited<ReturnType<typeof startTracking>> | null = null;
+    try {
+      if (row.track) tracked = await startTracking(db, box.id, row.html, env().APP_URL);
+      await providers(box.provider).send({
+        ...row,
+        from: me,
+        html: tracked?.html ?? row.html,
+        text: htmlToText(row.html),
+      });
+    } catch (error) {
+      if (tracked) await db.delete(tracking).where(eq(tracking.token, tracked.token));
+      await db
+        .update(outgoing)
+        .set({
+          status: "failed",
+          error: error instanceof Error ? error.message : "The mail service refused it.",
+        })
+        .where(eq(outgoing.id, row.id));
+      continue;
+    }
+    await recordSent(db, row, me, tracked?.token ?? null);
+  }
+  return claimed.length;
+}

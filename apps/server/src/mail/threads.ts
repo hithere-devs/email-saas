@@ -1,0 +1,191 @@
+import { and, asc, desc, eq, gt, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import type { Db } from "../db";
+import { attachment, type Lane, message, outgoing, thread } from "../db/schema";
+import { ownedBy } from "./access";
+import { trackingFor } from "./tracking";
+
+export const laneViews = ["reply", "waiting", "read", "rest"] as const;
+export const threadViews = [...laneViews, "snoozed", "starred", "sent", "done", "trash"] as const;
+export type ThreadView = (typeof threadViews)[number];
+
+const PAGE = 50;
+const isLane = (view: ThreadView): view is Lane => (laneViews as readonly string[]).includes(view);
+const awake = () => or(isNull(thread.snoozedUntil), lte(thread.snoozedUntil, new Date())) as SQL;
+
+function inView(view: ThreadView): SQL | undefined {
+  if (isLane(view)) return and(eq(thread.status, "inbox"), eq(thread.lane, view), awake());
+  if (view === "snoozed")
+    return and(eq(thread.status, "inbox"), gt(thread.snoozedUntil, new Date()));
+  if (view === "starred") return and(eq(thread.starred, true), sql`${thread.status} <> 'trash'`);
+  if (view === "sent") return and(eq(thread.hasOutgoing, true), sql`${thread.status} <> 'trash'`);
+  return eq(thread.status, view);
+}
+
+export const threadRow = {
+  id: thread.id,
+  mailboxId: thread.mailboxId,
+  subject: thread.subject,
+  snippet: thread.snippet,
+  people: thread.people,
+  messageCount: thread.messageCount,
+  lastMessageAt: thread.lastMessageAt,
+  hasAttachments: thread.hasAttachments,
+  status: thread.status,
+  unread: thread.unread,
+  starred: thread.starred,
+  snoozedUntil: thread.snoozedUntil,
+  labels: thread.labels,
+  lane: thread.lane,
+  ask: thread.ask,
+  dueAt: thread.dueAt,
+  summary: thread.summary,
+  hasPreparedReply: sql<boolean>`${thread.preparedReply} is not null`,
+  /**
+   * When someone last opened tracked mail in this thread.
+   * Names are written out because Drizzle drops table names from single-table selects.
+   */
+  seenAt: sql<Date | null>`(
+    select max(tr.last_opened_at) from tracking tr
+    inner join message m on m.id = tr.message_id
+    where m.thread_id = "thread"."id"
+  )`.mapWith((value) => (value ? new Date(value) : null)),
+};
+
+export type Cursor = { at: Date; id: string };
+
+export async function listThreads(
+  db: Db,
+  userId: string,
+  { view, cursor, mailboxId }: { view: ThreadView; cursor?: Cursor | null; mailboxId?: string },
+) {
+  const rows = await db
+    .select(threadRow)
+    .from(thread)
+    .where(
+      and(
+        ownedBy(db, userId, thread.mailboxId),
+        mailboxId ? eq(thread.mailboxId, mailboxId) : undefined,
+        inView(view),
+        cursor
+          ? sql`(${thread.lastMessageAt}, ${thread.id}) < (${cursor.at.toISOString()}::timestamptz, ${cursor.id})`
+          : undefined,
+      ),
+    )
+    .orderBy(desc(thread.lastMessageAt), desc(thread.id))
+    .limit(PAGE + 1);
+  const threads = rows.slice(0, PAGE);
+  const last = threads.at(-1);
+  return {
+    threads,
+    nextCursor: rows.length > PAGE && last ? { at: last.lastMessageAt, id: last.id } : null,
+  };
+}
+
+export async function countThreads(db: Db, userId: string) {
+  const rows = await db
+    .select({
+      lane: thread.lane,
+      total: sql<number>`count(*)::int`,
+      unread: sql<number>`(count(*) filter (where ${thread.unread}))::int`,
+    })
+    .from(thread)
+    .where(and(ownedBy(db, userId, thread.mailboxId), eq(thread.status, "inbox"), awake()))
+    .groupBy(thread.lane);
+  const counts = Object.fromEntries(
+    laneViews.map((lane) => [lane, { total: 0, unread: 0 }]),
+  ) as Record<Lane, { total: number; unread: number }>;
+  for (const { lane, total, unread } of rows) counts[lane] = { total, unread };
+  return counts;
+}
+
+export async function getThread(db: Db, userId: string, id: string) {
+  const [found] = await db
+    .select()
+    .from(thread)
+    .where(and(eq(thread.id, id), ownedBy(db, userId, thread.mailboxId)));
+  if (!found) return null;
+  const messages = await db
+    .select({
+      id: message.id,
+      subject: message.subject,
+      from: message.from,
+      to: message.to,
+      cc: message.cc,
+      sentAt: message.sentAt,
+      outgoing: message.outgoing,
+      html: message.html,
+      text: message.text,
+      unsubscribeUrl: message.unsubscribeUrl,
+    })
+    .from(message)
+    .where(eq(message.threadId, id))
+    .orderBy(asc(message.sentAt));
+  const files = messages.length
+    ? await db
+        .select()
+        .from(attachment)
+        .where(
+          inArray(
+            attachment.messageId,
+            messages.map((m) => m.id),
+          ),
+        )
+    : [];
+  const tracked = await trackingFor(
+    db,
+    messages.map((m) => m.id),
+  );
+  const [draft] = await db
+    .select()
+    .from(outgoing)
+    .where(and(eq(outgoing.threadId, id), inArray(outgoing.status, ["draft", "failed"])))
+    .orderBy(desc(outgoing.updatedAt))
+    .limit(1);
+  return {
+    ...found,
+    draft: draft ?? null,
+    messages: messages.map((m) => ({
+      ...m,
+      attachments: files.filter((file) => file.messageId === m.id),
+      tracking: tracked.find((t) => t.messageId === m.id) ?? null,
+    })),
+  };
+}
+
+export type ThreadPatch = Partial<
+  Pick<
+    typeof thread.$inferSelect,
+    "status" | "unread" | "starred" | "snoozedUntil" | "lane" | "labels"
+  >
+>;
+
+/** Applies a change and returns the earlier values, which is what Undo sends back. */
+export async function updateThreads(db: Db, userId: string, ids: string[], patch: ThreadPatch) {
+  return db.transaction(async (tx) => {
+    const before = await tx
+      .select({
+        id: thread.id,
+        status: thread.status,
+        unread: thread.unread,
+        starred: thread.starred,
+        snoozedUntil: thread.snoozedUntil,
+        lane: thread.lane,
+        labels: thread.labels,
+      })
+      .from(thread)
+      .where(and(inArray(thread.id, ids), ownedBy(tx as unknown as Db, userId, thread.mailboxId)))
+      .for("update");
+    if (before.length) {
+      await tx
+        .update(thread)
+        .set({ ...patch, ...(patch.lane && { sortedBy: "person" as const }) })
+        .where(
+          inArray(
+            thread.id,
+            before.map((t) => t.id),
+          ),
+        );
+    }
+    return before;
+  });
+}

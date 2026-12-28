@@ -1,0 +1,267 @@
+@import "tailwindcss";
+@import "@fontsource-variable/mona-sans/wdth.css";
+
+/*
+ * Inland-letter blue: the pale sheet, the deep printing ink and the cancel-stamp crimson.
+ * Crimson means one thing only: this needs you.
+ */
+:root {
+  color-scheme: light dark;
+  --frame: light-dark(#d3e1f0, #0d1730);
+  --sheet: light-dark(#f8fbfe, #15223f);
+  --hover: light-dark(#e9f1f9, #1c2c4f);
+  --chosen: light-dark(#dce8f4, #243762);
+  --line: light-dark(#c3d3e5, #2b3e66);
+  --ink: light-dark(#13203b, #e4edf8);
+  --faded: light-dark(#495a77, #a3b5d0);
+  --stamp: light-dark(#b0164a, #ff86a5);
+  --on-stamp: light-dark(#ffffff, #2b0713);
+  --gold: light-dark(#8a5a00, #f3bd4a);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-white: #fff;
+  --color-frame: var(--frame);
+  --color-sheet: var(--sheet);
+  --color-hover: var(--hover);
+  --color-chosen: var(--chosen);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-faded: var(--faded);
+  --color-stamp: var(--stamp);
+  --color-on-stamp: var(--on-stamp);
+  --color-gold: var(--gold);
+  --font-sans: "Mona Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --radius-*: initial;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+  --radius-full: 999px;
+  --shadow-lift: 0 1px 2px rgb(10 25 60 / 0.12), 0 12px 32px -8px rgb(10 25 60 / 0.28);
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+  html {
+    background: var(--frame);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    min-height: 100dvh;
+  }
+  button,
+  [role="button"],
+  [role="menuitem"] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--ink);
+    color: var(--sheet);
+  }
+}
+
+/* One typeface, used at three widths: narrow for facts, normal for reading, wide for headlines. */
+@utility narrow {
+  font-stretch: 80%;
+  font-variant-numeric: tabular-nums;
+}
+@utility wide {
+  font-stretch: 118%;
+  letter-spacing: -0.025em;
+}
+
+@layer components {
+  .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    height: 2.25rem;
+    padding-inline: 0.875rem;
+    border-radius: var(--radius-md);
+    font-size: 0.875rem;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background-color 120ms;
+  }
+  .button:disabled {
+    opacity: 0.55;
+  }
+  .button-ink {
+    background: var(--ink);
+    color: var(--sheet);
+  }
+  .button-ink:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--ink) 86%, var(--frame));
+  }
+  .button-line {
+    border: 1px solid var(--line);
+    background: var(--sheet);
+  }
+  .button-quiet {
+    font-weight: 500;
+    color: var(--faded);
+  }
+  .button-line:hover:not(:disabled),
+  .button-quiet:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .icon-button {
+    display: inline-grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--radius-md);
+    color: var(--faded);
+    transition: background-color 120ms;
+  }
+  .icon-button:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .field {
+    width: 100%;
+    height: 2.75rem;
+    padding-inline: 0.875rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--sheet);
+    font-size: 1rem;
+  }
+  .popup {
+    min-width: 13rem;
+    padding: 0.375rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--sheet);
+    color: var(--ink);
+    box-shadow: var(--shadow-lift);
+    outline: none;
+  }
+  .popup-item {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    width: 100%;
+    padding: 0.5rem 0.625rem;
+    border-radius: var(--radius-md);
+    font-size: 0.875rem;
+    text-align: left;
+    outline: none;
+  }
+  .popup-item[data-highlighted],
+  .popup-item[data-selected="true"],
+  button.popup-item:hover {
+    background: var(--hover);
+  }
+  .key {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    padding-inline: 0.3rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    color: var(--faded);
+  }
+
+  /* Plain mail and the editor share one reading style. */
+  .letter {
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  .letter > * + * {
+    margin-top: 0.75em;
+  }
+  .letter ul,
+  .letter ol {
+    padding-left: 1.4em;
+  }
+  .letter ul {
+    list-style: disc;
+  }
+  .letter ol {
+    list-style: decimal;
+  }
+  .letter a {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .letter code {
+    font-size: 0.9em;
+    background: var(--hover);
+    padding: 0.1em 0.35em;
+    border-radius: var(--radius-sm);
+  }
+  .letter h1,
+  .letter h2,
+  .letter h3 {
+    font-size: 1.125rem;
+    font-weight: 650;
+  }
+  .letter blockquote {
+    border-left: 2px solid var(--line);
+    padding-left: 0.875rem;
+    color: var(--faded);
+  }
+  .letter td {
+    padding: 0.4rem 1.5rem 0.4rem 0;
+    vertical-align: top;
+  }
+  .letter .is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    color: var(--faded);
+    pointer-events: none;
+  }
+}
+
+/* The one flourish: a postmark lands when a lane is cleared. */
+@keyframes postmark {
+  from {
+    opacity: 0;
+    transform: rotate(-4deg) scale(1.35);
+  }
+  60% {
+    opacity: 1;
+    transform: rotate(-11deg) scale(0.97);
+  }
+}
+.postmark-lands {
+  transform: rotate(-10deg);
+  animation: postmark 420ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}

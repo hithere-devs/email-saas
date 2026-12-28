@@ -1,0 +1,44 @@
+name: CI
+on:
+  push:
+    branches: [main, v2]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  self-host:
+    # Follows the README: build the image, start it with a real Postgres, use it like a person would.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env
+          echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> .env
+          echo "SAMPLE_MAILBOX=1" >> .env
+      - run: docker compose up --build --detach --wait --wait-timeout 120
+      - run: node scripts/smoke.mjs http://localhost:3000
+      - if: failure()
+        run: docker compose logs

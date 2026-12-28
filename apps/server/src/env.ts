@@ -1,0 +1,56 @@
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+
+const blank = (value: unknown) => (value === "" ? undefined : value);
+const optional = z.preprocess(blank, z.string().optional());
+const optionalUrl = z.preprocess(blank, z.url().optional());
+
+const schema = z.object({
+  DATABASE_URL: optional,
+  BETTER_AUTH_SECRET: optional,
+  PORT: z.preprocess(blank, z.coerce.number().int().default(4000)),
+  APP_URL: z.preprocess(blank, z.url().default("http://localhost:3000")),
+  AI_BASE_URL: optionalUrl,
+  AI_MODEL: optional,
+  AI_API_KEY: optional,
+  EMBEDDING_MODEL: optional,
+  EMBEDDING_BASE_URL: optionalUrl,
+  EMBEDDING_API_KEY: optional,
+  SAMPLE_MAILBOX: optional,
+});
+
+export const isProduction = process.env.NODE_ENV === "production";
+
+/** The apps/server folder, both when run from source and from the built bundle. */
+export const serverRoot = join(import.meta.dirname, "..");
+export const dataDir = join(serverRoot, ".data");
+export const webDir = join(serverRoot, "../web/dist");
+
+const envFile = join(serverRoot, "../../.env");
+if (existsSync(envFile)) process.loadEnvFile(envFile);
+
+let cached: z.infer<typeof schema> | undefined;
+export function env() {
+  cached ??= schema.parse(process.env);
+  return cached;
+}
+
+export function sampleMailboxEnabled() {
+  const setting = env().SAMPLE_MAILBOX;
+  return setting ? setting === "1" || setting === "true" : !isProduction;
+}
+
+/** Development gets a generated secret so a fresh clone runs. Production must set one. */
+export function authSecret() {
+  const configured = env().BETTER_AUTH_SECRET;
+  if (configured) return configured;
+  if (isProduction) throw new Error("Set BETTER_AUTH_SECRET before running in production.");
+  const file = join(dataDir, "auth-secret");
+  if (!existsSync(file)) {
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(file, randomBytes(32).toString("base64"), { mode: 0o600 });
+  }
+  return readFileSync(file, "utf8");
+}

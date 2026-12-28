@@ -1,0 +1,65 @@
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  redirect,
+} from "@tanstack/react-router";
+import { authClient } from "@/lib/auth-client";
+import { NotFound, PageError, Root } from "@/pages/root";
+
+async function session() {
+  const { data, error } = await authClient.getSession();
+  if (error) throw new Error("The server did not answer.");
+  return data;
+}
+
+const root = createRootRoute({ component: Root, notFoundComponent: NotFound });
+
+const home = createRoute({
+  getParentRoute: () => root,
+  path: "/",
+  component: lazyRouteComponent(() => import("@/pages/home"), "Home"),
+});
+
+const signIn = createRoute({
+  getParentRoute: () => root,
+  path: "/sign-in",
+  beforeLoad: async () => {
+    if (await session()) throw redirect({ to: "/mail/$place", params: { place: "reply" } });
+  },
+  component: lazyRouteComponent(() => import("@/pages/sign-in"), "SignIn"),
+});
+
+/** Checks who is signed in once, then stays mounted while people move between conversations. */
+const mail = createRoute({
+  getParentRoute: () => root,
+  path: "/mail",
+  loader: async () => {
+    const found = await session();
+    if (!found) throw redirect({ to: "/sign-in" });
+    return { user: found.user };
+  },
+  staleTime: Number.POSITIVE_INFINITY,
+  component: lazyRouteComponent(() => import("@/pages/mail"), "Mail"),
+});
+const mailIndex = createRoute({
+  getParentRoute: () => mail,
+  path: "/",
+  beforeLoad: () => {
+    throw redirect({ to: "/mail/$place", params: { place: "reply" }, replace: true });
+  },
+});
+const mailPlace = createRoute({ getParentRoute: () => mail, path: "$place" });
+const mailThread = createRoute({ getParentRoute: () => mail, path: "$place/$threadId" });
+
+export const router = createRouter({
+  routeTree: root.addChildren([home, signIn, mail.addChildren([mailIndex, mailPlace, mailThread])]),
+  defaultErrorComponent: PageError,
+});
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof router;
+  }
+}

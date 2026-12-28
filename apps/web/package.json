@@ -1,0 +1,45 @@
+{
+  "name": "@hithere/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.10.0",
+    "@fontsource-variable/mona-sans": "^6.0.1",
+    "@phosphor-icons/react": "^2.1.10",
+    "@tanstack/react-query": "^5.108.11",
+    "@tanstack/react-router": "^1.172.1",
+    "@tiptap/extension-placeholder": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "@trpc/client": "^11.37.2",
+    "@trpc/tanstack-react-query": "^11.37.2",
+    "better-auth": "^1.7.32",
+    "clsx": "^2.1.1",
+    "cmdk": "^1.1.1",
+    "date-fns": "^4.4.0",
+    "dompurify": "^3.5.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sonner": "^2.0.8",
+    "superjson": "^2.2.7"
+  },
+  "devDependencies": {
+    "@hithere/server": "workspace:*",
+    "@tailwindcss/vite": "^4.3.5",
+    "@trpc/server": "^11.37.2",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "jsdom": "^31.3.0",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
