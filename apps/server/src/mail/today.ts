@@ -1,12 +1,12 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { mailbox, message, type Person, thread } from "../db/schema";
-import { inView } from "./access";
+import { boxesFor, findMailbox, inView, may } from "./access";
 import { toRead } from "./autopilot-rules";
 import { signatureHtml, textToHtml } from "./html";
 import { getNotices } from "./notices";
 import { queueDraft, saveDraft } from "./outbox";
-import { threadRow } from "./threads";
+import { rowFor } from "./threads";
 
 type Latest = { from: Person; to: Person[]; cc: Person[]; outgoing: boolean };
 
@@ -83,7 +83,8 @@ export async function getToday(
     thread.mailboxId,
     db.select({ id: mailbox.id }).from(mailbox).where(eq(mailbox.autopilotOn, false)),
   );
-  const columns = { ...threadRow, choices: thread.choices };
+  const row = rowFor(userId);
+  const columns = { ...row, choices: thread.choices };
   const [notices, decisions, followUps, skim, boxes] = await Promise.all([
     getNotices(db, userId, mailboxId),
     db
@@ -99,12 +100,12 @@ export async function getToday(
       .orderBy(desc(thread.lastMessageAt))
       .limit(50),
     db
-      .select(threadRow)
+      .select(row)
       .from(thread)
       .where(and(here, inArray(thread.lane, ["read", "rest"])))
       .orderBy(asc(thread.lane), desc(thread.lastMessageAt))
       .limit(100),
-    db.select().from(mailbox).where(eq(mailbox.userId, userId)),
+    boxesFor(db, userId),
   ]);
   const cards = [...decisions, ...followUps];
   const latest = await latestMessages(
@@ -164,18 +165,13 @@ export async function answerThread(
   }: { threadId: string; text: string; track?: boolean; fileIds?: string[]; sendAt?: Date },
 ) {
   const [found] = await db
-    .select({
-      subject: thread.subject,
-      mailboxId: thread.mailboxId,
-      address: mailbox.address,
-      signature: mailbox.signature,
-    })
+    .select({ subject: thread.subject, mailboxId: thread.mailboxId })
     .from(thread)
-    .innerJoin(mailbox, eq(mailbox.id, thread.mailboxId))
-    .where(and(eq(thread.id, threadId), eq(mailbox.userId, userId)));
+    .where(and(eq(thread.id, threadId), may(userId, "answer", thread.mailboxId)));
+  const box = found && (await findMailbox(db, userId, found.mailboxId, "answer"));
   const last = (await latestMessages(db, [threadId])).get(threadId);
-  if (!found || !last) return null;
-  const { to, cc } = replyRecipients(last, found.address);
+  if (!found || !box || !last) return null;
+  const { to, cc } = replyRecipients(last, box.address);
   if (!to.length) return null;
   const id = crypto.randomUUID();
   const saved = await saveDraft(db, userId, {
@@ -186,11 +182,11 @@ export async function answerThread(
     cc,
     bcc: [],
     subject: /^re:/i.test(found.subject) ? found.subject : `Re: ${found.subject}`,
-    html: textToHtml(text) + signatureHtml(found.signature),
+    html: textToHtml(text) + signatureHtml(box.signature),
     track,
     fileIds,
   });
   if (!saved) return null;
   const queued = await queueDraft(db, userId, id, sendAt);
-  return queued?.sendAt ? { id, sendAt: queued.sendAt } : null;
+  return queued && { id, sendAt: queued.leavesAt, held: queued.status === "held" };
 }

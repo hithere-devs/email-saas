@@ -3,7 +3,8 @@ import type { z } from "zod";
 import type { Embedder } from "../ai/model";
 import type { Writer } from "../ai/prompt";
 import type { Db } from "../db";
-import type { AgentAsks, agentTask, mailbox } from "../db/schema";
+import type { AgentAsks, agentTask } from "../db/schema";
+import type { OpenBox } from "../mail/access";
 import type { Preferences } from "../mail/preferences";
 import type { Web } from "./web";
 
@@ -15,7 +16,7 @@ export type Context = {
   userId: string;
   task: Task;
   /** The person's mailboxes, the one new mail leaves from first. */
-  boxes: (typeof mailbox.$inferSelect)[];
+  boxes: OpenBox[];
   me: Writer;
   prefs: Preferences;
   model: LanguageModel;

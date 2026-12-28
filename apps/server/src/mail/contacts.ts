@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "../db";
 import type { Person } from "../db/schema";
+import { boxIds } from "./access";
 
 /** Everyone in the user's conversations, most frequent first. */
 export async function listContacts(db: Db, userId: string, mailboxId?: string): Promise<Person[]> {
@@ -10,10 +11,10 @@ export async function listContacts(db: Db, userId: string, mailboxId?: string): 
     inner join thread t on t.id = m.thread_id
     inner join mailbox b on b.id = t.mailbox_id
     cross join lateral jsonb_array_elements(jsonb_build_array(m."from") || m."to" || m.cc) p(value)
-    where b.user_id = ${userId}
+    where b.id in ${boxIds(userId, "read")}
       and (${mailboxId ?? null}::text is null or b.id = ${mailboxId ?? null})
       and lower(p.value ->> 'address') not in (
-        select lower(address) from mailbox where user_id = ${userId}
+        select lower(address) from mailbox where id in ${boxIds(userId, "read")}
       )
   ) as people`;
   return db

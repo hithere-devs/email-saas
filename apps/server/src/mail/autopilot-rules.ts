@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { activity, mailbox, type RuleAction, rule, thread, type Undo } from "../db/schema";
-import { inView, ownedBy } from "./access";
+import { findMailbox, inView, may, ownedBy } from "./access";
 import { withDone } from "./threads";
 
 type Thread = typeof thread.$inferSelect;
@@ -36,13 +36,17 @@ export function describeAction(action: RuleAction) {
   return parts.join(", ");
 }
 
+/** Their own rules, and those of a shared mailbox they manage. */
+export const ruleOf = (userId: string) =>
+  or(eq(rule.userId, userId), may(userId, "manage", rule.mailboxId)) as SQL;
+
 export const listRules = (db: Db, userId: string, mailboxId?: string) =>
   db
     .select()
     .from(rule)
     .where(
       and(
-        eq(rule.userId, userId),
+        ruleOf(userId),
         mailboxId ? or(isNull(rule.mailboxId), eq(rule.mailboxId, mailboxId)) : undefined,
       ),
     )
@@ -108,6 +112,10 @@ export async function applySenderRules(db: Db, threadId: string, address: string
   );
 }
 
+/**
+ * Saves a rule. One for a shared mailbox belongs to its owner, because autopilot works there once,
+ * with the owner's rules. Null when they may not make rules for that mailbox.
+ */
 export async function saveRule(
   db: Db,
   userId: string,
@@ -120,9 +128,11 @@ export async function saveRule(
   },
 ) {
   const { applyTo, ...values } = input;
+  const box = input.mailboxId ? await findMailbox(db, userId, input.mailboxId, "manage") : null;
+  if (input.mailboxId && !box) return null;
   const [saved] = await db
     .insert(rule)
-    .values({ userId, ...values })
+    .values({ userId: box?.userId ?? userId, ...values })
     .returning();
   if (!saved) throw new Error("The rule was not saved.");
   if (applyTo.length) {
@@ -132,8 +142,9 @@ export async function saveRule(
       .where(
         and(
           inArray(thread.id, applyTo),
-          ownedBy(db, userId, thread.mailboxId),
-          saved.mailboxId ? eq(thread.mailboxId, saved.mailboxId) : undefined,
+          saved.mailboxId
+            ? eq(thread.mailboxId, saved.mailboxId)
+            : ownedBy(db, userId, thread.mailboxId),
         ),
       );
     for (const { id } of mine) await applyRules(db, id, [saved]);
@@ -165,7 +176,7 @@ export async function undoActivity(db: Db, userId: string, id: string) {
     .from(activity)
     .innerJoin(thread, eq(thread.id, activity.threadId))
     .where(
-      and(eq(activity.id, id), eq(activity.undone, false), ownedBy(db, userId, thread.mailboxId)),
+      and(eq(activity.id, id), eq(activity.undone, false), may(userId, "answer", thread.mailboxId)),
     );
   if (!found) return false;
   if (Object.keys(found.before).length)

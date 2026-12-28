@@ -32,15 +32,17 @@ export type Feature<N extends FeatureName> = { on: boolean; settings: FeatureSet
 export type Features = { [N in FeatureName]: Feature<N> };
 
 /** A value that no longer fits, for example after an update, falls back to its default alone. */
-function complete<N extends FeatureName>(name: N, saved: Record<string, unknown>) {
-  const fields = Object.entries(shapes[name].shape) as [string, z.ZodType][];
+export function fillIn<S extends z.ZodObject>(shape: S, saved: Record<string, unknown>) {
+  const fields = Object.entries(shape.shape) as [string, z.ZodType][];
   return Object.fromEntries(
     fields.map(([key, field]) => {
       const read = field.safeParse(saved[key]);
       return [key, read.success ? read.data : field.parse(undefined)];
     }),
-  ) as FeatureSettings<N>;
+  ) as z.infer<S>;
 }
+const complete = <N extends FeatureName>(name: N, saved: Record<string, unknown>) =>
+  fillIn(shapes[name], saved) as FeatureSettings<N>;
 
 export async function getFeatures(db: Db, userId: string): Promise<Features> {
   const rows = await db.select().from(feature).where(eq(feature.userId, userId));

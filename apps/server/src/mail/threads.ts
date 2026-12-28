@@ -3,13 +3,16 @@ import type { Db } from "../db";
 import {
   attachment,
   type Lane,
+  mailbox,
   message,
   type NoticeState,
   outgoing,
   type ThreadStatus,
+  teamSeen,
   thread,
 } from "../db/schema";
-import { inView, ownedBy } from "./access";
+import { recordStates } from "../features/team/history";
+import { boxesWithOwnMarks, boxIds, inView, may, starredFor, unreadFor, writtenBy } from "./access";
 import { listFiles } from "./files";
 import { trackingFor } from "./tracking";
 
@@ -21,11 +24,11 @@ const PAGE = 50;
 const isLane = (view: ThreadView): view is Lane => (laneViews as readonly string[]).includes(view);
 const awake = () => or(isNull(thread.snoozedUntil), lte(thread.snoozedUntil, new Date())) as SQL;
 
-function inPlace(view: ThreadView): SQL | undefined {
+function inPlace(view: ThreadView, userId: string): SQL | undefined {
   if (isLane(view)) return and(eq(thread.status, "inbox"), eq(thread.lane, view), awake());
   if (view === "snoozed")
     return and(eq(thread.status, "inbox"), gt(thread.snoozedUntil, new Date()));
-  if (view === "starred") return and(eq(thread.starred, true), sql`${thread.status} <> 'trash'`);
+  if (view === "starred") return and(starredFor(userId), sql`${thread.status} <> 'trash'`);
   if (view === "sent") return and(eq(thread.hasOutgoing, true), sql`${thread.status} <> 'trash'`);
   return eq(thread.status, view);
 }
@@ -60,6 +63,16 @@ export const threadRow = {
   )`.mapWith((value) => (value ? new Date(value) : null)),
 };
 
+/** The same for one person: what they read and starred, and who has it in a shared mailbox. */
+export const rowFor = (userId: string) => ({
+  ...threadRow,
+  unread: unreadFor(userId),
+  starred: starredFor(userId),
+  holder: sql<string | null>`(
+    select tc.assigned_to from team_case tc where tc.thread_id = "thread"."id"
+  )`,
+});
+
 export type Cursor = { at: Date; id: string };
 
 export async function listThreads(
@@ -68,12 +81,12 @@ export async function listThreads(
   { view, cursor, mailboxId }: { view: ThreadView; cursor?: Cursor | null; mailboxId?: string },
 ) {
   const rows = await db
-    .select(threadRow)
+    .select(rowFor(userId))
     .from(thread)
     .where(
       and(
         inView(db, userId, mailboxId, thread.mailboxId),
-        inPlace(view),
+        inPlace(view, userId),
         cursor
           ? sql`(${thread.lastMessageAt}, ${thread.id}) < (${cursor.at.toISOString()}::timestamptz, ${cursor.id})`
           : undefined,
@@ -92,7 +105,7 @@ export async function listThreads(
 /** The latest mail in the inbox, for trying a rule out on. */
 export const recentInbox = (db: Db, userId: string, mailboxId?: string) =>
   db
-    .select(threadRow)
+    .select(rowFor(userId))
     .from(thread)
     .where(and(inView(db, userId, mailboxId, thread.mailboxId), eq(thread.status, "inbox")))
     .orderBy(desc(thread.lastMessageAt))
@@ -103,7 +116,7 @@ export async function countThreads(db: Db, userId: string, mailboxId?: string) {
     .select({
       lane: thread.lane,
       total: sql<number>`count(*)::int`,
-      unread: sql<number>`(count(*) filter (where ${thread.unread}))::int`,
+      unread: sql<number>`(count(*) filter (where ${unreadFor(userId)}))::int`,
     })
     .from(thread)
     .where(
@@ -133,11 +146,14 @@ function showInlinePictures(html: string, files: { id: string; contentId: string
 const omitFiles = ({ fileIds: _, ...rest }: typeof outgoing.$inferSelect) => rest;
 
 export async function getThread(db: Db, userId: string, id: string) {
-  const [found] = await db
-    .select()
+  const [row] = await db
+    .select({ thread, unread: unreadFor(userId), starred: starredFor(userId) })
     .from(thread)
-    .where(and(eq(thread.id, id), ownedBy(db, userId, thread.mailboxId)));
-  if (!found) return null;
+    // Joined, so table names stay in place in the parts written as SQL.
+    .innerJoin(mailbox, eq(mailbox.id, thread.mailboxId))
+    .where(and(eq(thread.id, id), may(userId, "read", thread.mailboxId)));
+  if (!row) return null;
+  const found = { ...row.thread, unread: row.unread, starred: row.starred };
   const messages = await db
     .select({
       id: message.id,
@@ -174,7 +190,13 @@ export async function getThread(db: Db, userId: string, id: string) {
   const [draft] = await db
     .select()
     .from(outgoing)
-    .where(and(eq(outgoing.threadId, id), inArray(outgoing.status, ["draft", "failed"])))
+    .where(
+      and(
+        eq(outgoing.threadId, id),
+        inArray(outgoing.status, ["draft", "failed"]),
+        writtenBy(db, userId),
+      ),
+    )
     .orderBy(desc(outgoing.updatedAt))
     .limit(1);
   const { prepareClaimedAt: _claimed, prepareAttempts: _attempts, ...visible } = found;
@@ -223,33 +245,89 @@ export function withDone<P extends { status?: ThreadStatus; unread?: boolean }>(
   return { unread: false, ...patch, toArchive, noticeState };
 }
 
-/** Applies a change and returns the earlier values, which is what Undo sends back. */
+/**
+ * Applies a change and returns the earlier values, which is what Undo sends back. In a shared
+ * mailbox, read and starred can be each person's own, and who can only read changes nothing else.
+ */
 export async function updateThreads(db: Db, userId: string, ids: string[], patch: ThreadPatch) {
+  const ownMarks = await boxesWithOwnMarks(db, userId);
   return db.transaction(async (tx) => {
-    const before = await tx
+    const found = await tx
       .select({
         id: thread.id,
+        mailboxId: thread.mailboxId,
         status: thread.status,
-        unread: thread.unread,
-        starred: thread.starred,
+        unread: unreadFor(userId),
+        starred: starredFor(userId),
         snoozedUntil: thread.snoozedUntil,
         lane: thread.lane,
         labels: thread.labels,
+        lastMessageAt: thread.lastMessageAt,
+        mayFile: sql<boolean>`"thread"."mailbox_id" in ${boxIds(userId, "answer")}`,
       })
       .from(thread)
-      .where(and(inArray(thread.id, ids), ownedBy(tx as unknown as Db, userId, thread.mailboxId)))
-      .for("update");
-    if (before.length) {
+      .innerJoin(mailbox, eq(mailbox.id, thread.mailboxId))
+      .where(and(inArray(thread.id, ids), may(userId, "read", thread.mailboxId)))
+      .for("update", { of: thread });
+
+    const { unread, starred, ...filing } = patch;
+    const marks = {
+      ...(unread !== undefined && { unread }),
+      ...(starred !== undefined && { starred }),
+    };
+    const personal = found.filter((t) => ownMarks.has(t.mailboxId));
+    if (Object.keys(marks).length)
+      for (const t of personal)
+        await mark(tx as unknown as Db, userId, t.id, { ...marks, lastMessageAt: t.lastMessageAt });
+
+    const change = async (rows: typeof found, set: ThreadPatch) => {
+      if (!rows.length || !Object.keys(set).length) return;
       await tx
         .update(thread)
-        .set({ ...withDone(patch), ...(patch.lane && { sortedBy: "person" as const }) })
+        .set({ ...withDone(set), ...(set.lane && { sortedBy: "person" as const }) })
         .where(
           inArray(
             thread.id,
-            before.map((t) => t.id),
+            rows.map((t) => t.id),
           ),
         );
-    }
-    return before;
+    };
+    const filed = found.filter((t) => t.mayFile);
+    await change(
+      filed.filter((t) => ownMarks.has(t.mailboxId)),
+      filing,
+    );
+    await change(
+      filed.filter((t) => !ownMarks.has(t.mailboxId)),
+      patch,
+    );
+    if (filing.status || filing.lane)
+      await recordStates(tx as unknown as Db, userId, filed, filing);
+
+    return found
+      .filter((t) => t.mayFile || (ownMarks.has(t.mailboxId) && Object.keys(marks).length > 0))
+      .map(({ mailboxId: _, mayFile: __, lastMessageAt: ___, ...before }) => before);
   });
+}
+
+/** Notes for one person that they read or starred a conversation. */
+async function mark(
+  db: Db,
+  userId: string,
+  threadId: string,
+  { unread, starred, lastMessageAt }: { unread?: boolean; starred?: boolean; lastMessageAt: Date },
+) {
+  const set = {
+    // Read up to and including the latest mail, or up to just before it.
+    ...(unread !== undefined && {
+      readAt: unread
+        ? sql`(select max(m.sent_at) - interval '1 millisecond' from message m where m.thread_id = ${threadId} and not m.outgoing)`
+        : lastMessageAt,
+    }),
+    ...(starred !== undefined && { starred }),
+  };
+  await db
+    .insert(teamSeen)
+    .values({ threadId, userId, ...set })
+    .onConflictDoUpdate({ target: [teamSeen.threadId, teamSeen.userId], set });
 }

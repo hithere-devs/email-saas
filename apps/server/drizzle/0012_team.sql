@@ -1,0 +1,123 @@
+CREATE TABLE "team_approval" (
+	"outgoing_id" text PRIMARY KEY NOT NULL,
+	"state" text DEFAULT 'waiting' NOT NULL,
+	"send_at" timestamp with time zone,
+	"decided_by" text,
+	"note" text DEFAULT '' NOT NULL,
+	"asked_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "team_case" (
+	"thread_id" text PRIMARY KEY NOT NULL,
+	"assigned_to" text,
+	"assigned_at" timestamp with time zone,
+	"looked_at" timestamp with time zone,
+	"reminded_at" timestamp with time zone,
+	"escalated_at" timestamp with time zone,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "team_event" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"thread_id" text NOT NULL,
+	"user_id" text,
+	"name" text DEFAULT '' NOT NULL,
+	"deed" text NOT NULL,
+	"detail" text DEFAULT '' NOT NULL,
+	"message_id" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "team_invite" (
+	"id" text PRIMARY KEY NOT NULL,
+	"key_hash" text NOT NULL,
+	"user_id" text NOT NULL,
+	"mailbox_ids" text[] NOT NULL,
+	"role" text NOT NULL,
+	"address" text,
+	"expires_at" timestamp with time zone NOT NULL,
+	"claimed_at" timestamp with time zone,
+	"claimed_by" text,
+	"used_at" timestamp with time zone,
+	"used_by" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "team_member" (
+	"mailbox_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"role" text NOT NULL,
+	"name" text DEFAULT '' NOT NULL,
+	"signature" text DEFAULT '' NOT NULL,
+	"in_combined" boolean DEFAULT true NOT NULL,
+	"takes" boolean DEFAULT true NOT NULL,
+	"hours" jsonb,
+	"away_until" timestamp with time zone,
+	"joined_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "team_member_mailbox_id_user_id_pk" PRIMARY KEY("mailbox_id","user_id")
+);
+--> statement-breakpoint
+CREATE TABLE "team_note" (
+	"id" text PRIMARY KEY NOT NULL,
+	"thread_id" text NOT NULL,
+	"user_id" text,
+	"text" text NOT NULL,
+	"mentions" text[] DEFAULT '{}' NOT NULL,
+	"seen_by" text[] DEFAULT '{}' NOT NULL,
+	"edited_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "team_presence" (
+	"thread_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"doing" text NOT NULL,
+	"at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "team_presence_thread_id_user_id_pk" PRIMARY KEY("thread_id","user_id")
+);
+--> statement-breakpoint
+CREATE TABLE "team_seen" (
+	"thread_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"read_at" timestamp with time zone,
+	"starred" boolean DEFAULT false NOT NULL,
+	CONSTRAINT "team_seen_thread_id_user_id_pk" PRIMARY KEY("thread_id","user_id")
+);
+--> statement-breakpoint
+CREATE TABLE "team_share" (
+	"mailbox_id" text PRIMARY KEY NOT NULL,
+	"settings" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"last_to" text,
+	"hand_since" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+ALTER TABLE "outgoing" ADD COLUMN "user_id" text;--> statement-breakpoint
+ALTER TABLE "team_approval" ADD CONSTRAINT "team_approval_outgoing_id_outgoing_id_fk" FOREIGN KEY ("outgoing_id") REFERENCES "public"."outgoing"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_approval" ADD CONSTRAINT "team_approval_decided_by_user_id_fk" FOREIGN KEY ("decided_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_case" ADD CONSTRAINT "team_case_thread_id_thread_id_fk" FOREIGN KEY ("thread_id") REFERENCES "public"."thread"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_case" ADD CONSTRAINT "team_case_assigned_to_user_id_fk" FOREIGN KEY ("assigned_to") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_event" ADD CONSTRAINT "team_event_thread_id_thread_id_fk" FOREIGN KEY ("thread_id") REFERENCES "public"."thread"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_event" ADD CONSTRAINT "team_event_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_event" ADD CONSTRAINT "team_event_message_id_message_id_fk" FOREIGN KEY ("message_id") REFERENCES "public"."message"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_invite" ADD CONSTRAINT "team_invite_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_invite" ADD CONSTRAINT "team_invite_used_by_user_id_fk" FOREIGN KEY ("used_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_member" ADD CONSTRAINT "team_member_mailbox_id_mailbox_id_fk" FOREIGN KEY ("mailbox_id") REFERENCES "public"."mailbox"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_member" ADD CONSTRAINT "team_member_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_note" ADD CONSTRAINT "team_note_thread_id_thread_id_fk" FOREIGN KEY ("thread_id") REFERENCES "public"."thread"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_note" ADD CONSTRAINT "team_note_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_presence" ADD CONSTRAINT "team_presence_thread_id_thread_id_fk" FOREIGN KEY ("thread_id") REFERENCES "public"."thread"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_presence" ADD CONSTRAINT "team_presence_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_seen" ADD CONSTRAINT "team_seen_thread_id_thread_id_fk" FOREIGN KEY ("thread_id") REFERENCES "public"."thread"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_seen" ADD CONSTRAINT "team_seen_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "team_share" ADD CONSTRAINT "team_share_mailbox_id_mailbox_id_fk" FOREIGN KEY ("mailbox_id") REFERENCES "public"."mailbox"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "team_approval_state_idx" ON "team_approval" USING btree ("state");--> statement-breakpoint
+CREATE INDEX "team_case_person_idx" ON "team_case" USING btree ("assigned_to");--> statement-breakpoint
+CREATE INDEX "team_event_thread_idx" ON "team_event" USING btree ("thread_id","id");--> statement-breakpoint
+CREATE INDEX "team_event_message_idx" ON "team_event" USING btree ("message_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "team_invite_key_idx" ON "team_invite" USING btree ("key_hash");--> statement-breakpoint
+CREATE INDEX "team_invite_user_idx" ON "team_invite" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "team_member_user_idx" ON "team_member" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "team_note_thread_idx" ON "team_note" USING btree ("thread_id","created_at");--> statement-breakpoint
+CREATE INDEX "team_presence_at_idx" ON "team_presence" USING btree ("at");--> statement-breakpoint
+ALTER TABLE "outgoing" ADD CONSTRAINT "outgoing_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;

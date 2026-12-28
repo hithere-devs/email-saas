@@ -6,11 +6,13 @@ import {
   message,
   outgoing,
   type Person,
+  teamApproval,
   thread,
   tracking,
 } from "../db/schema";
+import { afterLeaving, askApproval, beforeLeaving, needsApproval } from "../features/team/leave";
 import { lockMailbox } from "../gmail/sync";
-import { inView, ownedBy } from "./access";
+import { findMailbox, inView, writtenBy } from "./access";
 import { type FileInfo, listFiles, MAX_FILES_BYTES, readFile } from "./files";
 import { htmlToText, toSnippet } from "./html";
 import { getPreferences } from "./preferences";
@@ -42,11 +44,7 @@ export async function saveDraft(db: Db, userId: string, input: DraftInput) {
     throw new TooLarge("Files can be 20 MB together. Remove one, or send a link instead.");
   // Only files that are theirs and still exist go along.
   const content = { ...rest, fileIds: files.map((f) => f.id) };
-  const [box] = await db
-    .select({ id: mailbox.id })
-    .from(mailbox)
-    .where(and(eq(mailbox.id, mailboxId), eq(mailbox.userId, userId)));
-  if (!box) return null;
+  if (!(await findMailbox(db, userId, mailboxId, "answer"))) return null;
   if (threadId) {
     const [owned] = await db
       .select({ id: thread.id })
@@ -56,13 +54,13 @@ export async function saveDraft(db: Db, userId: string, input: DraftInput) {
   }
   const [saved] = await db
     .insert(outgoing)
-    .values({ id, mailboxId, threadId, ...content })
+    .values({ id, mailboxId, threadId, userId, ...content })
     .onConflictDoUpdate({
       target: outgoing.id,
       // A new message may change its sender. A reply stays with the address that got the mail.
       set: { ...content, mailboxId, status: "draft", error: null, updatedAt: new Date() },
       setWhere: and(
-        ownedBy(db, userId, outgoing.mailboxId),
+        writtenBy(db, userId),
         or(eq(outgoing.mailboxId, mailboxId), isNull(outgoing.threadId)),
         sql`${outgoing.threadId} is not distinct from ${threadId}`,
         inArray(outgoing.status, ["draft", "failed"]),
@@ -78,26 +76,33 @@ export async function withFiles<R extends { fileIds: string[] }>(db: Db, userId:
   return { ...rest, files: await listFiles(db, userId, fileIds) };
 }
 
-/** Puts a draft on its way. Without a time it leaves after the undo time the person chose. */
+/**
+ * Puts a draft on its way. Without a time it leaves after the undo time the person chose. In a
+ * shared mailbox it may first need a yes from someone else: then its status is "held".
+ */
 export async function queueDraft(db: Db, userId: string, id: string, sendAt?: Date) {
   const { undoSeconds } = await getPreferences(db, userId);
+  const [draft] = await db
+    .select({ mailboxId: outgoing.mailboxId })
+    .from(outgoing)
+    .where(eq(outgoing.id, id));
+  const held = Boolean(draft && (await needsApproval(db, userId, draft.mailboxId)));
+  const leavesAt = sendAt ?? new Date(Date.now() + undoSeconds * 1000);
   const [queued] = await db
     .update(outgoing)
-    .set({
-      status: "queued",
-      error: null,
-      sendAt: sendAt ?? new Date(Date.now() + undoSeconds * 1000),
-    })
+    .set({ status: held ? "held" : "queued", error: null, sendAt: held ? null : leavesAt })
     .where(
       and(
         eq(outgoing.id, id),
-        ownedBy(db, userId, outgoing.mailboxId),
+        writtenBy(db, userId),
         // Mail that is already waiting can be given another time.
-        inArray(outgoing.status, ["draft", "failed", "queued"]),
+        inArray(outgoing.status, ["draft", "failed", "held", "queued"]),
       ),
     )
     .returning();
-  return queued ?? null;
+  if (!queued) return null;
+  if (held) await askApproval(db, queued, sendAt);
+  return { ...queued, leavesAt };
 }
 
 /** Pulls mail back while it is still waiting. Returns null once it is on its way. */
@@ -106,13 +111,11 @@ export async function cancelQueued(db: Db, userId: string, id: string) {
     .update(outgoing)
     .set({ status: "draft", sendAt: null })
     .where(
-      and(
-        eq(outgoing.id, id),
-        ownedBy(db, userId, outgoing.mailboxId),
-        eq(outgoing.status, "queued"),
-      ),
+      and(eq(outgoing.id, id), writtenBy(db, userId), inArray(outgoing.status, ["held", "queued"])),
     )
     .returning();
+  // A yes was for the words as they were, so changed ones need a new one.
+  if (draft) await db.delete(teamApproval).where(eq(teamApproval.outgoingId, id));
   return draft ? withFiles(db, userId, draft) : null;
 }
 
@@ -122,7 +125,7 @@ export async function discardDraft(db: Db, userId: string, id: string) {
     .where(
       and(
         eq(outgoing.id, id),
-        ownedBy(db, userId, outgoing.mailboxId),
+        writtenBy(db, userId),
         inArray(outgoing.status, ["draft", "failed"]),
       ),
     )
@@ -131,17 +134,24 @@ export async function discardDraft(db: Db, userId: string, id: string) {
 }
 
 export async function listOutgoing(db: Db, userId: string, mailboxId?: string) {
-  const rows = await db
-    .select()
+  const found = await db
+    .select({ row: outgoing, approval: teamApproval })
     .from(outgoing)
+    .leftJoin(teamApproval, eq(teamApproval.outgoingId, outgoing.id))
     .where(
       and(
         inView(db, userId, mailboxId, outgoing.mailboxId),
-        inArray(outgoing.status, ["draft", "queued", "sending", "failed"]),
+        writtenBy(db, userId),
+        inArray(outgoing.status, ["draft", "held", "queued", "sending", "failed"]),
       ),
     )
     .orderBy(desc(outgoing.updatedAt))
     .limit(200);
+  const rows = found.map(({ row, approval }) => ({
+    ...row,
+    /** Why someone else said no, for a draft that came back. */
+    refusedWith: approval?.state === "refused" ? approval.note : null,
+  }));
   const files = await listFiles(db, userId, [...new Set(rows.flatMap((row) => row.fileIds))]);
   return rows.map(({ fileIds, ...row }) => ({
     ...row,
@@ -154,7 +164,7 @@ export async function findDraft(db: Db, userId: string, id: string) {
   const [found] = await db
     .select()
     .from(outgoing)
-    .where(and(eq(outgoing.id, id), ownedBy(db, userId, outgoing.mailboxId)));
+    .where(and(eq(outgoing.id, id), writtenBy(db, userId)));
   return found ?? null;
 }
 
@@ -198,7 +208,7 @@ async function recordSent(
     prepareAttempts: 0,
     sortedBy: "rules" as const,
   };
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     await lockMailbox(tx, row.mailboxId);
     let threadId = row.threadId;
     if (!threadId && receipt) {
@@ -271,6 +281,7 @@ async function recordSent(
       .update(outgoing)
       .set({ status: "sent", threadId, updatedAt: now })
       .where(eq(outgoing.id, row.id));
+    return saved ? { threadId, messageId: saved.id } : null;
   });
 }
 
@@ -327,11 +338,21 @@ export async function sendDue(
   for (const row of claimed) {
     const [box] = await db.select().from(mailbox).where(eq(mailbox.id, row.mailboxId));
     if (!box) continue;
-    const me = { name: box.name, address: box.address };
+    const leaving = await beforeLeaving(db, row, box);
+    if (!leaving.go) {
+      await db
+        .update(outgoing)
+        .set(leaving.hold ? { status: "held" } : { status: "failed", error: leaving.why })
+        .where(eq(outgoing.id, row.id));
+      if (leaving.hold) await askApproval(db, row, row.sendAt ?? undefined);
+      continue;
+    }
+    const me = leaving.from;
+    const writer = row.userId ?? box.userId;
     let receipt: Receipt | null = null;
     let tracked: Awaited<ReturnType<typeof startTracking>> | null = null;
     try {
-      const files = await Promise.all(row.fileIds.map((id) => readFile(db, box.userId, id)));
+      const files = await Promise.all(row.fileIds.map((id) => readFile(db, writer, id)));
       if (files.includes(null)) throw new Error("An attached file is missing. Add it again.");
       if (row.track && canTrack()) tracked = await startTracking(db, box.id, row.html);
       const sent = await providers(box).send({
@@ -355,8 +376,9 @@ export async function sendDue(
       continue;
     }
     try {
-      const files = await listFiles(db, box.userId, row.fileIds);
-      await recordSent(db, row, me, files, tracked?.token ?? null, receipt);
+      const files = await listFiles(db, writer, row.fileIds);
+      const filed = await recordSent(db, row, me, files, tracked?.token ?? null, receipt);
+      if (filed) await afterLeaving(db, { row, box, ...filed });
     } catch (error) {
       // It has left, so it must not go back to being sendable. Syncing files Gmail's own copy.
       console.error("Sent mail could not be filed:", error);

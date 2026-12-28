@@ -1,6 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import type { Db } from "../db";
-import { mailbox, message, thread } from "../db/schema";
+import { message, thread } from "../db/schema";
+import { boxesFor } from "./access";
 import { type IncomingMail, receiveMail } from "./receive";
 
 const p = (...lines: string[]) => lines.map((line) => `<p>${line}</p>`).join("");
@@ -79,7 +80,7 @@ export async function receiveSample(
   userId: string,
   { now = new Date(), mailboxId }: { now?: Date; mailboxId?: string } = {},
 ) {
-  const [box] = (await db.select().from(mailbox).where(eq(mailbox.userId, userId))).filter(
+  const [box] = (await boxesFor(db, userId, "answer")).filter(
     (found) => found.provider === "sample" && (!mailboxId || found.id === mailboxId),
   );
   if (!box) return null;

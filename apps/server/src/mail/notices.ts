@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { type NoticeState, type Person, thread } from "../db/schema";
-import { inView, ownedBy } from "./access";
+import { inView, may } from "./access";
 
 export type Notice = {
   threadId: string;
@@ -62,7 +62,7 @@ export async function setNotice(db: Db, userId: string, threadId: string, state:
     .where(
       and(
         eq(thread.id, threadId),
-        ownedBy(db, userId, thread.mailboxId),
+        may(userId, "answer", thread.mailboxId),
         sql`${thread.notice} is not null`,
       ),
     )

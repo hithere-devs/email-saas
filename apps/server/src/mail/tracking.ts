@@ -3,7 +3,7 @@ import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { mailbox, message, type TrackedLink, thread, tracking, trackingEvent } from "../db/schema";
 import { env } from "../env";
-import { inView } from "./access";
+import { boxIds, inView, may } from "./access";
 
 /** Loads this soon after sending come from security scanners, not from people. */
 const SCANNER_SECONDS = 10;
@@ -105,9 +105,16 @@ const loadedByMachine = (sentAt: Date, userAgent: string | null, at: Date) =>
 
 export type Visit = { userAgent: string | null; userId?: string | null; now?: Date };
 
-async function find(db: Db, token: string) {
+async function find(db: Db, token: string, visitor: string | null | undefined) {
   const [found] = await db
-    .select({ sentAt: tracking.sentAt, links: tracking.links, userId: mailbox.userId })
+    .select({
+      sentAt: tracking.sentAt,
+      links: tracking.links,
+      /** Whoever works in the mailbox looks at its own mail, which says nothing. */
+      own: visitor
+        ? sql<boolean>`${mailbox.id} in ${boxIds(visitor, "read")}`
+        : sql<boolean>`false`,
+    })
     .from(tracking)
     .innerJoin(mailbox, eq(mailbox.id, tracking.mailboxId))
     .where(eq(tracking.token, token));
@@ -115,9 +122,9 @@ async function find(db: Db, token: string) {
 }
 
 export async function recordOpen(db: Db, token: string, visit: Visit) {
-  const found = await find(db, token);
+  const found = await find(db, token, visit.userId);
   // The sender looking at their own mail is not an open.
-  if (!found || found.userId === visit.userId) return;
+  if (!found || found.own) return;
   const now = visit.now ?? new Date();
   if (loadedByMachine(found.sentAt, visit.userAgent, now)) {
     await db.update(tracking).set({ autoLoadedAt: now }).where(eq(tracking.token, token));
@@ -135,11 +142,11 @@ export async function recordOpen(db: Db, token: string, visit: Visit) {
  * can come back, so this cannot be used to redirect people anywhere else.
  */
 export async function recordClick(db: Db, token: string, index: number, visit: Visit) {
-  const found = await find(db, token);
+  const found = await find(db, token, visit.userId);
   const link = found?.links[index];
   if (!found || !link) return null;
   const now = visit.now ?? new Date();
-  if (found.userId !== visit.userId && !loadedByMachine(found.sentAt, visit.userAgent, now)) {
+  if (!found.own && !loadedByMachine(found.sentAt, visit.userAgent, now)) {
     const path = sql.raw(`'{${Math.trunc(index)},clicks}'`);
     await db
       .update(tracking)
@@ -207,6 +214,6 @@ export async function latestNews(db: Db, userId: string) {
     .from(trackingEvent)
     .innerJoin(tracking, eq(tracking.token, trackingEvent.token))
     .innerJoin(mailbox, eq(mailbox.id, tracking.mailboxId))
-    .where(eq(mailbox.userId, userId));
+    .where(may(userId, "read", mailbox.id));
   return found?.last ?? 0;
 }

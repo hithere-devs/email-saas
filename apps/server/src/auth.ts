@@ -5,6 +5,7 @@ import { anonymous } from "better-auth/plugins/anonymous";
 import { getDb } from "./db";
 import * as schema from "./db/schema";
 import { authSecret, env, googleEnabled, sampleMailboxEnabled } from "./env";
+import { claimInvite, joinWith } from "./features/team/door";
 
 /** Read, label, trash and send. It does not allow deleting mail for good. */
 export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.modify";
@@ -50,13 +51,16 @@ function createAuth() {
     databaseHooks: {
       user: {
         create: {
-          before: async () => {
-            if (!(await signUpsOpen()))
+          before: async (person, context) => {
+            // An invitation to a shared mailbox lets one person in. See features/team/door.ts.
+            const invited = await claimInvite(person, context?.headers);
+            if (!invited && !(await signUpsOpen()))
               throw new APIError("FORBIDDEN", {
                 code: "SIGN_UPS_CLOSED",
                 message: "This server is private. Nobody new can join.",
               });
           },
+          after: async (person, context) => joinWith(person, context?.headers),
         },
       },
     },

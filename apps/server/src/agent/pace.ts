@@ -2,7 +2,7 @@ import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { fromLocal } from "../ai/clock";
 import type { Db } from "../db";
 import { agentTask, message, outgoing } from "../db/schema";
-import { ownedBy } from "../mail/access";
+import { writtenBy } from "../mail/access";
 import { holdMail, note } from "./tasks";
 import type { Context } from "./tool";
 
@@ -58,7 +58,7 @@ export async function paceTimes({ db, userId, prefs }: Context, count: number, s
     .from(outgoing)
     .where(
       and(
-        ownedBy(db, userId, outgoing.mailboxId),
+        writtenBy(db, userId),
         inArray(outgoing.status, ["queued", "sending", "sent"]),
         gte(outgoing.sendAt, new Date(start.getTime() - DAY)),
       ),
