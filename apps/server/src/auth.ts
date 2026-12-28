@@ -20,6 +20,8 @@ function createAuth() {
           google: {
             clientId: env().GOOGLE_CLIENT_ID as string,
             clientSecret: env().GOOGLE_CLIENT_SECRET as string,
+            // Empty means the standard address. app.ts sends any other one to the same place.
+            redirectURI: env().GOOGLE_REDIRECT_URI,
             scope: [GMAIL_SCOPE],
             // Offline access lets us sync while nobody has the app open.
             accessType: "offline",

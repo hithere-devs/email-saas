@@ -56,6 +56,15 @@ app.get("/api/health", async (c) => {
 
 app.on(["GET", "POST"], "/api/auth/*", (c) => getAuth().handler(c.req.raw));
 
+// For Google clients that were registered with another address, such as one from an older app.
+app.get("/api/*", async (c, next) => {
+  const custom = env().GOOGLE_REDIRECT_URI;
+  if (!custom || new URL(custom).pathname !== c.req.path) return next();
+  const url = new URL(c.req.url);
+  url.pathname = "/api/auth/callback/google";
+  return getAuth().handler(new Request(url, c.req.raw));
+});
+
 app.all("/api/trpc/*", (c) =>
   fetchRequestHandler({
     endpoint: "/api/trpc",

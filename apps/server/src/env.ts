@@ -14,6 +14,7 @@ const schema = z.object({
   APP_URL: z.preprocess(blank, z.url().default("http://localhost:3000")),
   GOOGLE_CLIENT_ID: optional,
   GOOGLE_CLIENT_SECRET: optional,
+  GOOGLE_REDIRECT_URI: optionalUrl,
   /** How far back to import when a mailbox is connected. */
   IMPORT_DAYS: z.preprocess(blank, z.coerce.number().int().min(1).max(3650).default(90)),
   AI_BASE_URL: optionalUrl,
