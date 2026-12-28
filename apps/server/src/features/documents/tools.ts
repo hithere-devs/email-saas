@@ -255,7 +255,7 @@ export const documentsTools: Toolbox = {
           : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         data: csv ? makeCsv(cells) : makeExcel([{ name: base, rows: cells }]),
       });
-      return `Saved ${table.rows.length} rows as "${saved.name}", file ID ${short(saved.id)}. Attach it to a draft with attach_file, or tell the person it is ready: [file:${saved.id}]. A file that is not attached to anything is removed after two days.`;
+      return `Saved ${table.rows.length} rows as "${saved.name}", file ID ${short(saved.id)}. Attach it to a draft with attach_file, or give it to the person by writing [file:${short(saved.id)}] in your answer, which shows as a link. A file that is not attached to anything is removed after two days.`;
     },
   }),
 

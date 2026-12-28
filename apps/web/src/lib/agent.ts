@@ -257,7 +257,7 @@ export type Piece =
   /** A file it made, to download. */
   | { at: number; file: string };
 const inline =
-  /\[mail:([\w-]{8})\]|\*\*([^*\n]+)\*\*|`([^`\n]+)`|(https?:\/\/[^\s<>()[\]"']+[^\s<>()[\]"'.,;:!?])|\[file:([\w-]{36})\]/g;
+  /\[mail:([\w-]{8})\]|\*\*([^*\n]+)\*\*|`([^`\n]+)`|(https?:\/\/[^\s<>()[\]"']+[^\s<>()[\]"'.,;:!?])|\[file:([\w-]{8,36})\]/g;
 
 /** Splits one line of an answer into plain words, links and references to mail. */
 export function piecesOf(line: string) {

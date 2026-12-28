@@ -21,7 +21,7 @@ import { withNotes } from "./features/people/ai";
 import { gmailFor } from "./gmail/connect";
 import { findPart } from "./gmail/parse";
 import { findAttachment, findMailbox } from "./mail/access";
-import { MAX_FILES_BYTES, readFile, saveFile } from "./mail/files";
+import { MAX_FILES_BYTES, readFile, readFileByStart, saveFile } from "./mail/files";
 import { getThread } from "./mail/threads";
 import { recordClick, recordOpen } from "./mail/tracking";
 
@@ -136,7 +136,7 @@ const download = (name: string) => ({
 app.get("/api/files/:id", async (c) => {
   const user = await currentUser(c.req.raw);
   if (!user) return c.text("Sign in to continue.", 401);
-  const found = await readFile(getDb(), user.id, c.req.param("id"));
+  const found = await readFileByStart(getDb(), user.id, c.req.param("id"));
   if (!found) return c.text("That file no longer exists.", 404);
   return c.body(new Uint8Array(found.data), 200, download(found.name));
 });

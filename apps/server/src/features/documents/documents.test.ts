@@ -359,7 +359,7 @@ describe("the agent", () => {
       .where(eq(file.name, "people.xlsx"))
       .orderBy(file.createdAt)
       .offset(1);
-    expect(output[1]).toContain(`[file:${made?.id}]`);
+    expect(output[1]).toContain(`[file:${made?.id.slice(0, 8)}]`);
 
     const [draft] = await db.select().from(outgoing);
     const plan = await attached("concepts.pdf");

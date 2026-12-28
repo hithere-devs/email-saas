@@ -113,7 +113,7 @@ it("finds mail, links and emphasis in an answer", () => {
 });
 
 it("offers a file it made", () => {
-  const id = "0b9f3c1e-6a1b-4c1d-8e2f-1234567890ab";
+  const id = "0b9f3c1e";
   expect(piecesOf(`Ready: [file:${id}]`)).toEqual([
     { at: 0, text: "Ready: " },
     { at: 7, file: id },
