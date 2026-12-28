@@ -5,7 +5,6 @@ import {
   lead,
   ownWords,
   peopleNames,
-  personName,
   plural,
   recently,
   shortTime,
@@ -15,6 +14,7 @@ import { listStops, placeInQueue, stopId } from "@/lib/queue";
 import { type TodayCard, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
 import { type Patch, useThreadActions } from "@/lib/use-thread-actions";
+import { PeopleLinks, PersonLink } from "../features/people/person-link";
 import { Act, Acts, Answer } from "./answer";
 import { ConversationSkeleton, Messages, Wanted } from "./conversation";
 import { type How, rowKey, Side, useDesk } from "./desk";
@@ -231,7 +231,15 @@ function Card({
       <article className="column arrive pt-5 pb-14">
         {progress}
         <Wanted
-          who={nudge ? peopleNames(card.people) : latest.outgoing ? "You" : personName(latest.from)}
+          who={
+            nudge ? (
+              <PeopleLinks people={card.people} />
+            ) : latest.outgoing ? (
+              "You"
+            ) : (
+              <PersonLink person={latest.from} />
+            )
+          }
           tag={<MailboxTag id={card.mailboxId} className="mr-2.5" />}
           day={dayName(latest.sentAt)}
           subject={card.subject}

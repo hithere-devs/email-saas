@@ -107,7 +107,7 @@ export async function writeAbout(
     instructions: `You sum up, for the user, who ${page.name} is to them, only from the emails below. ${untrusted}
 
 Answer in JSON with these keys:
-who: two or three short plain sentences. What they do and for whom, how the user knows them, and what the two of them are busy with. Speak to the user as "you". Only what the emails say. When they do not say who the person is, tell only what the emails were about. No guesses, no praise, no advice.
+who: two or three short plain sentences. What they do and for whom, how the user knows them, and what the two of them are busy with. Speak to the user as "you". Only what the emails say. When they do not say who the person is, tell only what the emails were about. No guesses, no praise, no advice. Write "they" for a person, because a name does not say more.
 open: what is not settled between them: questions without an answer, promises that were not kept yet, things someone waits for. At most 5, the newest first. For each: "text", one short sentence with its date or amount if there is one. "by": who has to act, "you" or "them". "email": the number of the email it stands in. "settled": true when a later email shows that it is done, otherwise false. [] when nothing is open.`,
     prompt: `${calendar(now, prefs.timeZone)}\n\n${mails
       .map(
