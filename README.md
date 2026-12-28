@@ -4,7 +4,7 @@ Open source email that shows what each message wants from you.
 
 Most inboxes list subject lines. Hithere Mail leads with the request ("Approve the $10,500 budget"), its deadline, and a reply that's ready to edit. Mail is sorted into four lanes: **Reply**, **Waiting**, **Read** and **Rest**.
 
-> **Early development.** You can use everything below with a sample mailbox. Connecting Gmail and Outlook is not built yet, so it can't replace your mail app today.
+> **Early development.** Gmail support is new, and Outlook isn't built yet. Keep using Gmail alongside it for now: both stay in step.
 
 ## What works
 
@@ -48,6 +48,29 @@ AI_MODEL=qwen3.6:27b
 | `pnpm format`                 | Fixes style                                             |
 | `pnpm db:generate`            | Creates a migration after you change `schema.ts`        |
 
+## Connect Gmail
+
+Google asks everyone who runs their own copy to register it once. It's free.
+
+1. Open the [Google Cloud console](https://console.cloud.google.com/projectcreate) and create a project.
+2. Turn on the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) for it.
+3. Open [Google Auth Platform](https://console.cloud.google.com/auth/overview) and fill in the app name and your email. Choose **External**.
+4. Under **Data access**, add the scope `https://www.googleapis.com/auth/gmail.modify`.
+5. Under **Clients**, create a client of type **Web application**. Add this redirect address, with your own address in place of `http://localhost:3000`:
+   `http://localhost:3000/api/auth/callback/google`
+6. Put the client ID and secret in `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then restart.
+7. Under **Audience**, press **Publish app**. While it's in testing, Google ends access every 7 days.
+
+Google shows a warning that the app isn't verified. That's expected for your own copy: choose **Advanced**, then continue. An unverified app can be used by up to 100 people. To offer it to more, Google requires verification and a yearly security assessment.
+
+How it behaves:
+
+- The inbox comes in first, newest first. Older mail follows, about 50 conversations a minute, because of Google's limits.
+- Done, trash, read and star go both ways within about 15 seconds. **Done archives the conversation in Gmail.**
+- Lanes, snoozing and Waiting exist only here and change nothing in Gmail.
+- Disconnecting removes the mail from here and hands the access back to Google. Your mail in Gmail stays.
+- Attachments can be downloaded, but not sent yet.
+
 ## Run it yourself
 
 You need Docker.
@@ -75,6 +98,7 @@ database      Postgres with pgvector (embedded PGlite in development)
 
 ## Privacy and safety
 
+- **Google tokens are encrypted** in the database and never reach the browser. The access asked for can't delete mail for good.
 - **AI never sends or deletes by itself.** The assistant's tools can only read your mail and show you a proposal. Your browser carries it out when you approve.
 - **Rules are reversible.** Autopilot may mark done, move, star or label mail under rules you turned on. Every change is logged and can be undone.
 - **Email is treated as hostile.** Designed mail opens in a frame that can't run scripts, and remote images stay hidden until you ask for them.

@@ -17,6 +17,7 @@ import { Lane } from "./lane";
 import { type Action, Search } from "./search";
 import { Settings, setTheme, signOut } from "./settings";
 import { Shortcuts } from "./shortcuts";
+import { SyncStatus } from "./sync-status";
 import { Today } from "./today";
 import { Write } from "./write";
 
@@ -264,16 +265,19 @@ export function Workspace({ user, box }: { user: User; box: Box }) {
       <div className="desk">
         <Header place={place} account={account} />
         <main
-          className="relative min-h-0 overflow-hidden"
+          className="relative flex min-h-0 flex-col overflow-hidden"
           onPointerDown={() => view.kind === "search" && close()}
         >
-          {place === "today" && !threadId ? (
-            <Today />
-          ) : place === "autopilot" ? (
-            <Autopilot onOpenThread={openThread} />
-          ) : (
-            <Lane place={place} threadId={threadId} onOpenDraft={openDraft} />
-          )}
+          <SyncStatus />
+          <div className="relative min-h-0 flex-1">
+            {place === "today" && !threadId ? (
+              <Today />
+            ) : place === "autopilot" ? (
+              <Autopilot onOpenThread={openThread} />
+            ) : (
+              <Lane place={place} threadId={threadId} onOpenDraft={openDraft} />
+            )}
+          </div>
         </main>
         <aside
           aria-label="Your side"

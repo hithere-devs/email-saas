@@ -12,6 +12,10 @@ const schema = z.object({
   BETTER_AUTH_SECRET: optional,
   PORT: z.preprocess(blank, z.coerce.number().int().default(4000)),
   APP_URL: z.preprocess(blank, z.url().default("http://localhost:3000")),
+  GOOGLE_CLIENT_ID: optional,
+  GOOGLE_CLIENT_SECRET: optional,
+  /** How far back to import when a mailbox is connected. */
+  IMPORT_DAYS: z.preprocess(blank, z.coerce.number().int().min(1).max(3650).default(90)),
   AI_BASE_URL: optionalUrl,
   AI_MODEL: optional,
   AI_API_KEY: optional,
@@ -36,6 +40,8 @@ export function env() {
   cached ??= schema.parse(process.env);
   return cached;
 }
+
+export const googleEnabled = () => Boolean(env().GOOGLE_CLIENT_ID && env().GOOGLE_CLIENT_SECRET);
 
 export function sampleMailboxEnabled() {
   const setting = env().SAMPLE_MAILBOX;

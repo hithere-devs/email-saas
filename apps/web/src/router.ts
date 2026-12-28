@@ -31,6 +31,15 @@ const signIn = createRoute({
   component: lazyRouteComponent(() => import("@/pages/sign-in"), "SignIn"),
 });
 
+const connect = createRoute({
+  getParentRoute: () => root,
+  path: "/connect",
+  beforeLoad: async () => {
+    if (!(await session())) throw redirect({ to: "/sign-in" });
+  },
+  component: lazyRouteComponent(() => import("@/pages/connect"), "Connect"),
+});
+
 /** Checks who is signed in once, then stays mounted while people move between conversations. */
 const mail = createRoute({
   getParentRoute: () => root,
@@ -54,7 +63,12 @@ const mailPlace = createRoute({ getParentRoute: () => mail, path: "$place" });
 const mailThread = createRoute({ getParentRoute: () => mail, path: "$place/$threadId" });
 
 export const router = createRouter({
-  routeTree: root.addChildren([home, signIn, mail.addChildren([mailIndex, mailPlace, mailThread])]),
+  routeTree: root.addChildren([
+    home,
+    signIn,
+    connect,
+    mail.addChildren([mailIndex, mailPlace, mailThread]),
+  ]),
   defaultErrorComponent: PageError,
 });
 

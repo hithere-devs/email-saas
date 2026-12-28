@@ -8,6 +8,9 @@ services:
       DATABASE_URL: postgres://hithere:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/hithere
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
       APP_URL: ${APP_URL:-http://localhost:3000}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      IMPORT_DAYS: ${IMPORT_DAYS:-}
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_MODEL: ${AI_MODEL:-}
       AI_API_KEY: ${AI_API_KEY:-}

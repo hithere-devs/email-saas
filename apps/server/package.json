@@ -24,11 +24,14 @@
     "better-auth": "^1.7.32",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.6",
+    "nodemailer": "^11.4.1",
+    "postal-mime": "^4.3.1",
     "postgres": "^4.4.0",
     "superjson": "^2.2.7",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/nodemailer": "^8.0.2",
     "drizzle-kit": "^0.31.11",
     "tsdown": "^0.23.13",
     "tsx": "^4.23.16",

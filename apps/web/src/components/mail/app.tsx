@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTRPC } from "@/lib/trpc";
+import { useMailboxes } from "@/lib/use-mailboxes";
+import { ConnectGmail } from "../connect-gmail";
 import { Logo } from "../logo";
 import { OpenSample } from "../open-sample";
 import { signOut } from "./settings";
@@ -8,8 +10,9 @@ import { type User, Workspace } from "./workspace";
 
 export function MailApp({ user }: { user: User }) {
   const trpc = useTRPC();
-  const canAddSample = useQuery(trpc.welcome.queryOptions()).data?.sampleMailbox;
-  const mailboxes = useQuery(trpc.mailboxes.queryOptions());
+  const welcome = useQuery(trpc.welcome.queryOptions()).data;
+  const canAddSample = welcome?.sampleMailbox;
+  const mailboxes = useMailboxes();
   const box = mailboxes.data?.[0];
   if (box) return <Workspace user={user} box={box} />;
   return (
@@ -34,11 +37,16 @@ export function MailApp({ user }: { user: User }) {
               <>
                 <h1 className="flare text-3xl">Add your first mailbox</h1>
                 <p className="max-w-[60ch] text-lg text-soft">
-                  Connecting Gmail and Outlook isn't ready in this early version.
-                  {canAddSample && " You can look around with made-up mail for now."}
+                  {welcome?.google
+                    ? "Connect Gmail and your newest mail is here in a moment. Nothing in Gmail changes until you do something."
+                    : "Gmail isn't set up on this server yet. Whoever runs it can turn it on."}
+                  {canAddSample && " You can also look around with made-up mail."}
                 </p>
                 <span className="mt-2 flex flex-wrap items-start gap-2">
-                  {canAddSample && <OpenSample>Add the sample mailbox</OpenSample>}
+                  {welcome?.google && <ConnectGmail>Connect Gmail</ConnectGmail>}
+                  {canAddSample && (
+                    <OpenSample className="btn btn-line">Add the sample mailbox</OpenSample>
+                  )}
                   <button type="button" className="btn btn-text" onClick={signOut}>
                     Sign out
                   </button>

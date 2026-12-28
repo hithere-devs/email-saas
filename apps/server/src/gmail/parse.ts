@@ -1,0 +1,132 @@
+import { addressParser, decodeWords } from "postal-mime";
+import type { Person } from "../db/schema";
+import { htmlToText, textToHtml, withoutQuotes } from "../mail/html";
+import type { GmailMessage, GmailPart } from "./client";
+
+export type ParsedFile = {
+  name: string;
+  mimeType: string;
+  size: number;
+  partId: string;
+  contentId: string | null;
+};
+export type ParsedMessage = {
+  externalId: string;
+  externalThreadId: string;
+  labels: string[];
+  subject: string;
+  from: Person;
+  to: Person[];
+  cc: Person[];
+  sentAt: Date;
+  html: string;
+  text: string;
+  unsubscribeUrl: string | null;
+  rfcId: string | null;
+  references: string | null;
+  files: ParsedFile[];
+};
+
+/** Postgres cannot store this character, and some mail contains it. */
+const clean = (text: string) => text.replaceAll("\u0000", "");
+
+const header = (part: GmailPart | undefined, name: string) =>
+  part?.headers?.find((h) => h.name.toLowerCase() === name)?.value ?? "";
+
+function people(value: string): Person[] {
+  if (!value) return [];
+  return addressParser(value)
+    .flatMap((entry) => entry.group ?? [entry])
+    .flatMap(({ name, address }) =>
+      address
+        ? [{ name: clean(decodeWords(name ?? "")).trim(), address: clean(address).trim() }]
+        : [],
+    );
+}
+
+function decodeBody(part: GmailPart) {
+  const bytes = Buffer.from(part.body?.data ?? "", "base64url");
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    const charset = header(part, "content-type").match(/charset="?([\w.:-]+)/i)?.[1];
+    try {
+      return new TextDecoder(charset ?? "windows-1252").decode(bytes);
+    } catch {
+      return new TextDecoder("utf-8").decode(bytes);
+    }
+  }
+}
+
+/** Only a normal web page. Some senders give an address to write to instead. */
+function unsubscribePage(value: string) {
+  const url = value.match(/<(https:\/\/[^>\s]+)>/i)?.[1];
+  return url && url.length < 2000 ? url : null;
+}
+
+/** Turns Gmail's nested description of a message into the few things the app needs. */
+export function parseMessage(message: GmailMessage): ParsedMessage {
+  const top = message.payload;
+  const bodies: { html: string[]; text: string[] } = { html: [], text: [] };
+  const files: ParsedFile[] = [];
+
+  const visit = (part: GmailPart) => {
+    const type = (part.mimeType ?? "").toLowerCase();
+    const contentId = header(part, "content-id").replace(/^<|>$/g, "") || null;
+    const attached = /^attachment/i.test(header(part, "content-disposition"));
+    if (part.filename || part.body?.attachmentId) {
+      files.push({
+        name: clean(decodeWords(part.filename || contentId || "Attachment")).slice(0, 255),
+        mimeType: type || "application/octet-stream",
+        size: part.body?.size ?? 0,
+        partId: part.partId ?? "",
+        // Only a picture shown inside the text counts as inline.
+        contentId: contentId && !attached && type.startsWith("image/") ? contentId : null,
+      });
+      // A forwarded message is one file. Its insides are not this message's text.
+      return;
+    }
+    if (type === "text/html") bodies.html.push(decodeBody(part));
+    else if (type === "text/plain") bodies.text.push(decodeBody(part));
+    if (type === "message/rfc822") return;
+    for (const child of part.parts ?? []) visit(child);
+  };
+  if (top) visit(top);
+
+  const plain = clean(bodies.text.join("\n\n"));
+  const html = clean(bodies.html.join("")) || textToHtml(plain);
+  const readable = withoutQuotes(htmlToText(html)) || withoutQuotes(plain);
+  const ids = `${header(top, "references")} ${header(top, "in-reply-to")}`.match(/<[^<>\s]+>/g);
+  const sentAt = new Date(Number(message.internalDate) || Date.parse(header(top, "date")) || 0);
+  return {
+    externalId: message.id,
+    externalThreadId: message.threadId,
+    labels: message.labelIds ?? [],
+    subject:
+      clean(decodeWords(header(top, "subject")))
+        .trim()
+        .slice(0, 1000) || "No subject",
+    from: people(header(top, "from"))[0] ?? { name: "Unknown sender", address: "" },
+    to: people(header(top, "to")),
+    cc: people(header(top, "cc")),
+    sentAt,
+    html,
+    // Postgres can only search text up to a certain size.
+    text: readable.slice(0, 200_000),
+    unsubscribeUrl: unsubscribePage(header(top, "list-unsubscribe")),
+    rfcId: header(top, "message-id").match(/<[^<>\s]+>/)?.[0] ?? null,
+    references: ids ? [...new Set(ids)].slice(-30).join(" ") : null,
+    files,
+  };
+}
+
+/** Finds a part by its position, for downloading a file. */
+export function findPart(part: GmailPart | undefined, partId: string): GmailPart | null {
+  if (!part) return null;
+  if (part.partId === partId) return part;
+  for (const child of part.parts ?? []) {
+    const found = findPart(child, partId);
+    if (found) return found;
+  }
+  return null;
+}

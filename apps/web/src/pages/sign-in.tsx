@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { ConnectGmail, googleProblem } from "@/components/connect-gmail";
 import { Logo } from "@/components/logo";
 import { OpenSample } from "@/components/open-sample";
 import { SignInForm } from "@/components/sign-in-form";
@@ -10,6 +11,7 @@ export function SignIn() {
   usePageTitle("Sign in");
   const trpc = useTRPC();
   const { data } = useQuery(trpc.welcome.queryOptions());
+  const problem = googleProblem(new URLSearchParams(window.location.search).get("error"));
   return (
     <main className="grid min-h-dvh max-lg:grid-rows-[auto_1fr] lg:grid-cols-2">
       <div className="flex flex-col px-5 sm:px-8 lg:px-[5vw]">
@@ -31,7 +33,23 @@ export function SignIn() {
         </div>
       </div>
       <div className="field grid px-5 py-10 sm:px-8 lg:items-center lg:px-[5vw]">
-        <div className="w-full max-w-[25rem]">
+        <div className="grid w-full max-w-[25rem] gap-6">
+          {problem && (
+            <p role="alert" className="font-medium text-pretty text-ember">
+              {problem}
+            </p>
+          )}
+          {data?.google && (
+            <>
+              <div className="grid gap-2">
+                <ConnectGmail className="btn btn-go h-12 text-lg">
+                  Continue with Google
+                </ConnectGmail>
+                <p className="text-soft">Signs you in and connects your Gmail in one go.</p>
+              </div>
+              <p className="border-t pt-6 text-soft">Or use an email address and a password.</p>
+            </>
+          )}
           <SignInForm />
         </div>
       </div>

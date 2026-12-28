@@ -2,9 +2,10 @@ import { and, desc, eq, inArray, lt, lte, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { mailbox, message, outgoing, type Person, thread, tracking } from "../db/schema";
 import { env } from "../env";
+import { lockMailbox } from "../gmail/sync";
 import { ownedBy } from "./access";
 import { htmlToText, toSnippet } from "./html";
-import { type MailProvider, providerFor } from "./providers";
+import { type MailProvider, providerFor, type Receipt } from "./providers";
 import { sortByRules } from "./rules";
 import { startTracking } from "./tracking";
 
@@ -118,7 +119,13 @@ export async function listOutgoing(db: Db, userId: string) {
 type Row = typeof outgoing.$inferSelect;
 
 /** Files sent mail in its thread, then moves the thread to Waiting or Done. */
-async function recordSent(db: Db, row: Row, me: Person, trackingToken: string | null) {
+async function recordSent(
+  db: Db,
+  row: Row,
+  me: Person,
+  trackingToken: string | null,
+  receipt: Receipt | null,
+) {
   const now = new Date();
   const text = htmlToText(row.html);
   const sorted = sortByRules({
@@ -148,25 +155,37 @@ async function recordSent(db: Db, row: Row, me: Person, trackingToken: string | 
     sortedBy: "rules" as const,
   };
   await db.transaction(async (tx) => {
+    await lockMailbox(tx, row.mailboxId);
     let threadId = row.threadId;
-    if (threadId) {
-      await tx
-        .update(thread)
-        .set({ ...next, messageCount: sql`${thread.messageCount} + 1` })
-        .where(eq(thread.id, threadId));
-    } else {
+    if (!threadId && receipt) {
+      // Syncing may have seen this message first.
+      const [known] = await tx
+        .select({ id: thread.id })
+        .from(thread)
+        .where(and(eq(thread.mailboxId, row.mailboxId), eq(thread.externalId, receipt.threadId)));
+      threadId = known?.id ?? null;
+    }
+    if (!threadId) {
       const [created] = await tx
         .insert(thread)
         .values({
           mailboxId: row.mailboxId,
           subject: row.subject || "No subject",
           people: row.to,
+          messageCount: 0,
           ...next,
+          ...(receipt && {
+            externalId: receipt.threadId,
+            remoteStatus: "done" as const,
+            remoteUnread: false,
+            remoteStarred: false,
+          }),
         })
         .returning({ id: thread.id });
       threadId = created?.id ?? null;
     }
     if (!threadId) throw new Error("Thread missing after send.");
+    const content = { html: row.html, text };
     const [saved] = await tx
       .insert(message)
       .values({
@@ -178,21 +197,46 @@ async function recordSent(db: Db, row: Row, me: Person, trackingToken: string | 
         sentAt: now,
         outgoing: true,
         // The copy kept here is the original, without tracking links.
-        html: row.html,
-        text,
+        ...content,
+        externalId: receipt?.messageId ?? null,
+        remoteLabels: receipt?.labels ?? [],
       })
+      .onConflictDoUpdate({ target: [message.threadId, message.externalId], set: content })
       .returning({ id: message.id });
-    if (trackingToken && saved) {
+    await tx
+      .update(thread)
+      .set({
+        ...next,
+        messageCount: sql`(select count(*)::int from message m where m.thread_id = ${threadId})`,
+      })
+      .where(eq(thread.id, threadId));
+    if (trackingToken && saved)
       await tx
         .update(tracking)
         .set({ messageId: saved.id })
         .where(eq(tracking.token, trackingToken));
-    }
     await tx
       .update(outgoing)
       .set({ status: "sent", threadId, updatedAt: now })
       .where(eq(outgoing.id, row.id));
   });
+}
+
+/** What a reply has to mention, taken from the latest message in the conversation. */
+async function replyTo(db: Db, threadId: string | null) {
+  if (!threadId) return undefined;
+  const [last] = await db
+    .select({
+      rfcId: message.rfcId,
+      references: message.references,
+      externalThreadId: thread.externalId,
+    })
+    .from(message)
+    .innerJoin(thread, eq(thread.id, message.threadId))
+    .where(eq(message.threadId, threadId))
+    .orderBy(sql`${message.rfcId} is null`, desc(message.sentAt))
+    .limit(1);
+  return last;
 }
 
 /**
@@ -201,7 +245,7 @@ async function recordSent(db: Db, row: Row, me: Person, trackingToken: string | 
  */
 export async function sendDue(
   db: Db,
-  providers: (kind: string) => MailProvider = providerFor,
+  providers: (box: typeof mailbox.$inferSelect) => MailProvider = providerFor,
 ): Promise<number> {
   await db
     .update(outgoing)
@@ -232,15 +276,18 @@ export async function sendDue(
     const [box] = await db.select().from(mailbox).where(eq(mailbox.id, row.mailboxId));
     if (!box) continue;
     const me = { name: box.name, address: box.address };
+    let receipt: Receipt | null = null;
     let tracked: Awaited<ReturnType<typeof startTracking>> | null = null;
     try {
       if (row.track) tracked = await startTracking(db, box.id, row.html, env().APP_URL);
-      await providers(box.provider).send({
+      const sent = await providers(box).send({
         ...row,
         from: me,
         html: tracked?.html ?? row.html,
         text: htmlToText(row.html),
+        reply: await replyTo(db, row.threadId),
       });
+      receipt = sent ?? null;
     } catch (error) {
       if (tracked) await db.delete(tracking).where(eq(tracking.token, tracked.token));
       await db
@@ -252,7 +299,7 @@ export async function sendDue(
         .where(eq(outgoing.id, row.id));
       continue;
     }
-    await recordSent(db, row, me, tracked?.token ?? null);
+    await recordSent(db, row, me, tracked?.token ?? null, receipt);
   }
   return claimed.length;
 }

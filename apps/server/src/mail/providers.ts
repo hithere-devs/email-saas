@@ -1,4 +1,6 @@
-import type { Person } from "../db/schema";
+import type { mailbox, Person } from "../db/schema";
+import { composeRaw } from "../gmail/compose";
+import { gmailFor } from "../gmail/connect";
 
 export type OutgoingMail = {
   from: Person;
@@ -8,11 +10,16 @@ export type OutgoingMail = {
   subject: string;
   html: string;
   text: string;
+  /** Set for replies, so every mail program keeps the conversation together. */
+  reply?: { rfcId: string | null; references: string | null; externalThreadId: string | null };
 };
+/** Where the mail service filed it. Sample mail has no such place. */
+export type Receipt = { messageId: string; threadId: string; labels: string[] };
 
-/** What a mail service must do. Gmail and Outlook will each add one of these. */
+/** What a mail service must do. */
 export interface MailProvider {
-  send(mail: OutgoingMail): Promise<void>;
+  // biome-ignore lint/suspicious/noConfusingVoidType: sample mail has nothing to report
+  send(mail: OutgoingMail): Promise<Receipt | void>;
 }
 
 /** Delivers nothing. Addresses at bounce.example fail, so the failure path can be tried. */
@@ -24,7 +31,22 @@ const sample: MailProvider = {
   },
 };
 
-export function providerFor(kind: string): MailProvider {
-  if (kind === "sample") return sample;
-  throw new Error(`This version cannot send through ${kind} yet.`);
+export function gmailProvider(client: ReturnType<typeof gmailFor>): MailProvider {
+  return {
+    async send({ reply, ...mail }) {
+      const raw = await composeRaw({
+        ...mail,
+        inReplyTo: reply?.rfcId,
+        references: reply?.references,
+      });
+      const sent = await client.send(raw, reply?.externalThreadId);
+      return { messageId: sent.id, threadId: sent.threadId, labels: sent.labelIds ?? ["SENT"] };
+    },
+  };
+}
+
+export function providerFor(box: typeof mailbox.$inferSelect): MailProvider {
+  if (box.provider === "sample") return sample;
+  if (box.provider === "gmail") return gmailProvider(gmailFor(box));
+  throw new Error(`This version cannot send through ${box.provider} yet.`);
 }

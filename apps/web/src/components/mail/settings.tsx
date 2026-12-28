@@ -1,8 +1,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { recently } from "@/lib/format";
 import { go } from "@/lib/routes";
 import { useTRPC } from "@/lib/trpc";
+import { ConnectGmail } from "../connect-gmail";
 import { useDesk } from "./desk";
 
 const themes = [
@@ -62,6 +64,7 @@ export function Settings() {
     () => (localStorage.getItem("theme") as Theme | null) ?? "system",
   );
   const { data: ai } = useQuery(trpc.server.queryOptions());
+  const { data: welcome } = useQuery(trpc.welcome.queryOptions());
   const { data: mailboxes = [] } = useQuery(trpc.mailboxes.queryOptions());
   const remove = useMutation(
     trpc.removeMailbox.mutationOptions({ onSuccess: () => window.location.assign("/mail") }),
@@ -126,17 +129,38 @@ export function Settings() {
                   {box.provider === "sample" && (
                     <span className="text-sm text-soft">Sample mail. Nothing is really sent.</span>
                   )}
+                  {box.provider === "gmail" && (
+                    <span className="text-sm text-soft">
+                      {box.syncState === "reconnect"
+                        ? "Gmail access has ended"
+                        : box.syncState === "importing"
+                          ? `Bringing in older mail, ${box.importedThreads.toLocaleString()} so far`
+                          : box.syncedAt
+                            ? `Up to date, checked ${recently(box.syncedAt)}`
+                            : "Connected"}
+                    </span>
+                  )}
                 </span>
                 <Confirm
-                  label="Remove"
-                  question="Delete this mailbox and all its mail from here?"
-                  action="Delete it"
+                  label={box.provider === "gmail" ? "Disconnect" : "Remove"}
+                  question={
+                    box.provider === "gmail"
+                      ? "Remove this mail from here and end the access? Your mail in Gmail stays."
+                      : "Delete this mailbox and all its mail from here?"
+                  }
+                  action={box.provider === "gmail" ? "Disconnect it" : "Delete it"}
                   busy={remove.isPending}
                   onConfirm={() => remove.mutate({ id: box.id })}
                 />
               </li>
             ))}
           </ul>
+          {welcome?.google && !mailboxes.some((box) => box.provider === "gmail") && (
+            <div className="mt-3 grid justify-items-start gap-2">
+              <ConnectGmail>Connect Gmail</ConnectGmail>
+              <p className="text-sm text-soft">Your real mail takes the place of the sample.</p>
+            </div>
+          )}
           {remove.isError && (
             <p role="alert" className="mt-2 font-medium text-ember">
               The mailbox was not removed. Try again.

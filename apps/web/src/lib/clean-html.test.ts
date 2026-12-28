@@ -21,7 +21,7 @@ describe("hostile mail", () => {
   it("blocks remote images until asked", () => {
     const html = '<img src="https://e.example/open.gif">';
     expect(hasRemoteImages(html)).toBe(true);
-    expect(framedDocument(html, false)).toContain('img-src data:"');
+    expect(framedDocument(html, false)).toMatch(/img-src data: http[^ "]+\/api\/attachments\/"/);
     expect(framedDocument(html, true)).toContain("img-src https: data:");
     expect(hasRemoteImages('<table background="https://e.example/x.png">')).toBe(true);
     expect(hasRemoteImages('<a href="https://e.example">x</a>')).toBe(false);

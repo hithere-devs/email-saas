@@ -106,8 +106,31 @@ export const mailbox = pgTable(
     address: text("address").notNull(),
     name: text("name").notNull(),
     createdAt: createdAt(),
+
+    /** The sign-in that holds this mailbox's tokens. Empty for sample mail. */
+    accountId: text("account_id").references(() => account.id, { onDelete: "set null" }),
+    /**
+     * importing: older mail is still coming in. ready: up to date.
+     * reconnect: access was withdrawn or ran out, and the person has to sign in again.
+     */
+    syncState: text("sync_state")
+      .$type<"importing" | "ready" | "reconnect">()
+      .notNull()
+      .default("ready"),
+    /** Gmail's bookmark. Everything after it still has to be fetched. */
+    historyId: text("history_id"),
+    importStage: integer("import_stage").notNull().default(0),
+    importPageToken: text("import_page_token"),
+    importedThreads: integer("imported_threads").notNull().default(0),
+    nextSyncAt: at("next_sync_at"),
+    syncClaimedAt: at("sync_claimed_at"),
+    syncFailures: integer("sync_failures").notNull().default(0),
+    syncedAt: at("synced_at"),
   },
-  (t) => [uniqueIndex("mailbox_user_address_idx").on(t.userId, t.address)],
+  (t) => [
+    index("mailbox_sync_idx").on(t.nextSyncAt),
+    uniqueIndex("mailbox_user_address_idx").on(t.userId, t.address),
+  ],
 );
 
 export const thread = pgTable(
@@ -142,11 +165,22 @@ export const thread = pgTable(
     preparedAt: at("prepared_at"),
     prepareClaimedAt: at("prepare_claimed_at"),
     prepareAttempts: integer("prepare_attempts").notNull().default(0),
+
+    /** The conversation's ID at the mail service. Empty for sample mail. */
+    externalId: text("external_id"),
+    /**
+     * What the mail service last said, or was last told. When these differ from the values above,
+     * a change made here still has to be sent there.
+     */
+    remoteStatus: text("remote_status").$type<ThreadStatus>(),
+    remoteUnread: boolean("remote_unread"),
+    remoteStarred: boolean("remote_starred"),
     /** Who chose the lane. A person's choice is never overwritten. */
     sortedBy: text("sorted_by").$type<"rules" | "model" | "person">().notNull().default("rules"),
   },
   (t) => [
     index("thread_list_idx").on(t.mailboxId, t.status, t.lane, t.lastMessageAt.desc()),
+    uniqueIndex("thread_external_idx").on(t.mailboxId, t.externalId),
     index("thread_snoozed_idx").on(t.mailboxId, t.snoozedUntil),
     index("thread_unprepared_idx").on(t.lastMessageAt).where(sql`${t.preparedAt} is null`),
   ],
@@ -168,6 +202,12 @@ export const message = pgTable(
     html: text("html").notNull(),
     text: text("text").notNull(),
     unsubscribeUrl: text("unsubscribe_url"),
+    externalId: text("external_id"),
+    /** The Message-ID header, which replies refer to. */
+    rfcId: text("rfc_id"),
+    references: text("references"),
+    /** Gmail's labels on this message. The state of a thread is worked out from these. */
+    remoteLabels: text("remote_labels").array().notNull().default(sql`'{}'::text[]`),
     search: tsvector("search").generatedAlwaysAs(
       (): SQL => sql`setweight(to_tsvector('english'::regconfig, ${message.subject}), 'A') ||
         setweight(to_tsvector('simple'::regconfig, coalesce(${message.from}->>'name', '') || ' ' || coalesce(${message.from}->>'address', '')), 'A') ||
@@ -176,6 +216,8 @@ export const message = pgTable(
     embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }),
   },
   (t) => [
+    uniqueIndex("message_external_idx").on(t.threadId, t.externalId),
+    index("message_external_only_idx").on(t.externalId),
     index("message_thread_idx").on(t.threadId, t.sentAt),
     index("message_search_idx").using("gin", t.search),
     index("message_embedding_idx").using("hnsw", t.embedding.op("vector_cosine_ops")),
@@ -192,6 +234,10 @@ export const attachment = pgTable(
     name: text("name").notNull(),
     mimeType: text("mime_type").notNull(),
     size: integer("size").notNull(),
+    /** Where the file sits inside the message at the mail service. */
+    partId: text("part_id"),
+    /** Set for pictures placed inside the text. */
+    contentId: text("content_id"),
   },
   (t) => [index("attachment_message_idx").on(t.messageId)],
 );

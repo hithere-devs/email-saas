@@ -4,6 +4,8 @@ import { chatModel, embedder } from "./ai/model";
 import { inBackground, someoneIsWaiting } from "./ai/priority";
 import { getDb } from "./db";
 import { user } from "./db/schema";
+import { gmailFor } from "./gmail/connect";
+import { syncNext } from "./gmail/sync";
 import { sendDue } from "./mail/outbox";
 import { embedPending } from "./mail/search";
 
@@ -35,6 +37,13 @@ async function think() {
       throw error;
     }
   });
+}
+
+/** Exchanges changes with Gmail. A few mailboxes at a time, so one large import blocks nobody. */
+async function sync() {
+  const db = getDb();
+  const rounds = await Promise.all(Array.from({ length: 4 }, () => syncNext(db, gmailFor)));
+  return rounds.some(Boolean);
 }
 
 /** Repeats a job, resting between rounds, and longer after a failure. */
@@ -69,13 +78,14 @@ function repeat(name: string, job: () => Promise<unknown>, rest: number, restAft
 
 /**
  * Runs inside the API server. Work is claimed with row locks, so several servers can run it at once.
- * Sending and thinking are separate, so a slow AI model never holds up mail.
+ * Sending, syncing and thinking are separate, so a slow AI model never holds up mail.
  */
 export function startWorker() {
   const stopDelivery = repeat("Sending", deliver, 1000, 1000);
   const stopThinking = repeat("Autopilot", think, 2000, 30_000);
+  const stopSyncing = repeat("Syncing", sync, 1000, 5000);
   return async () => {
-    await stopDelivery();
+    await Promise.all([stopDelivery(), stopSyncing()]);
     // An AI answer can take a minute. Its claim runs out by itself, so there is no need to wait.
     await Promise.race([stopThinking(), new Promise((resolve) => setTimeout(resolve, 2000))]);
   };

@@ -107,6 +107,19 @@ export async function countThreads(db: Db, userId: string) {
   return counts;
 }
 
+/** Points pictures that came with the message at this server. */
+function showInlinePictures(html: string, files: { id: string; contentId: string | null }[]) {
+  if (!/cid:/i.test(html)) return html;
+  return html.replace(/cid:([^"'\s)>]+)/gi, (whole, id: string) => {
+    let wanted = id;
+    try {
+      wanted = decodeURIComponent(id);
+    } catch {}
+    const file = files.find((f) => f.contentId === wanted || f.contentId === id);
+    return file ? `/api/attachments/${file.id}` : whole;
+  });
+}
+
 export async function getThread(db: Db, userId: string, id: string) {
   const [found] = await db
     .select()
@@ -156,7 +169,20 @@ export async function getThread(db: Db, userId: string, id: string) {
     draft: draft ?? null,
     messages: messages.map((m) => ({
       ...m,
-      attachments: files.filter((file) => file.messageId === m.id),
+      html: showInlinePictures(
+        m.html,
+        files.filter((file) => file.messageId === m.id),
+      ),
+      attachments: files
+        .filter((file) => file.messageId === m.id && !file.contentId)
+        .map(({ id, name, mimeType, size, partId }) => ({
+          id,
+          name,
+          mimeType,
+          size,
+          // Sample mail lists files that do not exist.
+          downloadable: partId !== null,
+        })),
       tracking: tracked.find((t) => t.messageId === m.id) ?? null,
     })),
   };

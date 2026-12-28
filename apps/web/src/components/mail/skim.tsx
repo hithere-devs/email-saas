@@ -26,7 +26,7 @@ export function Skim({
   const trpc = useTRPC();
   const client = useTRPCClient();
   const queryClient = useQueryClient();
-  const { handle, unhandle, view } = useDesk();
+  const { handle, unhandle, view, box } = useDesk();
   const act = useThreadActions();
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const [cursor, setCursor] = useState(0);
@@ -168,7 +168,9 @@ export function Skim({
           <p className="text-soft">
             {kept.size > 0
               ? `${plural(kept.size, "message")} you unticked ${kept.size === 1 ? "stays" : "stay"} where ${kept.size === 1 ? "it is" : "they are"}. The rest move to Done.`
-              : "They move to Done, where you can still find them. Untick any you want to keep."}
+              : box.provider === "gmail"
+                ? "They move to Done here and are archived in Gmail, where you can still find them. Untick any you want to keep."
+                : "They move to Done, where you can still find them. Untick any you want to keep."}
           </p>
         </div>
         <Acts>

@@ -37,3 +37,26 @@ export const textToHtml = (text: string) =>
     .split(/\n{2,}/)
     .map((block) => `<p>${escapeText(block).replace(/\n/g, "<br>")}</p>`)
     .join("");
+
+const quoteStarts = [
+  // "On Mon, 4 Jan 2027 at 10:00, Maya Chen <maya@x.example> wrote:", also when it wraps
+  /\n\s*On [^\n]{5,250}(?:\n[^\n]{0,250}){0,2}wrote:\s*(?:\n|$)/,
+  /\n\s*-{2,}\s*(?:Original Message|Forwarded message)\s*-{2,}/i,
+  /\n\s*From: [^\n]+\n\s*(?:Sent|Date): [^\n]+\n\s*To: /i,
+];
+
+/** Drops the earlier conversation that mail programs copy under a reply. */
+export function withoutQuotes(text: string) {
+  const padded = `\n${text}`;
+  const cuts = quoteStarts.flatMap((start) => {
+    const at = padded.search(start);
+    return at >= 0 ? [at] : [];
+  });
+  const kept = (cuts.length ? padded.slice(0, Math.min(...cuts)) : padded)
+    .split("\n")
+    .filter((line) => !/^\s*>/.test(line))
+    .join("\n")
+    .trim();
+  // A bare forward has nothing above the quote, so the quote is the message.
+  return kept || text.trim();
+}

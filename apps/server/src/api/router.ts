@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { writerFor } from "../ai/autopilot";
 import { isTimeZone } from "../ai/clock";
@@ -8,7 +8,9 @@ import { compileRule, composeMessage, matchRule, RuleProblem } from "../ai/prepa
 import { forPerson } from "../ai/priority";
 import type { Db } from "../db";
 import { mailbox, rule, thread } from "../db/schema";
-import { env, sampleMailboxEnabled } from "../env";
+import { env, googleEnabled, sampleMailboxEnabled } from "../env";
+import { GmailError } from "../gmail/client";
+import { ConnectProblem, connectGmail, revokeGoogle } from "../gmail/connect";
 import { findMailbox, ownedBy } from "../mail/access";
 import {
   describeAction,
@@ -60,7 +62,10 @@ function modelFailed(cause: unknown) {
 
 export const appRouter = router({
   /** What a visitor may know before signing in. */
-  welcome: publicProcedure.query(() => ({ sampleMailbox: sampleMailboxEnabled() })),
+  welcome: publicProcedure.query(() => ({
+    sampleMailbox: sampleMailboxEnabled(),
+    google: googleEnabled(),
+  })),
 
   mailboxes: userProcedure.query(({ ctx }) =>
     ctx.db
@@ -69,6 +74,10 @@ export const appRouter = router({
         provider: mailbox.provider,
         address: mailbox.address,
         name: mailbox.name,
+        syncState: mailbox.syncState,
+        syncedAt: mailbox.syncedAt,
+        importedThreads: mailbox.importedThreads,
+        failing: sql<boolean>`${mailbox.syncFailures} >= 3`,
       })
       .from(mailbox)
       .where(eq(mailbox.userId, ctx.user.id))
@@ -82,12 +91,31 @@ export const appRouter = router({
     return { id: existing?.id ?? (await createSampleMailbox(ctx.db, ctx.user.id)) };
   }),
 
+  /** Called after Google sends the person back. */
+  connectGmail: userProcedure.mutation(async ({ ctx }) => {
+    try {
+      return await connectGmail(ctx.db, ctx.user.id);
+    } catch (error) {
+      if (error instanceof ConnectProblem)
+        throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+      console.error("Connecting Gmail failed:", error);
+      throw new TRPCError({
+        code: "BAD_GATEWAY",
+        message:
+          error instanceof GmailError && error.status === 403
+            ? "Google refused. Check that the Gmail API is turned on for this app in the Google console."
+            : "Gmail did not answer. Try again in a moment.",
+      });
+    }
+  }),
+
   removeMailbox: userProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
       const box = await findMailbox(ctx.db, ctx.user.id, input.id);
       if (!box) throw missing("mailbox");
-      // Threads, messages, attachments and drafts are deleted with it.
+      if (box.provider === "gmail") await revokeGoogle(ctx.db, box);
+      // Threads, messages, attachments and drafts are deleted with it. Gmail keeps its own copy.
       await ctx.db.delete(mailbox).where(eq(mailbox.id, box.id));
       return { id: box.id };
     }),

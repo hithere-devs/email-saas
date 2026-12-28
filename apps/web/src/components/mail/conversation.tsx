@@ -119,9 +119,20 @@ function Files({ files }: { files: FullMessage["attachments"] }) {
       {files.map((file) => (
         <li key={file.id} className="flex items-center gap-2">
           <File size={16} className="shrink-0 text-soft" aria-hidden="true" />
-          <span className="truncate font-medium" title={file.name}>
-            {file.name}
-          </span>
+          {file.downloadable ? (
+            <a
+              className="link truncate font-medium"
+              title={`Download ${file.name}`}
+              href={`/api/attachments/${file.id}`}
+              download={file.name}
+            >
+              {file.name}
+            </a>
+          ) : (
+            <span className="truncate font-medium" title={file.name}>
+              {file.name}
+            </span>
+          )}
           <span className="shrink-0 text-sm text-soft">{fileSize(file.size)}</span>
         </li>
       ))}

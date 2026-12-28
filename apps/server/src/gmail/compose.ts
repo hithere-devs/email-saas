@@ -1,0 +1,34 @@
+import MailComposer from "nodemailer/lib/mail-composer";
+import type { Person } from "../db/schema";
+
+export type RawMail = {
+  from: Person;
+  to: Person[];
+  cc: Person[];
+  bcc: Person[];
+  subject: string;
+  html: string;
+  text: string;
+  inReplyTo?: string | null;
+  references?: string | null;
+};
+
+/** Writes a standard email. The library escapes names and subjects, so they cannot add headers. */
+export async function composeRaw(mail: RawMail) {
+  const composed = new MailComposer({
+    from: mail.from,
+    to: mail.to,
+    cc: mail.cc,
+    bcc: mail.bcc,
+    subject: mail.subject,
+    text: mail.text,
+    html: mail.html,
+    ...(mail.inReplyTo && {
+      inReplyTo: mail.inReplyTo,
+      references: [mail.references, mail.inReplyTo].filter(Boolean).join(" "),
+    }),
+  }).compile();
+  // Gmail reads the Bcc line to know who gets a copy, then removes it.
+  composed.keepBcc = true;
+  return (await composed.build()).toString("base64url");
+}
