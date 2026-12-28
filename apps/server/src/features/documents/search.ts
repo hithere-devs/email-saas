@@ -89,7 +89,8 @@ export async function findInside(db: Db, documentId: string, term: string) {
       for (const [i, row] of part.rows.entries()) {
         const cell = row.find((c) => c.toLowerCase().includes(wanted));
         if (cell === undefined) continue;
-        const excerpt = row.filter(Boolean).join("  ");
+        const [name = ""] = row;
+        const excerpt = name && name !== cell ? `${name}: ${cell}` : cell;
         matches.push({
           position: part.position,
           name: part.name,

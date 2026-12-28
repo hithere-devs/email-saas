@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { personName, shortTime } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc";
 import type { useTasksForYou } from "@/lib/use-tasks";
+import { FileHits } from "../features/documents/file-hits";
 import { AttachButton, FileDrop } from "./attachments";
 import { useDesk } from "./desk";
 import { MailboxTag } from "./mailbox";
@@ -161,6 +162,13 @@ export function Search({
               ))}
             </Command.Group>
           )}
+          <FileHits
+            term={settled}
+            onOpen={(id) => {
+              close();
+              onOpenThread(id);
+            }}
+          />
           {!talkFirst && ask}
           {matching.length > 0 && (
             <Command.Group heading="Commands">

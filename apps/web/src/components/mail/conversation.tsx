@@ -11,6 +11,7 @@ import {
   shortTime,
 } from "@/lib/format";
 import type { FullMessage } from "@/lib/trpc";
+import { LookInside } from "../features/documents/look-inside";
 import { EmailBody } from "./email-body";
 import { History } from "./sent";
 
@@ -144,6 +145,7 @@ function Files({ files }: { files: FullMessage["attachments"] }) {
             </span>
           )}
           <span className="shrink-0 text-sm text-soft">{fileSize(file.size)}</span>
+          {file.downloadable && <LookInside source={{ attachmentId: file.id }} file={file} />}
         </li>
       ))}
     </ul>
