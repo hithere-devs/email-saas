@@ -61,7 +61,7 @@ function happening(
   const day = row.allDay ? isoDay(at.startAt) : null;
   const after = row.allDay ? isoDay(at.endAt) : null;
   return {
-    key: `${row.id} ${original}`,
+    key: original ? `${row.id} ${original}` : row.id,
     id: row.id,
     calendarId: row.calendarId,
     start: day ? dayStart(day, zone) : at.startAt,

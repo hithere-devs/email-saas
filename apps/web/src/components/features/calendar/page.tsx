@@ -16,10 +16,12 @@ import { EventForm, type NewEvent } from "./form";
 import { DayStrip, Hours, Month } from "./grid";
 import { useCalendarActions, useCalendarSettings, useCalendars, useSources } from "./hooks";
 import {
+  clockTime,
   dayKey,
   daysShown,
   dayTitle,
   type EventDetails,
+  fullDay,
   type Happening,
   monthDays,
   onDay,
@@ -27,7 +29,6 @@ import {
   splitKey,
   stepFrom,
   type ViewName,
-  whenLine,
 } from "./lib";
 
 /** Where the calendar was left, so looking at a mail and coming back changes nothing. */
@@ -226,6 +227,7 @@ export function CalendarPage({ part }: { part: string | null }) {
       {narrow && view === "day" && (
         <DayStrip days={week} selected={date} events={events} onPick={setDate} />
       )}
+      {narrow && view === "day" && <WaitingLine onOpen={() => show("list")} />}
       {view === "list" ? (
         <List
           days={days}
@@ -433,10 +435,7 @@ function Waiting() {
             >
               <span className="block truncate text-lg leading-snug font-semibold">{title}</span>
               <span className="block text-soft">
-                {whenLine(
-                  { allDay: false, start, end: start, day: null, lastDay: null },
-                  clock,
-                ).replace(/ to .*$/, "")}
+                {fullDay(start)} at {clockTime(start, clock)}
               </span>
             </button>
             <div className="mt-1.5">
@@ -459,6 +458,24 @@ function Waiting() {
         </button>
       )}
     </section>
+  );
+}
+
+/** On a phone the day has no room for the invitations themselves, so it says that they are there. */
+function WaitingLine({ onOpen }: { onOpen: () => void }) {
+  const trpc = useTRPC();
+  const { data } = useQuery(trpc.calendar.waiting.queryOptions());
+  if (!data?.length) return null;
+  return (
+    <button
+      type="button"
+      className="min-h-11 shrink-0 border-b px-4 text-left font-semibold"
+      onClick={onOpen}
+    >
+      {data.length === 1
+        ? "1 invitation waits for your answer"
+        : `${data.length} invitations wait for your answer`}
+    </button>
   );
 }
 

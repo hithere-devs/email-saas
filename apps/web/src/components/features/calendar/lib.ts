@@ -225,8 +225,28 @@ export const minutesWords = (minutes: number) =>
       : minutes % 60 === 0
         ? `${minutes / 60} ${minutes === 60 ? "hour" : "hours"}`
         : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-export const zoneWords = (zone: string) =>
-  zone === "UTC" ? "UTC" : `${zone.split("/").at(-1)?.replaceAll("_", " ")} time`;
+/** "Central European Time", the same words the server puts into mail. */
+export function zoneWords(zone: string) {
+  if (zone === "UTC") return "UTC";
+  const name = new Intl.DateTimeFormat("en-GB", { timeZone: zone, timeZoneName: "longGeneric" })
+    .formatToParts(new Date())
+    .find((p) => p.type === "timeZoneName")?.value;
+  return name && !/^(GMT|UTC)/.test(name)
+    ? name
+    : `${zone.split("/").at(-1)?.replaceAll("_", " ")} time`;
+}
+const offsetIn = (zone: string, at: Date) =>
+  new Intl.DateTimeFormat("en", { timeZone: zone, timeZoneName: "longOffset" })
+    .formatToParts(at)
+    .find((p) => p.type === "timeZoneName")?.value;
+/** Whether a clock there shows something else at that moment. The name alone does not tell. */
+export function otherClock(zone: string, at: Date) {
+  try {
+    return offsetIn(zone, at) !== offsetIn(Intl.DateTimeFormat().resolvedOptions().timeZone, at);
+  } catch {
+    return false;
+  }
+}
 /** Half hours of a day, for choosing one. */
 export const halfHours = Array.from({ length: 49 }, (_, i) => i * 30);
 export const minuteOfDay = (minutes: number, clock: Clock) =>

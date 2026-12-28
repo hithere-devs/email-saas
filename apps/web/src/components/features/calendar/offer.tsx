@@ -116,7 +116,7 @@ function Times({
         {data?.days.slice(0, days).map((day) => (
           <section key={day.day} className="py-1.5" aria-label={dayTitle(fromKey(day.day))}>
             <h3 className="pb-1 text-sm text-soft">{dayTitle(fromKey(day.day))}</h3>
-            <div className="flex flex-wrap gap-1">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(4.4rem,1fr))] gap-1">
               {day.starts.map((start) => {
                 const at = Number(start);
                 const is = chosen.includes(at);
@@ -126,8 +126,8 @@ function Times({
                     type="button"
                     aria-pressed={is}
                     className={clsx(
-                      "h-8 min-w-14 rounded-md px-2 pointer-coarse:h-11 pointer-coarse:min-w-16",
-                      is ? "bg-go font-semibold text-on-go" : "bg-hover hover:bg-line",
+                      "h-8 rounded-md px-1 pointer-coarse:h-11",
+                      is ? "bg-go font-semibold text-on-go" : "bg-ink/6 hover:bg-ink/12",
                     )}
                     onClick={() => toggle(at)}
                   >

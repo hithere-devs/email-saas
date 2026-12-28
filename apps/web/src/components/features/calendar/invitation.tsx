@@ -15,6 +15,7 @@ import {
   clockTime,
   dayKey,
   type Invitation,
+  otherClock,
   repeatWords,
   timeRange,
   whenLine,
@@ -63,7 +64,6 @@ function Card({ invitation }: { invitation: Invitation }) {
   const [note, setNote] = useState("");
   const [noting, setNoting] = useState(false);
   const [proposing, setProposing] = useState(false);
-  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const quiet = ["over", "old", "cancelled", "stranger"].includes(state);
   const repeats = repeatWords(invitation.rules);
   const day = invitation.around.filter(
@@ -115,7 +115,7 @@ function Card({ invitation }: { invitation: Invitation }) {
           )}
           {!invitation.allDay &&
             invitation.timeZone !== "UTC" &&
-            zoneWords(invitation.timeZone) !== zoneWords(here) && (
+            otherClock(invitation.timeZone, invitation.start) && (
               <p className="text-soft">
                 Your time. They planned it in {zoneWords(invitation.timeZone)}.
               </p>

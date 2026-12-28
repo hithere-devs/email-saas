@@ -11,6 +11,7 @@ import {
   type EventDetails,
   fromKey,
   minutesWords,
+  otherClock,
   type Repeating,
   repeatingOf,
   repeatWords,
@@ -257,7 +258,12 @@ export function EventForm({
           />
           <div className={row}>
             <span className="flex items-center justify-between">
-              <span className={name}>When</span>
+              <span className={name}>
+                When
+                {fields.day && !Number.isNaN(fromKey(fields.day).getTime()) && (
+                  <span className="ml-2 text-ink">{format(fromKey(fields.day), "EEEE")}</span>
+                )}
+              </span>
               <span className="flex items-center gap-2.5 text-sm">
                 Whole day
                 <Switch
@@ -269,11 +275,11 @@ export function EventForm({
                 />
               </span>
             </span>
-            <span className="flex flex-wrap items-center gap-2">
+            <span className="flex items-center gap-2">
               <input
                 type="date"
                 aria-label="Starts on"
-                className="input w-auto! flex-1"
+                className="input w-auto! min-w-0 flex-1 px-2.5!"
                 value={fields.day}
                 onChange={(e) => moveStart({ day: e.target.value })}
               />
@@ -281,17 +287,17 @@ export function EventForm({
                 <input
                   type="time"
                   aria-label="Starts at"
-                  className="input w-auto!"
+                  className="input w-auto! px-2.5!"
                   value={fields.from}
                   onChange={(e) => moveStart({ from: e.target.value })}
                 />
               )}
             </span>
-            <span className="flex flex-wrap items-center gap-2">
+            <span className="flex items-center gap-2">
               <input
                 type="date"
                 aria-label={fields.allDay ? "Last day" : "Ends on"}
-                className="input w-auto! flex-1"
+                className="input w-auto! min-w-0 flex-1 px-2.5!"
                 min={fields.day}
                 value={fields.lastDay}
                 onChange={(e) => edit({ lastDay: e.target.value })}
@@ -300,17 +306,20 @@ export function EventForm({
                 <input
                   type="time"
                   aria-label="Ends at"
-                  className="input w-auto!"
+                  className="input w-auto! px-2.5!"
                   value={fields.to}
                   onChange={(e) => edit({ to: e.target.value })}
                 />
               )}
             </span>
-            {!fields.allDay && event && event.timeZone !== timeZone && event.timeZone !== "UTC" && (
-              <span className="text-sm text-soft">
-                Planned in {zoneWords(event.timeZone)}. Shown in yours.
-              </span>
-            )}
+            {!fields.allDay &&
+              event &&
+              event.timeZone !== "UTC" &&
+              otherClock(event.timeZone, event.start) && (
+                <span className="text-sm text-soft">
+                  Planned in {zoneWords(event.timeZone)}. Shown in yours.
+                </span>
+              )}
           </div>
           {!(series && scope === "one") && (
             <div className={row}>

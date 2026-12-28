@@ -49,7 +49,7 @@ export function EventBlock({
       aria-current={current || undefined}
       aria-label={`${event.title}, ${time}${event.place ? `, ${event.place}` : ""}${said(event) ? `, ${said(event)}` : ""}`}
       title={`${event.title}\n${time}`}
-      className="event absolute overflow-hidden px-1.5 py-0.5 text-sm leading-tight"
+      className="event absolute flex flex-col items-stretch overflow-hidden px-1.5 py-0.5 text-sm leading-tight"
       style={style}
       onClick={(click) => {
         click.stopPropagation();
@@ -57,12 +57,7 @@ export function EventBlock({
       }}
       {...eventLook(event, color)}
     >
-      <span
-        className={clsx(
-          "block font-semibold",
-          height < 40 ? "truncate" : "line-clamp-2 break-words",
-        )}
-      >
+      <span className={clsx("shrink-0 font-semibold", height < 85 ? "truncate" : "line-clamp-2")}>
         {event.title}
         {height < 40 && (
           <span className="ml-1.5 font-normal opacity-80">{clockTime(event.start, clock)}</span>

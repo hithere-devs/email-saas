@@ -48,15 +48,10 @@ export function Hours({
     const hours = box?.querySelector<HTMLElement>(".hours");
     if (!box || !hours || placed.current || !settings) return;
     placed.current = true;
-    const opens = Math.min(...settings.hours.filter((d) => d.on).map((d) => d.from), 1440);
-    const start = days.some((day) => isToday(day))
-      ? Math.min(
-          now.getHours() * 60 - 60,
-          opens === 1440 ? 1440 : Math.max(opens, now.getHours() * 60 - 90),
-        )
-      : opens === 1440
-        ? 480
-        : opens;
+    const hoursOpen = settings.hours.filter((d) => d.on).map((d) => d.from);
+    const opens = hoursOpen.length ? Math.min(...hoursOpen) : 480;
+    const today = days.some((day) => isToday(day));
+    const start = today ? Math.max(opens, now.getHours() * 60 - 90) : opens;
     box.scrollTop = (hours.clientHeight * Math.max(0, start - 30)) / 1440;
   }, [settings, days, now]);
 

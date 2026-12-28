@@ -22,8 +22,18 @@ const ines = p("Ines Duarte", "ines@fjordworks.example");
 const nadia = p("Nadia Rahman", "nadia@kitework.example");
 const paragraphs = (...lines: string[]) => lines.map((line) => `<p>${line}</p>`).join("");
 
-/** Gives a sample mailbox its calendar, the first time the calendar is looked at. */
-export async function ensureSample(db: Db, userId: string, now = new Date()) {
+const making = new Map<string, Promise<void>>();
+/**
+ * Gives a sample mailbox its calendar, the first time the calendar is looked at. Several questions
+ * arrive at once then, and all of them wait until it is complete.
+ */
+export function ensureSample(db: Db, userId: string, now = new Date()) {
+  const busy = making.get(userId) ?? make(db, userId, now).finally(() => making.delete(userId));
+  making.set(userId, busy);
+  return busy;
+}
+
+async function make(db: Db, userId: string, now: Date) {
   const [box] = await db
     .select()
     .from(mailbox)
@@ -117,7 +127,7 @@ export async function ensureSample(db: Db, userId: string, now = new Date()) {
     }),
     event(made.home.id, "Dentist", working(3), 8.5, 9.25, { place: "14 Mill Lane" }),
     event(made.home.id, "Lunch with Leela", working(5), 12.5, 14),
-    event(made.home.id, "Swimming", monday, 18.5, 19.5, {
+    event(made.home.id, "Swimming", addDays(monday, 1), 18.5, 19.5, {
       rules: ["RRULE:FREQ=WEEKLY;BYDAY=TU,TH"],
       free: true,
     }),

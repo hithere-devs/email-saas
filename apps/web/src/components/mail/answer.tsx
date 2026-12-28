@@ -289,7 +289,10 @@ export function Answer({
                     label={`Reply: ${option.label}`}
                     value={current}
                     readOnly={say.isPending}
-                    onChange={(text) => setTexts((all) => ({ ...all, [option.id]: text }))}
+                    onChange={(text) => {
+                      setTaken(null);
+                      setTexts((all) => ({ ...all, [option.id]: text }));
+                    }}
                     onSend={() => trySend()}
                     onLeave={() => send.current?.focus()}
                   />
@@ -386,7 +389,7 @@ export function Answer({
       </div>
 
       <div className="grid gap-1.5 px-4 pt-1 wide:px-6">
-        {picked === null && to[0] && (
+        {picked === null && thread.lane === "reply" && to[0] && (
           <OfferTimes
             threadId={thread.id}
             onInsert={(text) => {
@@ -395,7 +398,14 @@ export function Answer({
               setPicked(OWN);
             }}
           >
-            <button type="button" className="btn btn-text justify-self-start px-4">
+            <button
+              type="button"
+              className={clsx(
+                "btn btn-text justify-self-start px-4",
+                // On a phone the ready answers need the room. The button is in each answer too.
+                options.length > 0 && "max-wide:hidden",
+              )}
+            >
               Offer times you have free
             </button>
           </OfferTimes>

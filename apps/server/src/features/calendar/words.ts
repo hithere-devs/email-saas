@@ -32,9 +32,16 @@ export const dayText = (date: Date, zone: string, now = new Date()) =>
     ...(dayOf(date, zone).slice(0, 4) !== dayOf(now, zone).slice(0, 4) && { year: "numeric" }),
   }).replace(",", "");
 
-/** "Berlin time". Most people do not know the names computers use. */
-export const zoneText = (zone: string) =>
-  zone === "UTC" ? "UTC" : `${zone.split("/").at(-1)?.replaceAll("_", " ")} time`;
+/** "Central European Time" or "India Standard Time", the way people know them. */
+export function zoneText(zone: string) {
+  if (zone === "UTC") return "UTC";
+  const name = new Intl.DateTimeFormat("en-GB", { timeZone: zone, timeZoneName: "longGeneric" })
+    .formatToParts(new Date())
+    .find((p) => p.type === "timeZoneName")?.value;
+  return name && !/^(GMT|UTC)/.test(name)
+    ? name
+    : `${zone.split("/").at(-1)?.replaceAll("_", " ")} time`;
+}
 
 /** One offered time: "Tuesday 5 January at 10:00", and the clock elsewhere when asked for. */
 export function slotText(start: Date, zone: string, style: Style, now = new Date()) {
@@ -54,7 +61,7 @@ type Whole = {
   day?: string | null;
   lastDay?: string | null;
 };
-/** The whole of an event: "Tuesday 5 January, 10:00 to 11:00 (Berlin time)". */
+/** The whole of an event: "Tuesday 5 January, 10:00 to 11:00 (Central European Time)". */
 export function whenText(event: Whole, zone: string, style: Style = plainStyle, now = new Date()) {
   if (event.allDay && event.day) {
     const first = dayText(new Date(`${event.day}T12:00Z`), "UTC", now);

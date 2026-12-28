@@ -311,18 +311,21 @@ function Free({ settings, set }: { settings: Settings; set: Change }) {
             const open = hours[day];
             if (!open) return null;
             return (
-              <li key={day} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
+              <li key={day} className="flex min-h-12 items-center gap-x-3">
                 <Switch
                   label={weekdays[day] ?? ""}
                   on={open.on}
                   onChange={(on) => edit(day, { on })}
                 />
-                <span className="w-24">{weekdays[day]}</span>
+                <span className="w-24 max-wide:w-9">
+                  {weekdays[day]?.slice(0, 3)}
+                  <span className="max-wide:hidden">{weekdays[day]?.slice(3)}</span>
+                </span>
                 {open.on ? (
                   <span className="flex items-center gap-2">
                     <Pick
                       label={`${weekdays[day]} from`}
-                      className="py-1!"
+                      className="py-1! max-wide:w-[5.5rem]! max-wide:pr-4! max-wide:pl-2!"
                       value={open.from}
                       options={times.filter(([m]) => m < 1440)}
                       onChange={(from) => edit(day, { from, to: Math.max(open.to, from + 30) })}
@@ -330,7 +333,7 @@ function Free({ settings, set }: { settings: Settings; set: Change }) {
                     to
                     <Pick
                       label={`${weekdays[day]} to`}
-                      className="py-1!"
+                      className="py-1! max-wide:w-[5.5rem]! max-wide:pr-4! max-wide:pl-2!"
                       value={open.to}
                       options={times.filter(([m]) => m > open.from)}
                       onChange={(to) => edit(day, { to })}

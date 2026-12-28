@@ -354,6 +354,8 @@ export async function invitation(db: Db, userId: string, messageId: string, now 
   const found = await load(db, userId, messageId);
   if (!found) return null;
   const { mail, event, method, box, zone, message: letter } = found;
+  // Their own answer to someone needs no card. What it says is in the mail.
+  if (letter.outgoing && method !== "REQUEST") return null;
   const address = box.address.toLowerCase();
   const copy = await onCalendar(db, userId, event.uid, event.original, address);
   const newer = letter.outgoing ? null : await newerMail(db, userId, mail);

@@ -75,7 +75,7 @@ it("asks before anyone is invited, shows who and when, and does nothing after a 
   const [call] = await waiting(task.id);
   expect(call?.preview).toMatchObject({
     title: "Budget",
-    text: expect.stringContaining("Tuesday 5 January, 10am to 10:30am (Berlin time)"),
+    text: expect.stringContaining("Tuesday 5 January, 10am to 10:30am (Central European Time)"),
     guests: ["Maya Chen"],
   });
   expect(await db.select().from(calendarEvent)).toHaveLength(0);
