@@ -29,6 +29,14 @@ function explain(error: unknown): never {
   });
 }
 
+/** Sample visitors are deleted after a day, and real mail does not belong there. */
+function noGuests(user: object) {
+  if ("isAnonymous" in user && user.isAnonymous)
+    throw bad(
+      "Make an account first. This one is only for looking around and is deleted after a day.",
+    );
+}
+
 /** Only for the owner, because it is about how the mailbox is reached. */
 async function mine(db: Db, userId: string, id: string) {
   const [box] = await db
@@ -60,9 +68,10 @@ export const servicesRoutes = router({
     .mutation(({ input }) => findService(input.address.trim().toLowerCase())),
 
   /** Called after Microsoft sends the person back. */
-  connectOutlook: userProcedure.mutation(({ ctx }) =>
-    connectOutlook(ctx.db, ctx.user.id).catch(explain),
-  ),
+  connectOutlook: userProcedure.mutation(({ ctx }) => {
+    noGuests(ctx.user);
+    return connectOutlook(ctx.db, ctx.user.id).catch(explain);
+  }),
 
   connectImap: userProcedure
     .input(
@@ -78,9 +87,10 @@ export const servicesRoutes = router({
         turnOn: z.boolean().default(false),
       }),
     )
-    .mutation(({ ctx, input: { turnOn, ...form } }) =>
-      connectImap(ctx.db, ctx.user.id, form, { turnOn }).catch(explain),
-    ),
+    .mutation(({ ctx, input: { turnOn, ...form } }) => {
+      noGuests(ctx.user);
+      return connectImap(ctx.db, ctx.user.id, form, { turnOn }).catch(explain);
+    }),
 
   /** Everything about how one of these mailboxes is connected. Never the password. */
   mailbox: userProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {

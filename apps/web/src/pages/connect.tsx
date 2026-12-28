@@ -2,27 +2,33 @@ import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ConnectGmail, googleProblem } from "@/components/connect-gmail";
+import { ConnectOutlook, microsoftProblem } from "@/components/features/services/connect-outlook";
 import { Logo } from "@/components/logo";
 import { saveMailbox } from "@/lib/scope";
 import { useTRPC } from "@/lib/trpc";
 import { usePageTitle } from "@/lib/use-page-title";
 
-/** Where Google sends people back to. Adds the mailbox, then opens it. */
+/** Where Google and Microsoft send people back to. Adds the mailbox, then opens it. */
 export function Connect() {
-  usePageTitle("Connecting Gmail");
+  const [{ outlook, refused }] = useState(() => {
+    const search = new URLSearchParams(window.location.search);
+    const outlook = search.get("service") === "outlook";
+    const problem = outlook ? microsoftProblem : googleProblem;
+    return { outlook, refused: problem(search.get("error")) };
+  });
+  const name = outlook ? "Outlook" : "Gmail";
+  usePageTitle(`Connecting ${name}`);
   const trpc = useTRPC();
-  const [refused] = useState(() =>
-    googleProblem(new URLSearchParams(window.location.search).get("error")),
-  );
-  const { mutate, error } = useMutation(
-    trpc.connectGmail.mutationOptions({
-      onSuccess: ({ id }) => {
-        // The mailbox that was just added is the one in view.
-        saveMailbox(id);
-        window.location.replace("/mail/today");
-      },
-    }),
-  );
+  const added = {
+    onSuccess: ({ id }: { id: string }) => {
+      // The mailbox that was just added is the one in view.
+      saveMailbox(id);
+      window.location.replace("/mail/today");
+    },
+  };
+  const gmail = useMutation(trpc.connectGmail.mutationOptions(added));
+  const microsoft = useMutation(trpc.services.connectOutlook.mutationOptions(added));
+  const { mutate, error } = outlook ? microsoft : gmail;
   const started = useRef(false);
   useEffect(() => {
     if (refused || started.current) return;
@@ -34,7 +40,7 @@ export function Connect() {
     <main className="field grid min-h-dvh content-start justify-items-start gap-5 px-5 py-6 sm:px-8 lg:px-[5vw]">
       <Logo />
       <h1 className="flare mt-[18vh] max-w-[12em] text-[clamp(2.5rem,5vw,4.75rem)] leading-[0.98]">
-        {problem ? "Gmail isn't connected" : "Connecting your Gmail"}
+        {problem ? `${name} isn't connected` : `Connecting your ${name}`}
       </h1>
       {problem ? (
         <>
@@ -42,7 +48,11 @@ export function Connect() {
             {problem}
           </p>
           <span className="flex flex-wrap items-start gap-2">
-            <ConnectGmail>Try again</ConnectGmail>
+            {outlook ? (
+              <ConnectOutlook>Try again</ConnectOutlook>
+            ) : (
+              <ConnectGmail>Try again</ConnectGmail>
+            )}
             <Link to="/mail/$place" params={{ place: "today" }} className="btn btn-line">
               Go to my mail
             </Link>

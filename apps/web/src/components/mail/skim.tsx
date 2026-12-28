@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { peopleNames, personName, plural, shortTime } from "@/lib/format";
+import { isReal, serviceName } from "@/lib/mail-service";
 import { go } from "@/lib/routes";
 import { type ThreadRow, useTRPC, useTRPCClient } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
@@ -33,16 +34,16 @@ export function Skim({
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const [cursor, setCursor] = useState(0);
   const finished = rows.filter((row) => !kept.has(row.id));
-  const gmail = [...new Set(rows.map((row) => row.mailboxId))]
-    .map(boxOf)
-    .filter((box) => box.provider === "gmail");
-  const whereTheyGo = !gmail.length
+  const real = [...new Set(rows.map((row) => row.mailboxId))].map(boxOf).filter(isReal);
+  const names = [...new Set(real.map(serviceName))];
+  const there = names.length === 1 ? `in ${names[0]}` : "at your mail services";
+  const whereTheyGo = !real.length
     ? "They move to Done, where you can still find them."
-    : gmail.every((box) => box.archiveOnDone)
-      ? "They move to Done here and are archived in Gmail, where you can still find them."
-      : gmail.some((box) => box.archiveOnDone)
-        ? "They move to Done here. In Gmail they are marked read, or archived where you chose that."
-        : "They move to Done here. In Gmail they stay in the inbox, marked read.";
+    : real.every((box) => box.archiveOnDone)
+      ? `They move to Done here and are archived ${there}, where you can still find them.`
+      : real.some((box) => box.archiveOnDone)
+        ? `They move to Done here. They are marked read ${there}, or archived where you chose that.`
+        : `They move to Done here. They stay in the inbox ${there}, marked read.`;
 
   const keep = (id: string) =>
     setKept((ids) => {

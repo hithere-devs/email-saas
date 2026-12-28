@@ -427,6 +427,16 @@ describe("mail over IMAP", () => {
     expect(offer?.notice).toContain("Not delivered to gone@x.example");
   });
 
+  it("goes by the subject only for a reply that names nothing, from someone who is part of it", async () => {
+    mail.deliver({ subject: "Contract terms", daysAgo: 2 });
+    mail.deliver({ subject: "Re: Contract terms", daysAgo: 1 });
+    mail.deliver({ subject: "Re: Contract terms", from: "eve@y.example" });
+    mail.deliver({ subject: "Contract terms", daysAgo: 1 });
+    await connect();
+    await sync();
+    expect((await threads()).map((t) => t.messageCount).sort()).toEqual([1, 1, 2]);
+  });
+
   it("asks for the password again only after it was refused several times", async () => {
     await connect();
     await sync();
