@@ -4,11 +4,13 @@ import { useCallback, useEffect, useRef } from "react";
 import { textToHtml } from "@/lib/clean-html";
 import { dayAndTime, personName, plural, shortTime } from "@/lib/format";
 import { findGap } from "@/lib/gaps";
+import { withSignature } from "@/lib/signature";
 import { type Person, type RulePreview, useTRPC, useTRPCClient } from "@/lib/trpc";
 import { useThreadActions } from "@/lib/use-thread-actions";
 import { AnswerText, type AnswerTextHandle } from "./answer-text";
 import type { Proposal } from "./assistant";
 import { useDesk } from "./desk";
+import { MailboxTag } from "./mailbox";
 import { PeopleField } from "./people-field";
 
 export type Item = {
@@ -34,7 +36,7 @@ export function useApprove(
   const client = useTRPCClient();
   const queryClient = useQueryClient();
   const act = useThreadActions();
-  const { box, announce, handle } = useDesk();
+  const { announce, handle, boxOf, scope } = useDesk();
 
   return useCallback(
     async (turnId: string, { proposal, preview }: Item) => {
@@ -60,6 +62,7 @@ export function useApprove(
             fromAddress,
             action,
             applyTo: preview.matches.map((match) => match.id),
+            mailboxId: scope.mailboxId ?? null,
           });
           for (const key of [
             trpc.autopilot.pathKey(),
@@ -72,38 +75,38 @@ export function useApprove(
         }
         const to = proposal.to;
         if (proposal.kind === "reply") {
-          const { id } = await client.answer.mutate({
+          const { id, sendAt } = await client.answer.mutate({
             threadId: proposal.threadId,
             text: proposal.text,
           });
-          const today = queryClient.getQueryData(trpc.today.queryKey());
+          const today = queryClient.getQueryData(trpc.today.queryKey(scope));
           const card = [...(today?.decisions ?? []), ...(today?.followUps ?? [])].find(
             (c) => c.id === proposal.threadId,
           );
           if (card) handle(card, "answered");
-          announce({ id, to });
+          announce({ id, to, sendAt });
         } else {
           const id = crypto.randomUUID();
           await client.saveDraft.mutate({
             id,
-            mailboxId: box.id,
+            mailboxId: proposal.mailboxId,
             threadId: null,
             to,
             cc: [],
             bcc: [],
             subject: proposal.subject,
-            html: textToHtml(proposal.text),
+            html: withSignature(textToHtml(proposal.text), boxOf(proposal.mailboxId).signature),
             track: false,
           });
-          await client.send.mutate({ id });
-          announce({ id, to });
+          const { sendAt } = await client.send.mutate({ id });
+          announce({ id, to, sendAt });
         }
         set({ state: "done", result: `Approved, on its way to ${to.map(personName).join(", ")}` });
       } catch (error) {
         set({ state: "open", problem: (error as Error).message });
       }
     },
-    [act, announce, box.id, changeItem, client, handle, queryClient, trpc],
+    [act, announce, boxOf, changeItem, client, handle, queryClient, scope, trpc],
   );
 }
 
@@ -167,6 +170,7 @@ function Body({ item, onChange, onApprove, onOpenThread }: CardProps) {
               >
                 <span className="truncate font-medium">{thread.subject}</span>
                 <span className="shrink-0 text-sm text-soft">{thread.from}</span>
+                <MailboxTag id={thread.mailboxId} className="ml-auto" />
               </button>
               <button
                 type="button"
@@ -217,6 +221,8 @@ function LetterBody({
   onRemove: () => void;
 }) {
   const text = useRef<AnswerTextHandle>(null);
+  const { boxOf } = useDesk();
+  const signature = boxOf(proposal.mailboxId).signature.trim();
   const isReply = proposal.kind === "reply";
   const unknown = proposal.kind === "message" && !proposal.known;
   const gap = findGap(proposal.text);
@@ -228,6 +234,7 @@ function LetterBody({
     <>
       <h4 className="text-lg font-semibold">
         {isReply ? `Reply in "${proposal.subject}"` : "New message"}
+        <MailboxTag id={proposal.mailboxId} className="ml-2" />
       </h4>
       {isReply ? (
         <p className="mt-0.5 break-words text-soft">
@@ -270,6 +277,12 @@ function LetterBody({
           onChange={(value) => onEdit({ text: value })}
           onSend={send}
         />
+        {signature && (
+          <p className="letter mt-3 whitespace-pre-wrap text-soft">
+            <span className="sr-only">Your signature, added when this is sent: </span>
+            {signature}
+          </p>
+        )}
       </div>
       <Buttons
         approve={
@@ -295,6 +308,7 @@ function RuleBody({
   onApprove,
 }: Pick<CardProps, "item" | "onChange" | "onApprove">) {
   const client = useTRPCClient();
+  const { only, boxes, scope } = useDesk();
   const text = item.proposal.kind === "rule" ? item.proposal.text : "";
   const checked = useRef<string | null>(null);
   const change = useRef(onChange);
@@ -305,14 +319,14 @@ function RuleBody({
       checked.current = wanted;
       change.current({ preview: null, problem: null });
       try {
-        const preview = await client.previewRule.mutate({ text: wanted });
+        const preview = await client.previewRule.mutate({ text: wanted, ...scope });
         if (checked.current === wanted) change.current({ preview });
       } catch (error) {
         if (checked.current === wanted)
           change.current({ preview: null, problem: (error as Error).message });
       }
     },
-    [client],
+    [client, scope],
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: checks the first wording once
   useEffect(() => {
@@ -322,6 +336,11 @@ function RuleBody({
   return (
     <>
       <h4 className="text-lg font-semibold">New rule for mail from now on</h4>
+      {boxes.length > 1 && (
+        <p className="mt-0.5 text-soft">
+          {only ? `Only for ${only.label}` : "For all your mailboxes"}
+        </p>
+      )}
       <textarea
         aria-label="The rule in your words"
         rows={1}

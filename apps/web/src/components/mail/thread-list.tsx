@@ -5,6 +5,8 @@ import { dayAndTime, isPressing, lead, peopleNames, recently, shortTime } from "
 import { go, isLane, type Place, places } from "@/lib/routes";
 import type { ThreadRow } from "@/lib/trpc";
 import type { Patch } from "@/lib/use-thread-actions";
+import { useDesk } from "./desk";
+import { MailboxTag } from "./mailbox";
 import { SnoozeMenu } from "./snooze-menu";
 
 type Props = {
@@ -82,6 +84,7 @@ function Row({
   useEffect(() => {
     if (current) row.current?.scrollIntoView({ block: "nearest" });
   }, [current]);
+  const { tagged } = useDesk();
   const names = peopleNames(thread.people);
   const wants = Boolean(thread.ask) && thread.status === "inbox";
   const title = wants ? lead(thread) : thread.subject;
@@ -137,18 +140,25 @@ function Row({
         )}
       >
         {wants ? (
-          <>
-            <span className="block text-xl leading-6 font-[620] wide:truncate">{title}</span>
-            <span className="mt-0.5 flex items-baseline gap-2 text-soft">
-              <span className={clsx("shrink-0", thread.unread && "font-semibold text-ink")}>
-                {names}
+          <span className="block vast:grid vast:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)] vast:gap-x-14">
+            <span className="block min-w-0">
+              <span className="block text-xl leading-6 font-[620] wide:truncate">{title}</span>
+              <span className="mt-0.5 flex items-baseline gap-2 text-soft">
+                <MailboxTag id={thread.mailboxId} className="shrink-0" />
+                <span className={clsx("shrink-0", thread.unread && "font-semibold text-ink")}>
+                  {names}
+                </span>
+                <span className="min-w-0 truncate">{thread.subject}</span>
+                {thread.messageCount > 1 && (
+                  <span className="shrink-0 text-sm">{thread.messageCount} messages</span>
+                )}
               </span>
-              <span className="min-w-0 truncate">{thread.subject}</span>
-              {thread.messageCount > 1 && (
-                <span className="shrink-0 text-sm">{thread.messageCount} messages</span>
-              )}
             </span>
-          </>
+            {/* A large screen has room for what it is about, so more can be decided from the list. */}
+            <span className="line-clamp-2 pt-0.5 text-pretty text-soft max-vast:hidden">
+              {gist}
+            </span>
+          </span>
         ) : (
           <>
             <span
@@ -159,6 +169,11 @@ function Row({
             >
               {names}
             </span>
+            {tagged && (
+              <span className="w-24 shrink-0 max-wide:float-right max-wide:w-auto">
+                <MailboxTag id={thread.mailboxId} className="max-w-full!" />
+              </span>
+            )}
             <span
               className={clsx(
                 "truncate max-wide:mt-0.5 max-wide:block",
@@ -175,7 +190,7 @@ function Row({
 
       <span
         className={clsx(
-          "pointer-events-none flex shrink-0 wide:group-focus-within:invisible wide:group-hover:invisible items-center justify-end gap-2.5 pl-3 text-soft",
+          "pointer-events-none flex shrink-0 wide:group-focus-within:invisible wide:group-hover:invisible vast:min-w-36 items-center justify-end gap-2.5 pl-3 text-soft",
           wants
             ? "h-[3rem] max-wide:col-span-2 max-wide:col-start-2 max-wide:mt-1 max-wide:mb-3 max-wide:h-5 max-wide:flex-row-reverse max-wide:justify-self-start max-wide:pl-0"
             : "h-[2.625rem] text-sm",

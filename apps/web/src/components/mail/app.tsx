@@ -13,8 +13,7 @@ export function MailApp({ user }: { user: User }) {
   const welcome = useQuery(trpc.welcome.queryOptions()).data;
   const canAddSample = welcome?.sampleMailbox;
   const mailboxes = useMailboxes();
-  const box = mailboxes.data?.[0];
-  if (box) return <Workspace user={user} box={box} />;
+  if (mailboxes.data?.length) return <Workspace user={user} boxes={mailboxes.data} />;
   return (
     <div className="desk">
       <header className="flex h-14 items-center px-5 wide:px-7">

@@ -6,12 +6,12 @@ import { authClient } from "@/lib/auth-client";
 export function ConnectGmail({
   children,
   className = "btn btn-go",
-  again = false,
+  again,
 }: {
   children: React.ReactNode;
   className?: string;
-  /** Renews access to a mailbox that is already here. */
-  again?: boolean;
+  /** The address of a mailbox that is already here, to renew its access. */
+  again?: string;
 }) {
   const connect = useMutation({
     mutationFn: async () => {
@@ -21,10 +21,13 @@ export function ConnectGmail({
         provider: "google",
         callbackURL: "/connect",
         errorCallbackURL: data && !guest ? "/connect" : "/sign-in",
+        // Google then offers this address first, so the right one is renewed.
+        ...(again && { loginHint: again }),
       } as const;
-      // Guests and visitors get an account of their own. Everyone else keeps the one they have.
+      // Guests and visitors get an account of their own. Everyone else keeps the one they have,
+      // also when they pick another address at Google than the one that has to be renewed.
       const { error } =
-        data && !guest && !again
+        data && !guest
           ? await authClient.linkSocial(options)
           : await authClient.signIn.social(options);
       if (error) throw new Error(error.message);

@@ -39,7 +39,7 @@ export function PeopleField({
   return (
     <div className="shrink-0 border-b px-4 py-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
-        <label htmlFor={id} className="w-7 text-soft">
+        <label htmlFor={id} className="w-10 text-soft">
           {label}
         </label>
         {people.map((person) => (

@@ -77,6 +77,10 @@
 
   /* Wide enough for both sides next to each other. */
   --breakpoint-wide: 56rem;
+  /* Room for everything in the top line, with a mailbox name in it. */
+  --breakpoint-roomy: 76rem;
+  /* A large desk screen, where a list of what comes next fits beside the mail. */
+  --breakpoint-vast: 112rem;
 
   --radius-*: initial;
   --radius-sm: 4px;
@@ -96,7 +100,8 @@
     background: var(--page);
     color: var(--ink);
     font-family: var(--font-sans);
-    font-size: 16px;
+    /* A little larger on large desk screens, which are read from further away. */
+    font-size: clamp(100%, 84% + 0.18vw, 118%);
     -webkit-font-smoothing: antialiased;
     scrollbar-color: color-mix(in oklab, var(--soft) 45%, transparent) transparent;
   }
@@ -143,6 +148,16 @@
   --soft: var(--p-soft);
   --ember: var(--p-ember);
   background-color: var(--sheet);
+  color: var(--ink);
+}
+
+/* A piece of their side, inside yours. */
+@utility page {
+  --hover: var(--p-hover);
+  --line: var(--p-line);
+  --soft: var(--p-soft);
+  --ember: var(--p-ember);
+  background-color: var(--page);
   color: var(--ink);
 }
 
@@ -296,6 +311,70 @@
     background: var(--field);
   }
 
+  /*
+   * Whose mail this is. Always a name on a tint, never coloured text on the page (that is a
+   * deadline), never a solid dark button (that acts), never pistachio (that is your side).
+   */
+  .tag {
+    --c: 1;
+    display: inline-block;
+    max-width: 9rem;
+    /* Clip keeps the name on the line of the words beside it. Hidden would lift it. */
+    overflow: clip;
+    padding: 0.0625rem 0.375rem;
+    border-radius: 3px;
+    background: light-dark(
+      oklch(0.9 calc(0.065 * var(--c)) var(--h)),
+      oklch(0.41 calc(0.075 * var(--c)) var(--h))
+    );
+    color: light-dark(
+      oklch(0.33 calc(0.09 * var(--c)) var(--h)),
+      oklch(0.95 calc(0.035 * var(--c)) var(--h))
+    );
+    font-size: var(--text-xs);
+    font-weight: 600;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tag-dot {
+    --c: 1;
+    display: inline-block;
+    flex-shrink: 0;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 3px;
+    background: light-dark(
+      oklch(0.6 calc(0.14 * var(--c)) var(--h)),
+      oklch(0.74 calc(0.12 * var(--c)) var(--h))
+    );
+  }
+  [data-color="plum"] {
+    --h: 318;
+  }
+  [data-color="rose"] {
+    --h: 358;
+  }
+  [data-color="clay"] {
+    --h: 48;
+  }
+  [data-color="sun"] {
+    --h: 92;
+  }
+  [data-color="leaf"] {
+    --h: 156;
+  }
+  [data-color="sea"] {
+    --h: 200;
+  }
+  [data-color="sky"] {
+    --h: 256;
+  }
+  [data-color="stone"] {
+    --h: 318;
+    --c: 0.1 !important;
+  }
+
   /* A key you can press. It sits beside the word, so the word stays the label. */
   .key {
     display: inline-grid;
@@ -377,6 +456,11 @@
 }
 
 /* The window: their side, then yours. On a phone, yours is under your thumb. */
+@media (width >= 112rem) {
+  :root {
+    --your-side: 40rem;
+  }
+}
 .desk {
   display: grid;
   height: 100dvh;

@@ -1,16 +1,20 @@
-import { Minus, Plus, Trash } from "@phosphor-icons/react";
+import { Trash } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { plural, recently } from "@/lib/format";
-import { type RulePreview, type Autopilot as Settings, useTRPC } from "@/lib/trpc";
+import { go } from "@/lib/routes";
+import { type Autopilot as Data, type RulePreview, useTRPC } from "@/lib/trpc";
+import { Switch } from "./controls";
 import { Side, useDesk } from "./desk";
+import { MailboxSelect, MailboxTag, Tag } from "./mailbox";
 import { RuleMatches } from "./proposal";
 
 export function Autopilot({ onOpenThread }: { onOpenThread: (id: string) => void }) {
   const trpc = useTRPC();
+  const { scope } = useDesk();
   const { data, isError, refetch } = useQuery(
-    trpc.autopilot.queryOptions(undefined, {
+    trpc.autopilot.queryOptions(scope, {
       refetchInterval: (query) => (query.state.data?.preparing ? 4000 : 30_000),
     }),
   );
@@ -33,52 +37,37 @@ export function Autopilot({ onOpenThread }: { onOpenThread: (id: string) => void
   return <Loaded data={data} onOpenThread={onOpenThread} />;
 }
 
-function useChange() {
-  const trpc = useTRPC();
-  const queryClient = useQueryClient();
-  const queryKey = trpc.autopilot.queryKey();
-  return useMutation(
-    trpc.updateAutopilot.mutationOptions({
-      onMutate: async (patch) => {
-        await queryClient.cancelQueries({ queryKey });
-        queryClient.setQueryData(queryKey, (old) => (old ? { ...old, ...patch } : old));
-      },
-      onError: () => toast("That change was not saved. Check your connection and try again."),
-      onSettled: () => {
-        queryClient.invalidateQueries({ queryKey });
-        queryClient.invalidateQueries({ queryKey: trpc.today.pathKey() });
-      },
-    }),
-  );
-}
-
-function Loaded({ data, onOpenThread }: { data: Settings; onOpenThread: (id: string) => void }) {
-  const change = useChange();
-  const { enabled, model, preparing, followUpDays } = data;
-  const status = !model
-    ? "It needs an AI model to read mail."
-    : !enabled
-      ? "It isn't reading new mail."
-      : preparing
-        ? `Reading ${plural(preparing, "message")} now.`
-        : "Everything that has arrived is read.";
+function Loaded({ data, onOpenThread }: { data: Data; onOpenThread: (id: string) => void }) {
+  const { boxes, only } = useDesk();
+  const { model, preparing } = data;
+  const shown = only ? [only] : boxes;
+  const on = shown.filter((box) => box.autopilotOn);
+  const state = !on.length
+    ? "off"
+    : !model
+      ? "waiting for a model"
+      : on.length < shown.length
+        ? `on for ${on.length} of ${shown.length} mailboxes`
+        : "on";
   return (
     <div className="h-full overflow-y-auto">
       <div className="column pt-8 pb-20">
-        <div className="flex items-start justify-between gap-6">
-          <h1 className="flare text-3xl">
-            Autopilot is {enabled && model ? "on" : enabled ? "waiting for a model" : "off"}
-          </h1>
-          <Switch
-            label="Autopilot"
-            on={enabled}
-            onChange={(on) => change.mutate({ enabled: on })}
-          />
-        </div>
+        <h1 className="flare text-3xl">
+          Autopilot is {state}
+          {only && boxes.length > 1 && ` for ${only.label}`}
+        </h1>
         <p className="mt-3 max-w-[60ch] text-lg text-pretty text-soft">
           It reads new mail, sorts it, writes the answers and follows up when people go quiet. It
           can file mail under rules you turned on. It never sends or deletes anything by itself.{" "}
-          <span className="font-medium text-ink">{status}</span>
+          {on.length > 0 && (
+            <span className="font-medium text-ink">
+              {!model
+                ? "It needs an AI model to read mail."
+                : preparing
+                  ? `Reading ${plural(preparing, "message")} now.`
+                  : "Everything that has arrived is read."}
+            </span>
+          )}
         </p>
         {!model && (
           <div className="mt-5 max-w-[60ch] rounded-lg bg-hover px-4 py-3.5">
@@ -90,70 +79,28 @@ function Loaded({ data, onOpenThread }: { data: Settings; onOpenThread: (id: str
             </p>
           </div>
         )}
-
-        <Section
-          title="Follow up when nobody answers"
-          text="Autopilot writes the nudge and puts it in Today. You decide whether to send it."
-        >
-          <div className="flex items-center gap-3 text-lg">
-            After
-            <span className="flex items-center rounded-md border border-soft">
+        <ul className="mt-6 border-t">
+          {shown.map((box) => (
+            <li key={box.id} className="border-b">
               <button
                 type="button"
-                className="btn-icon"
-                aria-label="One day less"
-                disabled={followUpDays <= 1}
-                onClick={() => change.mutate({ followUpDays: followUpDays - 1 })}
+                className="-mx-3 flex w-[calc(100%+1.5rem)] flex-wrap items-center gap-x-3 rounded-md px-3 py-2.5 text-left hover:bg-hover"
+                onClick={() => go("settings", box.id)}
               >
-                <Minus size={14} weight="bold" />
+                {boxes.length > 1 && <Tag box={box} />}
+                <span>
+                  {box.autopilotOn
+                    ? `On. Follows up after ${plural(box.followUpDays, "day")}.`
+                    : "Off. It isn't reading new mail."}
+                </span>
+                <span className="link ml-auto">Change, or say how you write</span>
               </button>
-              <output className="w-8 text-center font-semibold">{followUpDays}</output>
-              <button
-                type="button"
-                className="btn-icon"
-                aria-label="One day more"
-                disabled={followUpDays >= 30}
-                onClick={() => change.mutate({ followUpDays: followUpDays + 1 })}
-              >
-                <Plus size={14} weight="bold" />
-              </button>
-            </span>
-            {followUpDays === 1 ? "day" : "days"}
-          </div>
-        </Section>
+            </li>
+          ))}
+        </ul>
 
         <Rules data={data} />
 
-        <Section
-          title="How you write"
-          text={
-            data.styleBy === "person"
-              ? "In your own words. Empty it and autopilot goes back to learning from the mail you send."
-              : data.styleBy === "model"
-                ? "Learned from the mail you've sent. Change it and it stays the way you wrote it."
-                : "Autopilot fills this in once it has read enough of the mail you've sent. You can write it yourself instead."
-          }
-        >
-          <Editable
-            label="How you write"
-            value={data.style}
-            placeholder="Short. First names. No exclamation marks. Signs off with Sam."
-            emptyLabel="Learn it from my mail"
-            onSave={(style) => change.mutateAsync({ style })}
-          />
-        </Section>
-
-        <Section
-          title="Things to remember"
-          text="Facts autopilot and the assistant should know when they write for you."
-        >
-          <Editable
-            label="Things to remember"
-            value={data.about}
-            placeholder="I don't take calls before 11. I'm away 24 to 28 December."
-            onSave={(about) => change.mutateAsync({ about })}
-          />
-        </Section>
         <div className="-mx-4 mt-10 border-t wide:hidden">
           <Activity data={data} onOpenThread={onOpenThread} />
         </div>
@@ -177,7 +124,7 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="mt-10 border-t pt-5">
+    <section className="mt-10">
       <h2 className="text-xl font-semibold">{title}</h2>
       <p className="mt-1 mb-4 max-w-[60ch] text-pretty text-soft">{text}</p>
       {children}
@@ -185,86 +132,12 @@ function Section({
   );
 }
 
-function Switch({
-  label,
-  on,
-  onChange,
-}: {
-  label: string;
-  on: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      onClick={() => onChange(!on)}
-      className={`relative h-6 w-10 shrink-0 rounded-md transition-colors duration-150 before:absolute before:-inset-2 before:content-[''] ${on ? "bg-go" : "bg-soft"}`}
-    >
-      <span
-        className={`absolute top-1 left-1 size-4 rounded-sm bg-page transition-transform duration-150 ${on ? "translate-x-4" : ""}`}
-      />
-    </button>
-  );
-}
-
-function Editable({
-  label,
-  value,
-  placeholder,
-  emptyLabel,
-  onSave,
-}: {
-  label: string;
-  value: string;
-  placeholder: string;
-  /** What saving an emptied box does, when that is something special. */
-  emptyLabel?: string;
-  onSave: (text: string) => Promise<unknown>;
-}) {
-  const [text, setText] = useState(value);
-  const saved = useRef(value);
-  // Something learned in the background shows up, unless there are unsaved words here.
-  useEffect(() => {
-    setText((current) => (current === saved.current ? value : current));
-    saved.current = value;
-  }, [value]);
-  const save = useMutation({ mutationFn: onSave });
-  const dirty = text !== value;
-  return (
-    <div>
-      <textarea
-        aria-label={label}
-        className="input field-sizing-content min-h-24 resize-none leading-normal"
-        maxLength={2000}
-        placeholder={placeholder}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-      />
-      {dirty && (
-        <div className="mt-2 flex gap-1">
-          <button
-            type="button"
-            className="btn btn-go"
-            disabled={save.isPending}
-            onClick={() => save.mutate(text.trim(), { onSuccess: () => setText(text.trim()) })}
-          >
-            {!text.trim() && emptyLabel ? emptyLabel : "Save"}
-          </button>
-          <button type="button" className="btn btn-text" onClick={() => setText(value)}>
-            Put it back
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Rules({ data }: { data: Settings }) {
+function Rules({ data }: { data: Data }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
+  const { boxes, only, scope } = useDesk();
+  // A new rule is for the mailbox in view, unless another choice is made here.
+  const [forBox, setForBox] = useState<string | null>(only?.id ?? null);
   const [text, setText] = useState("");
   const [found, setFound] = useState<RulePreview | null>(null);
   const refresh = () => {
@@ -306,7 +179,8 @@ function Rules({ data }: { data: Settings }) {
             event.preventDefault();
             setFound(null);
             save.reset();
-            if (text.trim().length > 2) preview.mutate({ text });
+            if (text.trim().length > 2)
+              preview.mutate({ text, ...(forBox ? { mailboxId: forBox } : scope) });
           }}
         >
           <span className="flex items-center gap-2 rounded-md border border-soft pr-1 pl-3 focus-within:outline-2 focus-within:outline-ink">
@@ -330,6 +204,21 @@ function Rules({ data }: { data: Settings }) {
               {preview.isPending ? "Checking your mail" : "See what it matches"}
             </button>
           </span>
+          {boxes.length > 1 && (
+            <div className="mt-1.5 flex items-center text-soft">
+              For
+              <MailboxSelect
+                label="Which mailbox the rule is for"
+                none="all mailboxes"
+                value={forBox}
+                onChange={(id) => {
+                  setForBox(id);
+                  setFound(null);
+                }}
+                className="px-2! text-ink"
+              />
+            </div>
+          )}
           {problem && (
             <p role="alert" className="mt-2 font-medium text-ember">
               {problem.message}
@@ -349,6 +238,7 @@ function Rules({ data }: { data: Settings }) {
                       fromAddress: found.rule.fromAddress,
                       action: found.rule.action,
                       applyTo: found.matches.map((match) => match.id),
+                      mailboxId: forBox,
                     })
                   }
                 >
@@ -367,6 +257,7 @@ function Rules({ data }: { data: Settings }) {
                         fromAddress: found.rule.fromAddress,
                         action: found.rule.action,
                         applyTo: [],
+                        mailboxId: forBox,
                       })
                     }
                   >
@@ -387,6 +278,12 @@ function Rules({ data }: { data: Settings }) {
                   {rule.text}
                 </span>
                 <span className="text-sm text-soft">
+                  {boxes.length > 1 &&
+                    (rule.mailboxId ? (
+                      <RuleTag id={rule.mailboxId} />
+                    ) : (
+                      <span className="mr-2 font-medium text-ink">All mailboxes</span>
+                    ))}
                   {rule.actionLabel}
                   {rule.fromAddress && `, from ${rule.fromAddress}`}.{" "}
                   {rule.uses
@@ -420,10 +317,10 @@ function Rules({ data }: { data: Settings }) {
 }
 
 /** What autopilot did while nobody was looking, newest first. */
-function Activity({ data, onOpenThread }: { data: Settings; onOpenThread: (id: string) => void }) {
+function Activity({ data, onOpenThread }: { data: Data; onOpenThread: (id: string) => void }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const { box, receiveSample } = useDesk();
+  const { boxes, only, receiveSample } = useDesk();
   const undo = useMutation(
     trpc.undoActivity.mutationOptions({
       onError: (error) => toast(error.message),
@@ -455,7 +352,10 @@ function Activity({ data, onOpenThread }: { data: Settings; onOpenThread: (id: s
                   className="min-w-0 rounded-sm text-left"
                   onClick={() => onOpenThread(entry.threadId)}
                 >
-                  <span className="block truncate font-semibold">{entry.subject}</span>
+                  <span className="flex items-baseline gap-2">
+                    <span className="min-w-0 truncate font-semibold">{entry.subject}</span>
+                    <MailboxTag id={entry.mailboxId} className="shrink-0" />
+                  </span>
                   <span className={`block text-pretty ${entry.undone ? "line-through" : ""}`}>
                     {entry.text}
                   </span>
@@ -482,7 +382,7 @@ function Activity({ data, onOpenThread }: { data: Settings; onOpenThread: (id: s
           </p>
         )}
       </div>
-      {box.provider === "sample" && (
+      {(only ? [only] : boxes).some((box) => box.provider === "sample") && (
         <div className="px-4 pt-1 pb-4 wide:px-10">
           <button type="button" className="btn btn-line" onClick={receiveSample}>
             Receive a sample email
@@ -491,4 +391,10 @@ function Activity({ data, onOpenThread }: { data: Settings; onOpenThread: (id: s
       )}
     </>
   );
+}
+
+function RuleTag({ id }: { id: string }) {
+  const { boxes } = useDesk();
+  const box = boxes.find((b) => b.id === id);
+  return box ? <Tag box={box} className="mr-2" /> : null;
 }

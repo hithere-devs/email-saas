@@ -153,6 +153,17 @@ describe("autopilot in each mailbox", () => {
     expect(asked[0]).not.toMatch(/Formal|Acme/);
   });
 
+  it("leaves out the name when a signature follows", async () => {
+    await updateMailbox(db, "sam", "home", { signature: "Sam Rivera" });
+    await receive("home", "Lunch");
+    await receive("work", "Budget");
+    const { model, asked } = fakeModel([answer]);
+    while (await prepareNext(db, model));
+    const about = (subject: string) => asked.find((a) => a.includes(subject)) ?? "";
+    expect(about("Lunch")).toContain("their signature follows by itself");
+    expect(about("Budget")).toContain("Sign off the way they do");
+  });
+
   it("can be off in one and on in another, and Today does not wait for the one that is off", async () => {
     await updateMailbox(db, "sam", "home", { autopilotOn: false });
     await receive("home", "Lunch");

@@ -17,6 +17,7 @@ import { EmailBody } from "./email-body";
 /** What a conversation wants, in the words you would use yourself. The subject comes second. */
 export function Wanted({
   who,
+  tag,
   day,
   subject,
   ask,
@@ -25,6 +26,8 @@ export function Wanted({
   summary,
 }: {
   who: string;
+  /** Whose mail this is, when several mailboxes are in view. */
+  tag?: React.ReactNode;
   /** The day it arrived, for a queue that goes back in time. */
   day?: string;
   subject: string;
@@ -36,6 +39,7 @@ export function Wanted({
   return (
     <header>
       <p className="text-lg text-soft">
+        {tag}
         <span className="font-semibold text-ink">{who}</span>
         {day && <span className="ml-2.5 text-ink">{day}</span>}
         {ask && <span className="ml-2.5">{subject}</span>}

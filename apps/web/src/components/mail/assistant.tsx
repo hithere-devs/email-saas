@@ -5,11 +5,13 @@ import { findGap } from "@/lib/gaps";
 import { readStream } from "@/lib/read-stream";
 import type { Lane, Person } from "@/lib/trpc";
 import { useDesk } from "./desk";
+import { MailboxTag } from "./mailbox";
 import { type Item, ProposalCard, useApprove } from "./proposal";
 
 export type Source = {
   number: number;
   threadId: string;
+  mailboxId: string;
   subject: string;
   from: Person;
   sentAt: string;
@@ -21,19 +23,28 @@ export type Proposal =
       kind: "change";
       label: string;
       reason: string;
-      threads: { id: string; subject: string; from: string }[];
+      threads: { id: string; mailboxId: string; subject: string; from: string }[];
       patch: { status?: "done" | "trash"; lane?: Lane; starred?: boolean; snoozedUntil?: string };
     }
   | {
       id: string;
       kind: "reply";
       threadId: string;
+      mailboxId: string;
       subject: string;
       to: Person[];
       cc: Person[];
       text: string;
     }
-  | { id: string; kind: "message"; to: Person[]; subject: string; text: string; known: boolean }
+  | {
+      id: string;
+      kind: "message";
+      mailboxId: string;
+      to: Person[];
+      subject: string;
+      text: string;
+      known: boolean;
+    }
   | { id: string; kind: "rule"; text: string };
 
 type StreamEvent =
@@ -94,7 +105,7 @@ export function useAssistant() {
   );
 
   const ask = useCallback(
-    async (question: string) => {
+    async (question: string, mailboxId?: string) => {
       abort.current?.abort();
       const stop = new AbortController();
       abort.current = stop;
@@ -117,7 +128,7 @@ export function useAssistant() {
       try {
         await readStream<StreamEvent>(
           "/api/assistant",
-          { messages },
+          { messages, mailboxId },
           (event) => {
             if (event.type === "error") throw new Error(event.message);
             change(id, (turn) => {
@@ -166,8 +177,10 @@ export function Assistant({
   talk: ReturnType<typeof useAssistant>;
   onOpenThread: (id: string) => void;
 }) {
-  const { close } = useDesk();
-  const { turns, ask, stop, reset, changeItem } = talk;
+  const { close, only, boxes } = useDesk();
+  const { turns, stop, reset, changeItem } = talk;
+  // Questions follow the switcher: one mailbox, or all of them.
+  const ask = (question: string) => talk.ask(question, only?.id);
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const newest = useRef<HTMLElement>(null);
@@ -220,6 +233,10 @@ export function Assistant({
           <div className="px-4 pt-1">
             <p className="text-soft">
               Ask about your mail, or say what you want done. Nothing happens until you approve it.
+              {boxes.length > 1 &&
+                (only
+                  ? ` It looks only in ${only.label}.`
+                  : " It looks in all your mailboxes. Switch to one to keep it there.")}
             </p>
             <ul className="mt-3 -ml-3 grid justify-items-start">
               {starters.map((starter) => (
@@ -430,6 +447,7 @@ function Sources({
             <span className="min-w-0 truncate">
               {source.subject}
               <span className="ml-2 text-soft">{source.from.name || source.from.address}</span>
+              <MailboxTag id={source.mailboxId} className="ml-2" />
             </span>
             <span className="ml-auto shrink-0 text-sm text-soft">
               {shortTime(new Date(source.sentAt))}

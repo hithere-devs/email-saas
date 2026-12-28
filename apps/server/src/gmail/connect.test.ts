@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 import superjson from "superjson";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -249,6 +249,34 @@ describe("connecting Gmail", () => {
     await browser.call("connectGmail", "POST");
     const boxes = await db.select().from(mailbox);
     expect(boxes).toMatchObject([{ syncState: "ready", syncFailures: 0 }]);
+  });
+
+  it("renews the mailbox that lost access, and not the one that works", async () => {
+    const browser = new Browser();
+    await browser.google();
+    await browser.call("connectGmail", "POST");
+    const first = google;
+    google = { ...google, email: "sam.home@gmail.example", sub: "g2" };
+    gmail.address = "sam.home@gmail.example";
+    await browser.google(true);
+    const home = (await browser.call("connectGmail", "POST")).data.id;
+    // Only the first one ends. The second one keeps being renewed by syncing.
+    google = first;
+    gmail.address = "Sam@gmail.example";
+    const [lost] = await db.select().from(mailbox).where(ne(mailbox.id, home));
+    await db
+      .update(mailbox)
+      .set({ syncState: "reconnect", syncFailures: 9 })
+      .where(eq(mailbox.id, lost?.id ?? ""));
+    await browser.google(true);
+    await db
+      .update(account)
+      .set({ updatedAt: new Date(Date.now() + 60_000) })
+      .where(eq(account.accountId, "g2"));
+    expect((await browser.call("connectGmail", "POST")).data.id).toBe(lost?.id);
+    const { data } = await browser.call("mailboxes");
+    expect(data).toHaveLength(2);
+    expect(data.map((b: { syncState: string }) => b.syncState)).not.toContain("reconnect");
   });
 
   it("gives the access back when disconnected", async () => {

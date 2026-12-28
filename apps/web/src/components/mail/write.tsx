@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { textToHtml } from "@/lib/clean-html";
+import { withSignature } from "@/lib/signature";
 import { useTRPC } from "@/lib/trpc";
 import { Composer, type Draft } from "./composer";
 import { useDesk } from "./desk";
@@ -8,14 +9,22 @@ import { useDesk } from "./desk";
 /** A new message. Describe it in a line, or write it yourself. */
 export function Write({ draft: initial }: { draft: Draft }) {
   const trpc = useTRPC();
-  const { ai, close } = useDesk();
+  const { ai, close, boxOf } = useDesk();
   const [draft, setDraft] = useState(initial);
   const [line, setLine] = useState("");
+  const [sender, setSender] = useState(initial.mailboxId);
   const fill = useMutation(
     trpc.composeWithAi.mutationOptions({
       onSuccess: ({ to, subject, text }) => {
         // A fresh editor takes the new words. The earlier draft stays in Drafts if it had any.
-        setDraft({ ...draft, id: crypto.randomUUID(), to, subject, html: textToHtml(text) });
+        setDraft({
+          ...draft,
+          mailboxId: sender,
+          id: crypto.randomUUID(),
+          to,
+          subject,
+          html: withSignature(textToHtml(text), boxOf(sender).signature),
+        });
       },
     }),
   );
@@ -38,7 +47,7 @@ export function Write({ draft: initial }: { draft: Draft }) {
           className="grid gap-1"
           onSubmit={(event) => {
             event.preventDefault();
-            if (line.trim().length > 2) fill.mutate({ instruction: line });
+            if (line.trim().length > 2) fill.mutate({ instruction: line, mailboxId: sender });
           }}
         >
           <span className="flex items-center gap-2 rounded-lg border border-soft pr-1 pl-4 focus-within:outline-2 focus-within:outline-ink">
@@ -79,6 +88,7 @@ export function Write({ draft: initial }: { draft: Draft }) {
         onSent={close}
         fresh={draft !== initial}
         focusTo={!ai}
+        onSender={setSender}
       />
     </section>
   );

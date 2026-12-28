@@ -5,10 +5,14 @@ import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/r
 import StarterKit from "@tiptap/starter-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { findGap } from "@/lib/gaps";
-import { type Person, useTRPC, useTRPCClient } from "@/lib/trpc";
+import { isUnwritten, swapSignature } from "@/lib/signature";
+import { type MailFile, type Person, useTRPC, useTRPCClient } from "@/lib/trpc";
 import { TrackNote } from "./answer";
+import { AttachButton, FileDrop, FileList, useAttachments } from "./attachments";
 import { useDesk } from "./desk";
+import { MailboxSelect } from "./mailbox";
 import { PeopleField } from "./people-field";
+import { SendButton } from "./send-button";
 
 export type Draft = {
   id: string;
@@ -20,6 +24,7 @@ export type Draft = {
   subject: string;
   html: string;
   track: boolean;
+  files: MailFile[];
 };
 
 type Saving = "idle" | "saving" | "saved" | "failed";
@@ -39,6 +44,7 @@ export function Composer({
   draft: initial,
   fresh,
   focusTo,
+  onSender,
   onClose,
   onSent,
 }: {
@@ -46,10 +52,11 @@ export function Composer({
   /** Written for the user a moment ago and not saved yet. */
   fresh?: boolean;
   focusTo?: boolean;
+  onSender?: (mailboxId: string) => void;
   onClose: () => void;
   onSent: () => void;
 }) {
-  const { canTrack, announce } = useDesk();
+  const { canTrack, announce, boxes, boxOf } = useDesk();
   const trpc = useTRPC();
   const client = useTRPCClient();
   const queryClient = useQueryClient();
@@ -66,7 +73,12 @@ export function Composer({
   const save = useCallback(() => {
     clearTimeout(timer.current);
     // Saves run one after another, so an older version never lands last.
-    const run = queue.current.catch(() => {}).then(() => client.saveDraft.mutate(latest.current));
+    const run = queue.current
+      .catch(() => {})
+      .then(() => {
+        const { files, ...letter } = latest.current;
+        return client.saveDraft.mutate({ ...letter, fileIds: files.map((file) => file.id) });
+      });
     queue.current = run;
     return run;
   }, [client]);
@@ -91,26 +103,40 @@ export function Composer({
     if (fresh) change({});
   }, [fresh, change]);
 
+  const signatureOf = useRef((id: string) => boxOf(id).signature);
+  signatureOf.current = (id) => boxOf(id).signature;
   // Closing early still keeps the last words typed.
   useEffect(
     () => () => {
-      if (timer.current && !closed.current && latest.current !== initial)
-        save()
-          .catch(() => {})
-          .finally(() => {
-            queryClient.invalidateQueries({ queryKey: trpc.outgoing.pathKey() });
-            if (initial.threadId)
-              queryClient.invalidateQueries({
-                queryKey: trpc.thread.queryKey({ id: initial.threadId }),
-              });
-          });
+      if (!timer.current || closed.current || latest.current === initial) return;
+      const { html, to, subject, files, mailboxId, id } = latest.current;
+      const empty =
+        !files.length &&
+        isUnwritten(html, signatureOf.current(mailboxId)) &&
+        (isReply || (!to.length && !subject.trim()));
+      clearTimeout(timer.current);
+      // A letter that was opened but never written does not have to be kept.
+      (empty
+        ? queue.current.catch(() => {}).then(() => client.discardDraft.mutate({ id }))
+        : save()
+      )
+        .catch(() => {})
+        .finally(() => {
+          queryClient.invalidateQueries({ queryKey: trpc.outgoing.pathKey() });
+          if (initial.threadId)
+            queryClient.invalidateQueries({
+              queryKey: trpc.thread.queryKey({ id: initial.threadId }),
+            });
+        });
     },
-    [save, initial, queryClient, trpc],
+    [save, initial, isReply, client, queryClient, trpc],
   );
 
   const editor = useEditor({
     immediatelyRender: false,
-    autofocus: isReply || fresh ? "end" : false,
+    // With a signature the letter ends above it, so typing starts at the top.
+    autofocus:
+      isReply || fresh ? (boxOf(initial.mailboxId).signature.trim() ? "start" : "end") : false,
     extensions: [
       StarterKit.configure({ link: { openOnClick: false } }),
       Placeholder.configure({ placeholder: "Write your message" }),
@@ -130,16 +156,32 @@ export function Composer({
     onUpdate: ({ editor }) => change({ html: editor.getHTML() }),
   });
 
+  const attachments = useAttachments(initial.files, (files) => change({ files }));
+
+  /** Another sender brings its own signature along. */
+  const changeSender = (mailboxId: string | null) => {
+    if (!mailboxId || mailboxId === draft.mailboxId || !editor) return;
+    const before = editor.getHTML();
+    const html = swapSignature(
+      before,
+      boxOf(draft.mailboxId).signature,
+      boxOf(mailboxId).signature,
+    );
+    if (html !== before) editor.commands.setContent(html, { emitUpdate: false });
+    change({ mailboxId, html });
+    onSender?.(mailboxId);
+  };
+
   const send = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (sendAt?: Date) => {
       if (!latest.current.to.length) throw new Error("Add someone to send this to.");
       if (editor && selectGap(editor)) throw new Error("Fill in the gap before you send this.");
       await save();
-      return client.send.mutate({ id: initial.id });
+      return client.send.mutate({ id: initial.id, sendAt });
     },
-    onSuccess: () => {
+    onSuccess: ({ sendAt }) => {
       closed.current = true;
-      announce({ id: initial.id, to: latest.current.to });
+      announce({ id: initial.id, to: latest.current.to, sendAt: sendAt ?? new Date() });
       onSent();
     },
   });
@@ -165,19 +207,30 @@ export function Composer({
   });
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: catches the send shortcut from any field
-    <div
+    <FileDrop
+      add={attachments.add}
       className="sheet flex min-h-0 flex-col rounded-lg shadow-sheet"
       onKeyDown={(event) => {
         if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();
-          if (!send.isPending) send.mutate();
+          if (!send.isPending && !attachments.busy) send.mutate(undefined);
         } else if (event.key === "Escape") {
           event.stopPropagation();
           onClose();
         }
       }}
     >
+      {!isReply && boxes.length > 1 && (
+        <div className="flex h-11 shrink-0 items-center gap-1.5 border-b pr-1 pl-4">
+          <span className="w-10 shrink-0 text-soft">From</span>
+          <MailboxSelect
+            label="From"
+            value={draft.mailboxId}
+            onChange={changeSender}
+            className="-ml-2 flex-1 px-2!"
+          />
+        </div>
+      )}
       <div className="relative">
         <PeopleField
           label="To"
@@ -221,6 +274,9 @@ export function Composer({
       )}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <EditorContent editor={editor} />
+        <div className="px-4 pb-3 empty:hidden">
+          <FileList attachments={attachments} />
+        </div>
       </div>
       <div className="border-t px-3 pt-2.5 pb-2.5">
         {send.isError && (
@@ -229,17 +285,13 @@ export function Composer({
           </p>
         )}
         <div className="flex flex-wrap items-center gap-0.5">
-          <button
-            type="button"
-            className="btn btn-go mr-1.5 px-4"
-            disabled={send.isPending}
-            onClick={() => send.mutate()}
-          >
-            Send{" "}
-            <span aria-hidden="true" className="key opacity-80 max-wide:hidden">
-              ⌘ Enter
-            </span>
-          </button>
+          <SendButton
+            keys="⌘ Enter"
+            label={attachments.busy ? "Adding files" : "Send"}
+            disabled={send.isPending || attachments.busy}
+            onSend={(at) => send.mutate(at)}
+          />
+          <AttachButton add={attachments.add} />
           <FormatButton
             label="Bold"
             active={marks?.bold}
@@ -263,15 +315,21 @@ export function Composer({
           </FormatButton>
           <button
             type="button"
-            className="btn btn-text px-2"
+            className="btn-icon"
             aria-pressed={draft.track}
+            aria-label="Track opens"
+            title={draft.track ? "Tracking opens" : "Track opens"}
             onClick={() => change({ track: !draft.track })}
           >
-            {draft.track ? <Eye size={16} /> : <EyeSlash size={16} />}
-            <span className="max-wide:sr-only">
-              {draft.track ? "Tracking opens" : "Track opens"}
-            </span>
+            {draft.track ? <Eye size={17} /> : <EyeSlash size={17} />}
           </button>
+        </div>
+        {draft.track && <TrackNote canTrack={canTrack} />}
+        <div className="-mb-1 flex items-center">
+          <p className="px-1 text-sm text-soft" aria-live="polite">
+            {saving === "saved" && "Draft saved"}
+            {saving === "failed" && "Draft not saved. Check your connection."}
+          </p>
           <button
             type="button"
             className="btn-icon ml-auto"
@@ -282,13 +340,8 @@ export function Composer({
             <Trash size={16} />
           </button>
         </div>
-        {draft.track && <TrackNote canTrack={canTrack} />}
-        <p className="min-h-5 px-1 pt-1.5 text-sm text-soft" aria-live="polite">
-          {saving === "saved" && "Draft saved"}
-          {saving === "failed" && "Draft not saved. Check your connection."}
-        </p>
       </div>
-    </div>
+    </FileDrop>
   );
 }
 

@@ -4,14 +4,19 @@ import clsx from "clsx";
 import { differenceInCalendarDays } from "date-fns";
 import { useEffect, useRef, useState } from "react";
 import { textToHtml } from "@/lib/clean-html";
-import { personName } from "@/lib/format";
+import { coming, personName } from "@/lib/format";
 import { findGap } from "@/lib/gaps";
 import { readStream } from "@/lib/read-stream";
+import { go } from "@/lib/routes";
+import { withSignature } from "@/lib/signature";
 import { type Choice, type Person, type ThreadRow, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
+import { usePreferences } from "@/lib/use-preferences";
 import { AnswerText, type AnswerTextHandle } from "./answer-text";
+import { AttachButton, FileDrop, FileList, useAttachments } from "./attachments";
 import { Composer, type Draft } from "./composer";
 import { useDesk } from "./desk";
+import { SendButton } from "./send-button";
 
 type Props = {
   thread: Pick<ThreadRow, "id" | "mailboxId" | "subject" | "lastMessageAt" | "lane" | "status">;
@@ -45,11 +50,18 @@ export function Answer({
   numbers,
   onAnswered,
 }: Props) {
-  const { ai, canTrack, view, resumed, clearResumed, answer } = useDesk();
+  const { ai, canTrack, view, resumed, clearResumed, answer, boxOf, leaving } = useDesk();
+  const planned = leaving.get(thread.id);
+  const { signature, autopilotOn, followUpDays } = boxOf(thread.mailboxId);
+  const { trackByDefault } = usePreferences();
   const active = view.kind === "context";
   const [picked, setPicked] = useState<string | null>(null);
   const [texts, setTexts] = useState<Record<string, string>>({});
-  const [track, setTrack] = useState(false);
+  const [trackChoice, setTrack] = useState<boolean | null>(null);
+  const track = trackChoice ?? trackByDefault;
+  const [later, setLater] = useState(false);
+  const attachments = useAttachments([]);
+  const { files, busy: uploading } = attachments;
   const [composing, setComposing] = useState<Draft | null>(null);
   const [instruction, setInstruction] = useState("");
   const editor = useRef<AnswerTextHandle>(null);
@@ -59,7 +71,7 @@ export function Answer({
   const waiting = thread.lane === "waiting" && thread.status === "inbox";
   const trpc = useTRPC();
   const { data: autopilot } = useQuery(trpc.autopilot.queryOptions());
-  const working = autopilot?.enabled && autopilot.model ? autopilot : null;
+  const working = autopilotOn && autopilot?.model ? autopilot : null;
   // New mail is on screen before autopilot has read it. Its answers come in here when they are ready.
   const { data: unread } = useQuery(
     trpc.thread.queryOptions(
@@ -71,7 +83,7 @@ export function Answer({
     ),
   );
   const reading = Boolean(working?.preparing) && unread?.preparedAt === null && !choices.length;
-  const days = working?.followUpDays;
+  const days = working ? followUpDays : null;
   const say = useOwnWords(thread.id);
   const options = [
     ...(texts[OWN] === undefined ? [] : [{ id: OWN, label: "In your words", text: "" }]),
@@ -113,13 +125,14 @@ export function Answer({
       cc,
       bcc: [],
       subject: /^re:/i.test(thread.subject) ? thread.subject : `Re: ${thread.subject}`,
-      html: text ? textToHtml(text) : "",
+      html: withSignature(text ? textToHtml(text) : "", signature),
       track,
+      files,
     });
-  const trySend = () => {
-    if (picked === null || say.isPending || !current.trim()) return;
+  const trySend = (sendAt?: Date) => {
+    if (picked === null || say.isPending || uploading || !current.trim()) return;
     if (editor.current?.fillGap()) return;
-    answer({ thread, to, text: current, track, nudge: waiting });
+    answer({ thread, to, text: current, track, files, sendAt, nudge: waiting });
     onAnswered();
   };
   const sayIt = () => {
@@ -157,7 +170,8 @@ export function Answer({
             Object.fromEntries(choices.map((_, i) => [String(i + 1), () => pick(String(i))]))),
           r: !composing && (() => (unfinished ? setComposing(unfinished) : compose(current))),
           w: !composing && ai !== null && (() => words.current?.focus()),
-          Enter: !composing && picked !== null && trySend,
+          l: !composing && picked !== null && !gap && (() => setLater(true)),
+          Enter: !composing && picked !== null && (() => trySend()),
           Escape: composing ? () => setComposing(null) : picked !== null && (() => setPicked(null)),
         }
       : {},
@@ -190,6 +204,14 @@ export function Answer({
         <p className="px-4 pb-2 text-sm text-soft">
           <Recipients to={to} cc={cc} />
         </p>
+        {planned?.sendAt && (
+          <p className="px-4 pb-3">
+            <span className="font-semibold">Your reply leaves {coming(planned.sendAt)}.</span>{" "}
+            <button type="button" className="link" onClick={() => go("drafts")}>
+              Change or stop it
+            </button>
+          </p>
+        )}
         {unfinished && picked === null && (
           <button
             type="button"
@@ -229,61 +251,81 @@ export function Answer({
                 </li>
               );
             return (
-              <li key={option.id} className="sheet arrive rounded-lg px-4 pt-3 pb-3 shadow-sheet">
-                <p className="mb-3 flex items-center gap-3 leading-5 font-semibold">
-                  {key}
-                  {option.label}
-                </p>
-                {say.isPending && !current && (
-                  <div className="grid gap-3 pt-1" role="status" aria-label="Writing">
-                    <span className="wait h-3.5 w-1/4" />
-                    <span className="wait h-3.5 w-11/12" />
-                    <span className="wait h-3.5 w-3/5" />
+              <li key={option.id}>
+                <FileDrop
+                  add={attachments.add}
+                  className="sheet arrive rounded-lg px-4 pt-3 pb-3 shadow-sheet"
+                >
+                  <p className="mb-3 flex items-center gap-3 leading-5 font-semibold">
+                    {key}
+                    {option.label}
+                  </p>
+                  {say.isPending && !current && (
+                    <div className="grid gap-3 pt-1" role="status" aria-label="Writing">
+                      <span className="wait h-3.5 w-1/4" />
+                      <span className="wait h-3.5 w-11/12" />
+                      <span className="wait h-3.5 w-3/5" />
+                    </div>
+                  )}
+                  <AnswerText
+                    ref={editor}
+                    label={`Reply: ${option.label}`}
+                    value={current}
+                    readOnly={say.isPending}
+                    onChange={(text) => setTexts((all) => ({ ...all, [option.id]: text }))}
+                    onSend={() => trySend()}
+                    onLeave={() => send.current?.focus()}
+                  />
+                  {signature.trim() && (
+                    <p
+                      className="letter mt-3 whitespace-pre-wrap text-soft"
+                      title="Your signature. It is added when this is sent."
+                    >
+                      <span className="sr-only">Your signature, added when this is sent: </span>
+                      {signature.trim()}
+                    </p>
+                  )}
+                  <FileList attachments={attachments} />
+                  <div className="mt-4 flex flex-wrap items-center gap-1">
+                    <SendButton
+                      ref={send}
+                      keys="Enter"
+                      label={
+                        say.isPending
+                          ? "Writing"
+                          : uploading
+                            ? "Adding files"
+                            : gap
+                              ? "Fill in the gap"
+                              : "Send"
+                      }
+                      disabled={say.isPending || uploading || !current.trim()}
+                      later={later}
+                      onLater={(open) => (open && editor.current?.fillGap()) || setLater(open)}
+                      onSend={trySend}
+                    />
+                    <AttachButton add={attachments.add} />
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      aria-pressed={track}
+                      aria-label="Track opens"
+                      title={track ? "Tracking opens" : "Track opens"}
+                      onClick={() => setTrack(!track)}
+                    >
+                      {track ? <Eye size={17} /> : <EyeSlash size={17} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-text ml-auto"
+                      title="Change who it goes to, or add formatting (R)"
+                      onClick={() => compose(current)}
+                    >
+                      Full editor
+                    </button>
                   </div>
-                )}
-                <AnswerText
-                  ref={editor}
-                  label={`Reply: ${option.label}`}
-                  value={current}
-                  readOnly={say.isPending}
-                  onChange={(text) => setTexts((all) => ({ ...all, [option.id]: text }))}
-                  onSend={trySend}
-                  onLeave={() => send.current?.focus()}
-                />
-                <div className="mt-4 flex flex-wrap items-center gap-1">
-                  <button
-                    ref={send}
-                    type="button"
-                    className="btn btn-go mr-1 px-4"
-                    disabled={say.isPending || !current.trim()}
-                    onClick={trySend}
-                  >
-                    {say.isPending ? "Writing" : gap ? "Fill in the gap" : "Send"}
-                    {!say.isPending && (
-                      <span aria-hidden="true" className="key opacity-80 max-wide:hidden">
-                        Enter
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-text"
-                    aria-pressed={track}
-                    onClick={() => setTrack(!track)}
-                  >
-                    {track ? <Eye size={16} /> : <EyeSlash size={16} />}
-                    {track ? "Tracking opens" : "Track opens"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-text ml-auto"
-                    title="Change who it goes to, or add formatting (R)"
-                    onClick={() => compose(current)}
-                  >
-                    Full editor
-                  </button>
-                </div>
-                {track && <TrackNote canTrack={canTrack} />}
+                  {track && <TrackNote canTrack={canTrack} />}
+                </FileDrop>
               </li>
             );
           })}

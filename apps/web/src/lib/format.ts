@@ -61,6 +61,34 @@ export function deadline(date: Date, now = new Date()) {
   return `By ${format(date, "d MMMM")}`;
 }
 
+/** The day a notice is about: "Today", "Tomorrow", "Thu 31 Dec". */
+export function noticeDay(date: Date, now = new Date()) {
+  const days = differenceInCalendarDays(date, now);
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  if (days === -1) return "Yesterday";
+  return format(date, "EEE d MMM");
+}
+
+/** When planned mail leaves, never without its hour: "Tomorrow 8am", "Mon 4 Jan, 8am". */
+export function planTime(date: Date, now = new Date()) {
+  const days = differenceInCalendarDays(date, now);
+  const day = noticeDay(date, now);
+  return `${day}${days === 0 || days === 1 ? "" : ","} ${clock(date)}`;
+}
+
+/** A coming moment for mid-sentence use: "today at 6pm", "tomorrow at 8am", "on Monday at 8am". */
+export function coming(date: Date, now = new Date()) {
+  const days = differenceInCalendarDays(date, now);
+  const day =
+    days === 0
+      ? "today"
+      : days === 1
+        ? "tomorrow"
+        : `on ${format(date, days > 0 && days < 7 ? "EEEE" : isSameYear(date, now) ? "d MMMM" : "d MMMM yyyy")}`;
+  return `${day} at ${clock(date)}`;
+}
+
 /** How long someone has been silent: "today", "since yesterday", "for 3 days". */
 export function silence(since: Date, now = new Date()) {
   const days = differenceInCalendarDays(now, since);
