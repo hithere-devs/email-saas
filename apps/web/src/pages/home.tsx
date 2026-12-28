@@ -166,9 +166,9 @@ export function Home() {
             <div className="max-w-[34rem]">
               <h3 className="text-2xl font-semibold">What it leaves to you</h3>
               <p className="mt-3 leading-relaxed text-pretty">
-                Sending and deleting. The assistant can suggest both, and shows you exactly who and
-                what before you approve. Every message waits ten seconds before it leaves, so you
-                can still take it back.
+                Sending and deleting, unless you say otherwise. Give it a whole piece of work and it
+                comes back with exactly who and what, and waits for your yes. Every message waits
+                ten seconds before it leaves, so you can still take it back.
               </p>
             </div>
           </div>

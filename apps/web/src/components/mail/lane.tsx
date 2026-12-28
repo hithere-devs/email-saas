@@ -28,7 +28,7 @@ export function Lane({
 }) {
   const trpc = useTRPC();
   const act = useThreadActions();
-  const { handled, leaving, scope } = useDesk();
+  const { handled, leaving, scope, view } = useDesk();
   const { afterFinish } = usePreferences();
   const [cursor, setCursor] = useState(0);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -121,7 +121,9 @@ export function Lane({
       o: !threadId && current && (() => go(place, current.id)),
       Escape: threadId ? () => go(place) : selected.size > 0 && (() => setSelected(new Set())),
       e: () => finish({ status: "done" }, "Marked done"),
-      h: () => (threadId || targets.length > 0) && setSnoozing(true),
+      // The times open on your side, so they can't be behind something else that is there.
+      h:
+        view.kind === "context" && Boolean(threadId || targets.length) && (() => setSnoozing(true)),
       s: star,
       u: () => finish({ unread: true }, "Marked unread"),
       "#": () => finish({ status: "trash" }, "Moved to trash"),

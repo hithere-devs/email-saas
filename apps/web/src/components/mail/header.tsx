@@ -38,6 +38,8 @@ export function Header({ place, account }: { place: Place; account: React.ReactN
       ).length
     : 0;
   const folder = folders.find((f) => f.id === place);
+  // These have a place of their own only when there is room for it.
+  const beyond = place === "tasks" ? "Tasks" : place === "autopilot" ? "Autopilot" : null;
   const shown = only ? [only] : boxes.filter((box) => box.inCombined);
   return (
     <header
@@ -78,9 +80,16 @@ export function Header({ place, account }: { place: Place; account: React.ReactN
             className={clsx(
               "flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5",
               folder ? "bg-field font-semibold" : "text-soft hover:bg-hover hover:text-ink",
+              !folder && beyond && "max-roomy:bg-field max-roomy:font-semibold max-roomy:text-ink",
             )}
           >
-            {folder?.name ?? "More"} <CaretDown size={11} weight="bold" />
+            {folder?.name ?? (
+              <>
+                <span className={clsx(beyond && "max-roomy:hidden")}>More</span>
+                {beyond && <span className="roomy:hidden">{beyond}</span>}
+              </>
+            )}{" "}
+            <CaretDown size={11} weight="bold" />
           </Menu.Trigger>
           <Menu.Portal>
             <Menu.Positioner sideOffset={6} align="start" className="z-50">
@@ -91,6 +100,9 @@ export function Header({ place, account }: { place: Place; account: React.ReactN
                   </Menu.Item>
                 ))}
                 <Menu.Separator className="my-1 border-t roomy:hidden" />
+                <Menu.Item className="popup-item roomy:hidden" onClick={() => go("tasks")}>
+                  Tasks
+                </Menu.Item>
                 <Menu.Item className="popup-item roomy:hidden" onClick={() => go("autopilot")}>
                   Autopilot
                 </Menu.Item>
@@ -101,10 +113,21 @@ export function Header({ place, account }: { place: Place; account: React.ReactN
       </nav>
       <button
         type="button"
+        aria-current={place === "tasks" ? "page" : undefined}
+        onClick={() => go("tasks")}
+        className={clsx(
+          "ml-auto h-8 shrink-0 rounded-md px-2.5 max-roomy:hidden",
+          place === "tasks" ? "bg-field font-semibold" : "text-soft hover:bg-hover hover:text-ink",
+        )}
+      >
+        Tasks
+      </button>
+      <button
+        type="button"
         aria-current={place === "autopilot" ? "page" : undefined}
         onClick={() => go("autopilot")}
         className={clsx(
-          "ml-auto h-8 shrink-0 rounded-md px-2.5 max-roomy:hidden",
+          "h-8 shrink-0 rounded-md px-2.5 max-roomy:hidden",
           place === "autopilot"
             ? "bg-field font-semibold"
             : "text-soft hover:bg-hover hover:text-ink",

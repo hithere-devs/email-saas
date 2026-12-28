@@ -8,7 +8,7 @@ import { type Autopilot as Data, type RulePreview, useTRPC } from "@/lib/trpc";
 import { Switch } from "./controls";
 import { Side, useDesk } from "./desk";
 import { MailboxSelect, MailboxTag, Tag } from "./mailbox";
-import { RuleMatches } from "./proposal";
+import { RuleMatches } from "./rule-matches";
 
 export function Autopilot({ onOpenThread }: { onOpenThread: (id: string) => void }) {
   const trpc = useTRPC();
@@ -225,8 +225,8 @@ function Rules({ data }: { data: Data }) {
             </p>
           )}
           {found && (
-            <div className="arrive mt-1 rounded-lg px-3 pb-2">
-              <RuleMatches preview={found} />
+            <div className="arrive mt-4 rounded-lg px-3 pb-2">
+              <RuleMatches {...found} />
               <div className="mt-3 flex flex-wrap gap-1">
                 <button
                   type="button"

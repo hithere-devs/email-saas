@@ -28,10 +28,22 @@ const groups: [string, [string, string][]][] = [
     ],
   ],
   [
+    "An open task",
+    [
+      ["Y", "Yes to what it wants to do"],
+      ["N", "No"],
+      ["1 to 4", "Pick an answer to its question"],
+      ["O", "Read all emails before they leave"],
+      ["R", "Change the open one"],
+      ["#", "Leave the open one out"],
+    ],
+  ],
+  [
     "Anywhere",
     [
+      ["Q", "Open the task that needs you"],
       ["Z", "Undo, or take back a message"],
-      ["/", "Search, ask or run a command"],
+      ["/", "Search, ask or tell"],
       ["C", "Write a message"],
       ["⌘ Enter", "Send what you're writing"],
       ["T", "Today"],

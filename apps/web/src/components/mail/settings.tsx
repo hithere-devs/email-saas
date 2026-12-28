@@ -9,6 +9,7 @@ import { type Mailbox, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
 import { usePreferences, useUpdatePreferences } from "@/lib/use-preferences";
 import { ConnectGmail } from "../connect-gmail";
+import { AgentPage, MemoryPage, Title, ToolsPage } from "./agent-settings";
 import { Acts } from "./answer";
 import { Options, Setting, SwitchSetting } from "./controls";
 import { Side, useDesk } from "./desk";
@@ -41,17 +42,24 @@ const pages = [
   { id: "general", name: "General" },
   { id: "sending", name: "Sending" },
   { id: "mailboxes", name: "Mailboxes" },
-  { id: "ai", name: "AI" },
+  { id: "agent", name: "Agent and AI" },
+] as const;
+const agentPages = [
+  { id: "memory", name: "Memory and skills" },
+  { id: "tools", name: "Tools and services" },
 ] as const;
 
 /** The pages are on their side. Choosing one is on yours, and the choice opens towards the page. */
 export function Settings({ section }: { section: string | null }) {
   const { boxes, view } = useDesk();
   const box = boxes.find((b) => b.id === section);
-  const page = box ? box.id : (pages.find((p) => p.id === section)?.id ?? "general");
-  const order = pages.flatMap((p) =>
-    p.id === "mailboxes" ? [p.id, ...boxes.map((b) => b.id)] : [p.id],
-  );
+  const page = box
+    ? box.id
+    : ([...pages, ...agentPages].find((p) => p.id === section)?.id ?? "general");
+  const order = pages.flatMap((p) => [
+    p.id,
+    ...(p.id === "mailboxes" ? boxes : p.id === "agent" ? agentPages : []).map((part) => part.id),
+  ]);
   const step = (by: 1 | -1) => {
     const next = order[order.indexOf(page) + by];
     if (next) go("settings", next, { replace: true });
@@ -89,8 +97,12 @@ export function Settings({ section }: { section: string | null }) {
           <Sending />
         ) : page === "mailboxes" ? (
           <Mailboxes />
-        ) : page === "ai" ? (
-          <Ai />
+        ) : page === "agent" ? (
+          <AgentPage />
+        ) : page === "memory" ? (
+          <MemoryPage />
+        ) : page === "tools" ? (
+          <ToolsPage />
         ) : (
           <General />
         )}
@@ -157,19 +169,33 @@ function Nav({ page }: { page: string | null }) {
                 ))}
               </ul>
             )}
+            {p.id === "agent" && (
+              <ul className="mb-1">
+                {agentPages.map((part) => (
+                  <li key={part.id}>
+                    <button
+                      type="button"
+                      aria-current={part.id === page ? "page" : undefined}
+                      className={clsx(row(part.id), "pl-10! text-base! wide:pl-16!")}
+                      onClick={() => go("settings", part.id)}
+                    >
+                      {part.name}
+                      <CaretRight
+                        size={13}
+                        className="ml-auto text-soft wide:hidden"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </li>
         ))}
       </ul>
     </nav>
   );
 }
-
-const Title = ({ children, text }: { children: string; text?: string }) => (
-  <>
-    <h1 className="flare text-3xl">{children}</h1>
-    <p className="mt-2 mb-7 max-w-[62ch] text-lg text-pretty text-soft">{text}</p>
-  </>
-);
 
 function General() {
   const preferences = usePreferences();
@@ -393,43 +419,5 @@ function AddMailbox() {
         </p>
       )}
     </div>
-  );
-}
-
-function Ai() {
-  const trpc = useTRPC();
-  const { data: ai } = useQuery(trpc.server.queryOptions());
-  return (
-    <>
-      <Title text="Models are set by whoever runs this server, in its .env file.">AI</Title>
-      <Setting
-        title="Reading, sorting and writing"
-        text={
-          ai?.chat
-            ? "Used by autopilot, ready answers and the assistant."
-            : "No model is connected. Mail is sorted by simple rules, and ready answers and the assistant are off."
-        }
-      >
-        <span className="font-semibold">{ai?.chat ?? "Not connected"}</span>
-      </Setting>
-      <Setting
-        title="Search by meaning"
-        text={
-          ai?.embeddings
-            ? "Finds mail about the same thing, even when the words are different."
-            : "Without a model for this, search matches words."
-        }
-      >
-        <span className="font-semibold">{ai?.embeddings ?? "Not connected"}</span>
-      </Setting>
-      <Setting
-        title="Autopilot"
-        text="Turn it on or off, and tell it how you write, on each mailbox's own page. Rules and what it did are on the Autopilot page."
-      >
-        <button type="button" className="link" onClick={() => go("autopilot")}>
-          Open Autopilot
-        </button>
-      </Setting>
-    </>
   );
 }

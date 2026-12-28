@@ -9,6 +9,7 @@ export function LaterMenu({
   open,
   onOpenChange,
   current,
+  title = "Send it",
   onPick,
   children,
 }: {
@@ -16,6 +17,8 @@ export function LaterMenu({
   onOpenChange: (open: boolean) => void;
   /** The time it is set to now, when it is being moved. */
   current?: Date | null;
+  /** What happens at that time. */
+  title?: string;
   onPick: (at: Date) => void;
   children: React.ReactElement<Record<string, unknown>>;
 }) {
@@ -48,7 +51,7 @@ export function LaterMenu({
           className="z-50 outline-none"
         >
           <Popover.Popup
-            aria-label="Send later"
+            aria-label={`${title} later`}
             className="popup w-80 whitespace-nowrap"
             onKeyDown={(event) => {
               if ((event.target as HTMLElement).tagName === "INPUT") return;
@@ -61,7 +64,7 @@ export function LaterMenu({
               event.stopPropagation();
             }}
           >
-            <p className="px-2.5 pt-1 pb-1.5 text-sm text-soft">Send it</p>
+            <p className="px-2.5 pt-1 pb-1.5 text-sm text-soft">{title}</p>
             <div ref={list}>
               {choices.map((choice, index) => (
                 <button

@@ -10,6 +10,11 @@ const start: Preferences = {
   remoteImages: "ask",
   afterFinish: "next",
   timeZone: "",
+  agentAsks: "sending",
+  sendPerDay: 100,
+  sendFromHour: 9,
+  sendToHour: 18,
+  sendWeekends: false,
 };
 
 export function usePreferences() {

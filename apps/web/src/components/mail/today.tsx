@@ -200,8 +200,9 @@ function Card({
     if (nextId) queryClient.prefetchQuery(trpc.thread.queryOptions({ id: nextId }));
   }, [nextId, queryClient, trpc]);
 
+  // Reading on is possible next to an open task. Acting on mail needs its own controls in view.
   useKeys(
-    active
+    active || view.kind === "task"
       ? {
           j: () => onMove(1),
           ArrowDown: () => onMove(1),
@@ -209,6 +210,13 @@ function Card({
           k: () => onMove(-1),
           ArrowUp: () => onMove(-1),
           ArrowLeft: () => onMove(-1),
+        }
+      : {},
+    1,
+  );
+  useKeys(
+    active
+      ? {
           e: done,
           h: () => setSnoozing(true),
           o: () => setAll((is) => !is),

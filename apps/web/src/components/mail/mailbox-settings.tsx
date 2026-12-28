@@ -171,7 +171,7 @@ export function MailboxPage({ box }: { box: Mailbox }) {
       <Setting
         title="Things to remember"
         below
-        text="Facts autopilot and the assistant should know when they write for you here."
+        text="Facts autopilot and the agent should know when they write for you here."
       >
         <Editable
           label="Things to remember"

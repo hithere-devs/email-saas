@@ -44,6 +44,7 @@ export function Composer({
   draft: initial,
   fresh,
   focusTo,
+  saveOnly,
   onSender,
   onClose,
   onSent,
@@ -52,6 +53,8 @@ export function Composer({
   /** Written for the user a moment ago and not saved yet. */
   fresh?: boolean;
   focusTo?: boolean;
+  /** Something else sends it later, so here it is only saved. */
+  saveOnly?: boolean;
   onSender?: (mailboxId: string) => void;
   onClose: () => void;
   onSent: () => void;
@@ -70,6 +73,10 @@ export function Composer({
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const closed = useRef(false);
 
+  const refreshDrafts = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: trpc.outgoing.pathKey() });
+    queryClient.invalidateQueries({ queryKey: trpc.draft.pathKey() });
+  }, [queryClient, trpc]);
   const save = useCallback(() => {
     clearTimeout(timer.current);
     // Saves run one after another, so an older version never lands last.
@@ -122,14 +129,14 @@ export function Composer({
       )
         .catch(() => {})
         .finally(() => {
-          queryClient.invalidateQueries({ queryKey: trpc.outgoing.pathKey() });
+          refreshDrafts();
           if (initial.threadId)
             queryClient.invalidateQueries({
               queryKey: trpc.thread.queryKey({ id: initial.threadId }),
             });
         });
     },
-    [save, initial, isReply, client, queryClient, trpc],
+    [save, initial, isReply, client, queryClient, trpc, refreshDrafts],
   );
 
   const editor = useEditor({
@@ -186,13 +193,25 @@ export function Composer({
     },
   });
 
+  const keep = useMutation({
+    mutationFn: async () => {
+      if (!latest.current.to.length) throw new Error("Add someone to send this to.");
+      await save();
+    },
+    onSuccess: () => {
+      closed.current = true;
+      refreshDrafts();
+      onClose();
+    },
+  });
+
   const discard = async () => {
     closed.current = true;
     clearTimeout(timer.current);
     onClose();
     await queue.current.catch(() => {});
     await client.discardDraft.mutate({ id: initial.id }).catch(() => {});
-    queryClient.invalidateQueries({ queryKey: trpc.outgoing.pathKey() });
+    refreshDrafts();
     if (initial.threadId)
       queryClient.invalidateQueries({ queryKey: trpc.thread.queryKey({ id: initial.threadId }) });
   };
@@ -213,7 +232,9 @@ export function Composer({
       onKeyDown={(event) => {
         if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();
-          if (!send.isPending && !attachments.busy) send.mutate(undefined);
+          if (attachments.busy) return;
+          if (saveOnly) keep.mutate();
+          else if (!send.isPending) send.mutate(undefined);
         } else if (event.key === "Escape") {
           event.stopPropagation();
           onClose();
@@ -279,18 +300,32 @@ export function Composer({
         </div>
       </div>
       <div className="border-t px-3 pt-2.5 pb-2.5">
-        {send.isError && (
+        {(send.error ?? keep.error) && (
           <p role="alert" className="px-1 pb-2 text-sm font-medium text-ember">
-            {send.error.message}
+            {(send.error ?? keep.error)?.message}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-0.5">
-          <SendButton
-            keys="⌘ Enter"
-            label={attachments.busy ? "Adding files" : "Send"}
-            disabled={send.isPending || attachments.busy}
-            onSend={(at) => send.mutate(at)}
-          />
+          {saveOnly ? (
+            <button
+              type="button"
+              className="btn btn-go mr-1 px-4"
+              disabled={keep.isPending || attachments.busy}
+              onClick={() => keep.mutate()}
+            >
+              {attachments.busy ? "Adding files" : "Save changes"}{" "}
+              <span aria-hidden="true" className="key opacity-80 max-wide:hidden">
+                ⌘ Enter
+              </span>
+            </button>
+          ) : (
+            <SendButton
+              keys="⌘ Enter"
+              label={attachments.busy ? "Adding files" : "Send"}
+              disabled={send.isPending || attachments.busy}
+              onSend={(at) => send.mutate(at)}
+            />
+          )}
           <AttachButton add={attachments.add} />
           <FormatButton
             label="Bold"
@@ -330,15 +365,17 @@ export function Composer({
             {saving === "saved" && "Draft saved"}
             {saving === "failed" && "Draft not saved. Check your connection."}
           </p>
-          <button
-            type="button"
-            className="btn-icon ml-auto"
-            aria-label="Delete this draft"
-            title="Delete this draft"
-            onClick={discard}
-          >
-            <Trash size={16} />
-          </button>
+          {!saveOnly && (
+            <button
+              type="button"
+              className="btn-icon ml-auto"
+              aria-label="Delete this draft"
+              title="Delete this draft"
+              onClick={discard}
+            >
+              <Trash size={16} />
+            </button>
+          )}
         </div>
       </div>
     </FileDrop>

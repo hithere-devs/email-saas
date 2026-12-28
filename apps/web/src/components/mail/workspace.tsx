@@ -4,15 +4,22 @@ import clsx from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { coming, personName } from "@/lib/format";
-import { folders, go, hasThreads, lanes, type Place, useRoute } from "@/lib/routes";
+import { folders, go, hasThreads, lanes, openTask, type Place, useRoute } from "@/lib/routes";
 import { readMailbox, saveMailbox } from "@/lib/scope";
 import { isScheduled } from "@/lib/send-later";
 import { withSignature } from "@/lib/signature";
-import { type Mailbox, type Outgoing, type Person, useTRPC, useTRPCClient } from "@/lib/trpc";
+import {
+  type Mailbox,
+  type Outgoing,
+  type Person,
+  type TaskRow,
+  useTRPC,
+  useTRPCClient,
+} from "@/lib/trpc";
 import { dropUndo, pushUndo, undo } from "@/lib/undo";
 import { press, useKeys } from "@/lib/use-keys";
 import { usePreferences, useUpdatePreferences } from "@/lib/use-preferences";
-import { Assistant, useAssistant } from "./assistant";
+import { useAgent, useTaskActions, useTasksForYou } from "@/lib/use-tasks";
 import { Autopilot } from "./autopilot";
 import type { Draft } from "./composer";
 import { Countdown } from "./countdown";
@@ -24,6 +31,10 @@ import { type Action, Search } from "./search";
 import { Settings, setTheme, signOut } from "./settings";
 import { Shortcuts } from "./shortcuts";
 import { SyncStatus } from "./sync-status";
+import { TaskPanel } from "./task";
+import { TaskPage } from "./task-page";
+import { Tasks } from "./tasks";
+import { Tell } from "./tell";
 import { Today } from "./today";
 import { Write } from "./write";
 
@@ -44,13 +55,18 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
   const trpc = useTRPC();
   const client = useTRPCClient();
   const queryClient = useQueryClient();
-  const { place, threadId, section } = useRoute();
+  const { place, threadId, section, task, page } = useRoute();
   const preferences = usePreferences();
   const { data: server } = useQuery(
     trpc.server.queryOptions(undefined, { staleTime: Number.POSITIVE_INFINITY }),
   );
 
-  const [view, setView] = useState<View>({ kind: "context" });
+  // Something on top of your side, over what belongs there: the open task, or the screen's own part.
+  const [over, setView] = useState<View | null>(null);
+  const view = useMemo<View>(
+    () => over ?? (task ? { kind: "task", id: task } : { kind: "context" }),
+    [over, task],
+  );
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [handled, setHandled] = useState<ReadonlyMap<string, How>>(
     () => new Map(readKept().map((key) => [key, "kept"])),
@@ -71,8 +87,20 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
   };
   const boxOf = (id: string) => boxes.find((box) => box.id === id) ?? (boxes[0] as Mailbox);
   const sender = only ?? boxOf(preferences.defaultMailboxId ?? "");
-  const assistant = useAssistant();
-  const close = useCallback(() => setView({ kind: "context" }), []);
+  const agent = useAgent().data?.model ?? null;
+  const forYou = useTasksForYou(task);
+  const { start } = useTaskActions();
+  const latestView = useRef({ over, task });
+  latestView.current = { over, task };
+  /** Takes away the top layer: first what was opened over a task, then the task itself. */
+  const close = useCallback(() => {
+    if (latestView.current.over) setView(null);
+    else if (latestView.current.task) openTask(null);
+  }, []);
+  const showTask = useCallback((id: string) => {
+    setView(null);
+    openTask(id);
+  }, []);
 
   const refreshMail = useCallback(() => {
     for (const key of [
@@ -97,7 +125,9 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
   const resume = (next: Resumed) => {
     unhandle(next.threadId);
     setResumed(next);
-    close();
+    // The reply is written on your side, so whatever is there makes room.
+    setView(null);
+    if (task) openTask(null);
     if (place === "today" && !threadId) return;
     go(place === "drafts" ? "reply" : hasThreads(place) ? place : "today", next.threadId);
   };
@@ -183,13 +213,22 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
   const before = useRef<Place>("today");
   if (place !== "settings") before.current = place;
 
-  // Going somewhere else ends a search, but keeps a letter or the assistant open.
+  // Going somewhere else ends a search, but keeps a letter or a new task open.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the place changes
   useEffect(() => {
-    setView((v) => (v.kind === "search" ? { kind: "context" } : v));
+    setView((v) => (v?.kind === "search" ? null : v));
   }, [place, threadId]);
 
+  // The task on screen does not have to be pointed at.
+  const elsewhere = useMemo(() => {
+    const away = (list: TaskRow[]) =>
+      view.kind === "task" ? list.filter((row) => row.id !== view.id) : list;
+    return { asking: away(forYou.asking), news: away(forYou.news), active: away(forYou.active) };
+  }, [forYou, view]);
+  /** The task that needs the person most: a question first, then a result, then what is running. */
+  const pressing = elsewhere.asking[0] ?? elsewhere.news[0] ?? elsewhere.active[0];
   useKeys({
+    q: pressing && (() => showTask(pressing.id)),
     c: write,
     z: undo,
     t: () => go("today"),
@@ -203,7 +242,7 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
       event.preventDefault();
-      setView((v) => ({ kind: v.kind === "search" ? "context" : "search" }));
+      setView((v) => (v?.kind === "search" ? null : { kind: "search" }));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -244,6 +283,11 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
     })),
     ...folders.map((folder) => ({ name: `Go to ${folder.name}`, run: () => go(folder.id) })),
     { name: "Autopilot and rules", run: () => go("autopilot") },
+    { name: "Tasks", run: () => go("tasks") },
+    ...(agent ? [{ name: "Give the agent a task", run: () => setView({ kind: "tell" }) }] : []),
+    ...(pressing
+      ? [{ name: `Open the task "${pressing.title}"`, keys: "Q", run: () => showTask(pressing.id) }]
+      : []),
     ...(boxes.length > 1
       ? [
           { name: "Show all mailboxes", run: () => pickMailbox(null) },
@@ -268,9 +312,10 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
   const desk = useMemo(
     () => ({
       ai: server?.chat ?? null,
+      agent,
       canTrack: server?.canTrack ?? true,
       view,
-      open: setView,
+      open: (next: View) => (next.kind === "task" ? showTask(next.id) : setView(next)),
       close,
       slot,
       handled,
@@ -285,11 +330,10 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
       clear,
       setClear,
     }),
-    [server, view, close, slot, handled, unhandle, resumed, receiveSample, clear],
+    [server, agent, showTask, view, close, slot, handled, unhandle, resumed, receiveSample, clear],
   );
 
   const account = <AccountMenu user={user} onOpen={setView} />;
-  const talking = view.kind === "assistant" && assistant.turns.length > 0;
   return (
     <DeskProvider
       value={{
@@ -335,6 +379,10 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
               <Today key={onlyId ?? "all"} />
             ) : place === "autopilot" ? (
               <Autopilot onOpenThread={openThread} />
+            ) : page ? (
+              <TaskPage key={`${page.task} ${page.list ?? page.call}`} {...page} />
+            ) : place === "tasks" ? (
+              <Tasks open={task} news={forYou.news} />
             ) : place === "settings" ? (
               <Settings section={section} />
             ) : (
@@ -358,11 +406,11 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
           <Search
             actions={actions}
             onOpenThread={openThread}
-            onAsk={(text) => {
-              setView({ kind: "assistant" });
-              assistant.ask(text, onlyId);
+            forYou={elsewhere}
+            onTell={(text) => {
+              setView(null);
+              start.mutate({ text, mailboxId: onlyId });
             }}
-            hasTalk={assistant.turns.length > 0 && !talking}
           >
             <button type="button" className="btn btn-text px-2.5 text-ink" onClick={write}>
               <PencilSimple size={16} className="wide:hidden" aria-hidden="true" />
@@ -378,8 +426,20 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
             hidden={view.kind !== "context"}
             className="flex min-h-0 flex-col wide:flex-1"
           />
-          {view.kind === "assistant" && <Assistant talk={assistant} onOpenThread={openThread} />}
-          {view.kind === "write" && <Write key={view.draft.id} draft={view.draft} />}
+          {/* It stays where it was while something else is on top of it for a moment. */}
+          {task && (
+            <TaskPanel
+              key={task}
+              id={task}
+              shown={view.kind === "task"}
+              onChanged={refreshMail}
+              onOpenThread={openThread}
+            />
+          )}
+          {view.kind === "tell" && <Tell text={view.text} drop={view.drop} />}
+          {view.kind === "write" && (
+            <Write key={view.draft.id} draft={view.draft} edit={view.edit} />
+          )}
           {view.kind === "aside" && <KeptAside />}
           {view.kind === "shortcuts" && <Shortcuts />}
         </aside>

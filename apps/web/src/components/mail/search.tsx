@@ -4,8 +4,11 @@ import { Command } from "cmdk";
 import { useEffect, useRef, useState } from "react";
 import { personName, shortTime } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc";
+import type { useTasksForYou } from "@/lib/use-tasks";
+import { AttachButton, FileDrop } from "./attachments";
 import { useDesk } from "./desk";
 import { MailboxTag } from "./mailbox";
+import { Pulse } from "./task";
 
 export type Action = { name: string; keys?: string; run: () => void };
 
@@ -18,26 +21,27 @@ function useSettled(value: string, wait: number) {
   return settled;
 }
 
-/** A sentence is for the assistant. A word or two is a search. */
+/** A sentence is for the agent. A word or two is a search. */
 const soundsLikeTalk = (term: string) => /\?$/.test(term) || term.split(/\s+/).length > 3;
 
-/** One box for finding mail, running a command, and telling the assistant what to do. */
+type ForYou = ReturnType<typeof useTasksForYou>;
+
+/** One box for finding mail, running a command, and telling the agent what to do. */
 export function Search({
   actions,
-  hasTalk,
+  forYou,
   onOpenThread,
-  onAsk,
+  onTell,
   children,
 }: {
   actions: Action[];
-  /** There is a conversation with the assistant to go back to. */
-  hasTalk: boolean;
+  forYou: ForYou;
   onOpenThread: (id: string) => void;
-  onAsk: (text: string) => void;
+  onTell: (text: string) => void;
   children: React.ReactNode;
 }) {
   const trpc = useTRPC();
-  const { ai, view, open, close, scope } = useDesk();
+  const { agent, view, open, close, scope } = useDesk();
   const active = view.kind === "search";
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
@@ -62,12 +66,12 @@ export function Search({
   const matching = actions.filter((a) =>
     words.every((word) => a.name.toLowerCase().includes(word)),
   );
-  const ask = ai && term.length > 2 && (
+  const ask = agent && term.length > 2 && (
     <Command.Item
       key="ask"
       value="ask"
       className="flex items-baseline gap-3 rounded-md px-3 py-2 data-[selected=true]:bg-hover"
-      onSelect={() => onAsk(term)}
+      onSelect={() => onTell(term)}
     >
       <span className="shrink-0 font-semibold">Ask or tell</span>
       <span className="min-w-0 truncate text-soft">{term}</span>
@@ -76,7 +80,7 @@ export function Search({
   const talkFirst = soundsLikeTalk(term);
   // Results arrive a moment after the words, so the best one is chosen again when they do.
   const best =
-    (talkFirst && ai ? "ask" : null) ?? hits[0]?.messageId ?? (ask ? "ask" : matching[0]?.name);
+    (talkFirst && agent ? "ask" : null) ?? hits[0]?.messageId ?? (ask ? "ask" : matching[0]?.name);
   const [chosen, setChosen] = useState("");
   useEffect(() => setChosen(best ?? ""), [best]);
   return (
@@ -93,7 +97,8 @@ export function Search({
         close();
       }}
     >
-      <div
+      <FileDrop
+        add={(drop) => agent && open({ kind: "tell", text: term, drop })}
         className={`flex h-14 shrink-0 items-center gap-1 pr-3 pl-4 max-wide:order-last wide:pr-5 wide:pl-6 ${
           view.kind !== "context" && !active ? "max-wide:hidden" : ""
         }`}
@@ -104,36 +109,35 @@ export function Search({
           value={text}
           onValueChange={setText}
           onFocus={() => !active && open({ kind: "search" })}
-          placeholder={ai ? "Search, ask or tell" : "Search or run a command"}
+          onPaste={(event) => {
+            // Several lines are a request, and this field has room for one.
+            const pasted = event.clipboardData.getData("text/plain").trim();
+            if (!agent || !pasted.includes("\n")) return;
+            event.preventDefault();
+            open({ kind: "tell", text: [term, pasted].filter(Boolean).join("\n") });
+          }}
+          placeholder={agent ? "Search, ask or tell" : "Search or run a command"}
           className="h-10 min-w-0 flex-1 bg-transparent pl-1.5 text-lg outline-none"
         />
         {active ? (
-          <button type="button" className="btn btn-text" onClick={close}>
-            Close{" "}
-            <span aria-hidden="true" className="key max-wide:hidden">
-              Esc
-            </span>
-          </button>
+          <>
+            {agent && <AttachButton add={(drop) => open({ kind: "tell", text: term, drop })} />}
+            <button type="button" className="btn btn-text" onClick={close}>
+              Close{" "}
+              <span aria-hidden="true" className="key max-wide:hidden">
+                Esc
+              </span>
+            </button>
+          </>
         ) : (
           <>
-            <span aria-hidden="true" className="key mr-2 text-soft max-wide:hidden">
-              /
-            </span>
+            <ForYouButton forYou={forYou} />
             {children}
           </>
         )}
-      </div>
+      </FileDrop>
       {active && (
         <Command.List className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-4 [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pt-4 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-sm [&_[cmdk-group-heading]]:text-soft">
-          {hasTalk && !term && (
-            <Command.Item
-              value="talk"
-              className="rounded-md px-3 py-2 font-semibold data-[selected=true]:bg-hover"
-              onSelect={() => open({ kind: "assistant" })}
-            >
-              Go back to the assistant
-            </Command.Item>
-          )}
           {talkFirst && ask}
           {hits.length > 0 && (
             <Command.Group heading="Mail">
@@ -190,5 +194,52 @@ export function Search({
         </Command.List>
       )}
     </Command>
+  );
+}
+
+/**
+ * Tasks that need the person, always in this one place. It never opens by itself and never moves
+ * anything, so it can be left for later.
+ */
+function ForYouButton({ forYou }: { forYou: ForYou }) {
+  const { open } = useDesk();
+  const { asking, news, active } = forYou;
+  const [task] = asking.length ? asking : news.length ? news : active;
+  if (!task)
+    return (
+      <span aria-hidden="true" className="key mr-2 text-soft max-wide:hidden">
+        /
+      </span>
+    );
+  const loud = asking.length > 0;
+  const words = loud
+    ? asking.length > 1
+      ? `${asking.length} need you`
+      : "Needs you"
+    : news.length
+      ? news.length > 1
+        ? `${news.length} finished`
+        : news[0]?.status === "failed"
+          ? "Did not finish"
+          : "Finished"
+      : "Working";
+  return (
+    <button
+      type="button"
+      title={task.title}
+      aria-keyshortcuts="Q"
+      className={
+        loud
+          ? "btn sheet mr-1 px-2.5 shadow-sheet hover:bg-(--p-hover)"
+          : `btn btn-text px-2.5 ${news.length ? "font-semibold! text-ink!" : ""}`
+      }
+      onClick={() => open({ kind: "task", id: task.id })}
+    >
+      {!loud && !news.length && <Pulse />}
+      <span aria-live="polite">{words}</span>
+      <span aria-hidden="true" className="key max-wide:hidden">
+        Q
+      </span>
+    </button>
   );
 }

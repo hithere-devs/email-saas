@@ -40,10 +40,19 @@ const connect = createRoute({
   component: lazyRouteComponent(() => import("@/pages/connect"), "Connect"),
 });
 
+/** What stays open beside the mail: a task, and in it one of its lists or a question of its. */
+type Beside = { task?: string; list?: string; call?: string };
+const word = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+
 /** Checks who is signed in once, then stays mounted while people move between conversations. */
 const mail = createRoute({
   getParentRoute: () => root,
   path: "/mail",
+  validateSearch: (search: Record<string, unknown>): Beside => ({
+    task: word(search.task),
+    list: word(search.list),
+    call: word(search.call),
+  }),
   loader: async () => {
     const found = await session();
     if (!found) throw redirect({ to: "/sign-in" });

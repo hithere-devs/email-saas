@@ -6,8 +6,8 @@ import { useTRPC } from "@/lib/trpc";
 import { Composer, type Draft } from "./composer";
 import { useDesk } from "./desk";
 
-/** A new message. Describe it in a line, or write it yourself. */
-export function Write({ draft: initial }: { draft: Draft }) {
+/** A new message. Describe it in a line, or write it yourself. Also for changing one of a task. */
+export function Write({ draft: initial, edit }: { draft: Draft; edit?: boolean }) {
   const trpc = useTRPC();
   const { ai, close, boxOf } = useDesk();
   const [draft, setDraft] = useState(initial);
@@ -30,19 +30,19 @@ export function Write({ draft: initial }: { draft: Draft }) {
   );
   return (
     <section
-      aria-label="New message"
+      aria-label={edit ? "Change this email" : "New message"}
       className="flex min-h-0 flex-1 flex-col gap-3 px-4 pt-1 pb-4 wide:px-6 wide:pt-3"
     >
       <div className="flex items-center justify-between pl-4">
-        <h2 className="flare text-2xl">New message</h2>
+        <h2 className="flare text-2xl">{edit ? "Change this email" : "New message"}</h2>
         <button type="button" className="btn btn-text px-2" onClick={close}>
-          Close{" "}
+          {edit ? "Back" : "Close"}{" "}
           <span aria-hidden="true" className="key max-wide:hidden">
             Esc
           </span>
         </button>
       </div>
-      {ai && (
+      {ai && !edit && (
         <form
           className="grid gap-1"
           onSubmit={(event) => {
@@ -87,7 +87,8 @@ export function Write({ draft: initial }: { draft: Draft }) {
         onClose={close}
         onSent={close}
         fresh={draft !== initial}
-        focusTo={!ai}
+        focusTo={!ai && !edit}
+        saveOnly={edit}
         onSender={setSender}
       />
     </section>

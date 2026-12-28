@@ -7,8 +7,11 @@ import type { Draft } from "./composer";
 export type View =
   | { kind: "context" }
   | { kind: "search" }
-  | { kind: "assistant" }
-  | { kind: "write"; draft: Draft }
+  | { kind: "task"; id: string }
+  /** Room to write a longer request, with files or for later. */
+  | { kind: "tell"; text?: string; drop?: File[] }
+  /** `edit` is a letter that something else will send, so it can only be changed here. */
+  | { kind: "write"; draft: Draft; edit?: boolean }
   | { kind: "aside" }
   | { kind: "shortcuts" };
 
@@ -41,6 +44,8 @@ export type Desk = {
   boxOf: (mailboxId: string) => Mailbox;
   /** The name of the connected AI model, or null. */
   ai: string | null;
+  /** The model the agent works with, or null. */
+  agent: string | null;
   canTrack: boolean;
   view: View;
   open: (view: View) => void;
