@@ -208,6 +208,7 @@ function Rules({ data }: { data: Data }) {
             <div className="mt-1.5 flex items-center text-soft">
               For
               <MailboxSelect
+                right="manage"
                 label="Which mailbox the rule is for"
                 none="all mailboxes"
                 value={forBox}

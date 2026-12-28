@@ -8,6 +8,7 @@ import { isScheduled } from "@/lib/send-later";
 import { type Outgoing, useTRPC, useTRPCClient } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
 import { Act, Acts } from "./answer";
+import type { Draft } from "./composer";
 import { Side, useDesk } from "./desk";
 import { MailboxTag } from "./mailbox";
 import { LaterMenu } from "./send-button";
@@ -17,7 +18,7 @@ const planned = (row: Outgoing) => row.status === "queued" && isScheduled(row.se
 const editable = (row: Outgoing) => row.status === "draft" || row.status === "failed";
 
 /** Mail that has not left yet: planned for later, on its way, or still being written. */
-export function Drafts({ onOpen }: { onOpen: (draft: Outgoing) => void }) {
+export function Drafts({ onOpen }: { onOpen: (draft: Draft) => void }) {
   const trpc = useTRPC();
   const { scope, view } = useDesk();
   const { data, isPending, isError, refetch } = useQuery(trpc.outgoing.queryOptions(scope));
@@ -33,7 +34,11 @@ export function Drafts({ onOpen }: { onOpen: (draft: Outgoing) => void }) {
         name: "Planned",
         rows: rows.filter(planned).sort((a, b) => time(a) - time(b)),
       },
-      { name: "Leaving now", rows: rows.filter((r) => !planned(r) && !editable(r)) },
+      { name: "Waiting for a yes", rows: rows.filter((r) => r.status === "held") },
+      {
+        name: "Leaving now",
+        rows: rows.filter((r) => !planned(r) && !editable(r) && r.status !== "held"),
+      },
       { name: "Drafts", rows: rows.filter(editable) },
     ].filter((group) => group.rows.length);
   }, [data]);
@@ -82,6 +87,15 @@ export function Drafts({ onOpen }: { onOpen: (draft: Outgoing) => void }) {
                 current={row.id === current.id}
                 onPick={() => (editable(row) ? onOpen(row) : setAt(rows.indexOf(row)))}
               >
+                {row.status === "held" && (
+                  <span className="flex pb-3 wide:hidden">
+                    <Act
+                      name="Take it back"
+                      disabled={actions.stop.isPending}
+                      onClick={() => actions.stop.mutate(row)}
+                    />
+                  </span>
+                )}
                 {planned(row) && (
                   <span className="flex gap-1 pb-3 wide:hidden">
                     <PlannedActs row={row} actions={actions} />
@@ -96,7 +110,13 @@ export function Drafts({ onOpen }: { onOpen: (draft: Outgoing) => void }) {
         <div className="flex min-h-0 flex-1 flex-col max-wide:hidden">
           <Preview key={current.id} row={current} />
           <Acts>
-            {planned(current) ? (
+            {current.status === "held" ? (
+              <Act
+                name="Take it back"
+                disabled={actions.stop.isPending}
+                onClick={() => actions.stop.mutate(current)}
+              />
+            ) : planned(current) ? (
               <PlannedActs row={current} actions={actions} open={moving} onOpen={setMoving} keys />
             ) : (
               editable(current) && <Act name="Open" keys="O" onClick={() => onOpen(current)} />
@@ -147,6 +167,8 @@ function Row({
             "Not sent"
           ) : row.status === "draft" ? (
             shortTime(row.updatedAt)
+          ) : row.status === "held" ? (
+            "Not sent yet"
           ) : (
             "Sending"
           )}
@@ -158,6 +180,11 @@ function Row({
             `, ${row.files.length === 1 ? "1 file" : `${row.files.length} files`}`}
         </span>
         {row.error && <span className="col-span-2 text-ember">{row.error}</span>}
+        {row.refusedWith !== null && row.status === "draft" && (
+          <span className="col-span-2 text-pretty text-ember">
+            Sent back to you{row.refusedWith ? `: ${row.refusedWith}` : ". Look at it again."}
+          </span>
+        )}
       </button>
       {children}
     </li>
@@ -173,6 +200,8 @@ function Preview({ row }: { row: Outgoing }) {
           <span className="font-semibold">Leaves {coming(row.sendAt)}</span>
         ) : row.status === "failed" ? (
           <span className="font-semibold text-ember">It was not sent</span>
+        ) : row.status === "held" ? (
+          <span className="font-semibold">Leaves when someone else says yes</span>
         ) : row.status === "draft" ? (
           <span className="text-soft">Not sent yet</span>
         ) : (
@@ -207,7 +236,7 @@ function Preview({ row }: { row: Outgoing }) {
 }
 
 /** Planned mail can be moved to another time or stopped until the moment it leaves. */
-function usePlanned(onOpen: (draft: Outgoing) => void) {
+function usePlanned(onOpen: (draft: Draft) => void) {
   const trpc = useTRPC();
   const client = useTRPCClient();
   const queryClient = useQueryClient();

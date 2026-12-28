@@ -9,9 +9,11 @@ import { findGap } from "@/lib/gaps";
 import { readStream } from "@/lib/read-stream";
 import { go } from "@/lib/routes";
 import { withSignature } from "@/lib/signature";
+import { may, useClash, usePresence } from "@/lib/team";
 import { type Choice, type Person, type ThreadRow, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
 import { usePreferences } from "@/lib/use-preferences";
+import { ClashNote } from "../features/team/clash";
 import { AnswerText, type AnswerTextHandle } from "./answer-text";
 import { AttachButton, FileDrop, FileList, useAttachments } from "./attachments";
 import { Composer, type Draft } from "./composer";
@@ -39,20 +41,26 @@ const preview = (text: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** Your side of a conversation: pick a ready answer, say it in your own words, or write it. */
-export function Answer({
-  thread,
-  choices,
-  to,
-  cc,
-  unfinished,
-  loading,
-  numbers,
-  onAnswered,
-}: Props) {
+/** Your side of a conversation, or why there is nothing to do on it. */
+export function Answer(props: Props) {
+  const box = useDesk().boxOf(props.thread.mailboxId);
+  if (may(box, "answer")) return <Answers {...props} />;
+  return (
+    <div className="px-8 pt-5 pb-3 wide:flex-1 wide:px-10">
+      <p className="text-pretty">
+        <span className="font-semibold">You can read this mailbox, not answer from it.</span>{" "}
+        {box.ownerName ? `${box.ownerName} shares it with you.` : ""}
+      </p>
+    </div>
+  );
+}
+
+/** Pick a ready answer, say it in your own words, or write it. */
+function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnswered }: Props) {
   const { ai, canTrack, view, resumed, clearResumed, answer, boxOf, leaving } = useDesk();
   const planned = leaving.get(thread.id);
-  const { signature, autopilotOn, followUpDays } = boxOf(thread.mailboxId);
+  const { signature, autopilotOn, followUpDays, shared } = boxOf(thread.mailboxId);
+  const { check, ...clash } = useClash(thread.id, shared);
   const { trackByDefault } = usePreferences();
   const active = view.kind === "context";
   const [picked, setPicked] = useState<string | null>(null);
@@ -91,6 +99,8 @@ export function Answer({
   ];
   const current = picked === null ? "" : (texts[picked] ?? "");
   const gap = findGap(current);
+
+  usePresence(thread.id, "answering", shared && (picked !== null || composing !== null));
 
   // The text is copied when it is picked, so a refresh never changes words under the reader.
   const pick = (id: string) => {
@@ -132,8 +142,10 @@ export function Answer({
   const trySend = (sendAt?: Date) => {
     if (picked === null || say.isPending || uploading || !current.trim()) return;
     if (editor.current?.fillGap()) return;
-    answer({ thread, to, text: current, track, files, sendAt, nudge: waiting });
-    onAnswered();
+    check(() => {
+      answer({ thread, to, text: current, track, files, sendAt, nudge: waiting });
+      onAnswered();
+    });
   };
   const sayIt = () => {
     const wanted = instruction.trim();
@@ -324,6 +336,7 @@ export function Answer({
                       Full editor
                     </button>
                   </div>
+                  <ClashNote {...clash} />
                   {track && <TrackNote canTrack={canTrack} />}
                 </FileDrop>
               </li>

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { go } from "@/lib/routes";
+import { may, roleNames } from "@/lib/team";
 import { type Mailbox, type MailboxColor, useTRPC } from "@/lib/trpc";
 import { type MailboxPatch, useUpdateMailbox } from "@/lib/use-update-mailbox";
 import { ConnectGmail } from "../connect-gmail";
@@ -81,9 +82,6 @@ export function SharedSettings({ boxes }: { boxes: Mailbox[] }) {
 
 /** Everything about one mailbox. Nothing written here is used for another one. */
 export function MailboxPage({ box }: { box: Mailbox }) {
-  const { boxes } = useDesk();
-  const { mutate, mutateAsync } = useUpdateMailbox();
-  const save = (patch: MailboxPatch) => mutateAsync({ ids: [box.id], patch });
   const state = mailboxState(box);
   return (
     <>
@@ -97,11 +95,49 @@ export function MailboxPage({ box }: { box: Mailbox }) {
         <span className="font-medium text-ink">{box.address}</span>.{" "}
         <span className={state.bad ? "font-medium text-ember" : ""}>{state.text}</span>
       </p>
-      {box.syncState === "reconnect" && (
+      {box.ownerName && (
+        <p className="mt-1 text-lg text-soft">
+          {box.ownerName} shares it with you. {roleNames[box.right]}.{" "}
+          <button type="button" className="link" onClick={() => go("settings", "team")}>
+            Your place in it
+          </button>
+        </p>
+      )}
+      {box.syncState === "reconnect" && box.right === "own" && (
         <div className="mt-4">
           <ConnectGmail again={box.address}>Connect again</ConnectGmail>
         </div>
       )}
+      {may(box, "manage") ? (
+        <Manage box={box} />
+      ) : (
+        <div className="mt-7">
+          <InCombined box={box} />
+        </div>
+      )}
+      {box.right === "own" && <Remove box={box} />}
+    </>
+  );
+}
+
+function InCombined({ box }: { box: Mailbox }) {
+  const { mutate } = useUpdateMailbox();
+  return (
+    <SwitchSetting
+      title="Show it in All mailboxes"
+      text="Off keeps its mail out of the combined view. You can still open it on its own."
+      on={box.inCombined}
+      onChange={(inCombined) => mutate({ ids: [box.id], patch: { inCombined } })}
+    />
+  );
+}
+
+function Manage({ box }: { box: Mailbox }) {
+  const { boxes } = useDesk();
+  const { mutate, mutateAsync } = useUpdateMailbox();
+  const save = (patch: MailboxPatch) => mutateAsync({ ids: [box.id], patch });
+  return (
+    <>
       <div className="mt-7">
         <Setting title="Name" text="Shown in the switcher and on every tag.">
           <Editable
@@ -134,14 +170,7 @@ export function MailboxPage({ box }: { box: Mailbox }) {
             ))}
           </div>
         </Setting>
-        {boxes.length > 1 && (
-          <SwitchSetting
-            title="Show it in All mailboxes"
-            text="Off keeps its mail out of the combined view. You can still open it on its own."
-            on={box.inCombined}
-            onChange={(inCombined) => mutate({ ids: [box.id], patch: { inCombined } })}
-          />
-        )}
+        {boxes.length > 1 && <InCombined box={box} />}
         <SharedSettings boxes={[box]} />
       </div>
 
@@ -193,7 +222,6 @@ export function MailboxPage({ box }: { box: Mailbox }) {
           onSave={(signature) => save({ signature })}
         />
       </Setting>
-      <Remove box={box} />
     </>
   );
 }

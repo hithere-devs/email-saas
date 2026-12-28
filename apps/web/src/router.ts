@@ -40,6 +40,13 @@ const connect = createRoute({
   component: lazyRouteComponent(() => import("@/pages/connect"), "Connect"),
 });
 
+/** Where the link of an invitation to a shared mailbox leads. Its key comes after a #. */
+const join = createRoute({
+  getParentRoute: () => root,
+  path: "/join",
+  component: lazyRouteComponent(() => import("@/pages/join"), "Join"),
+});
+
 /** What stays open beside the mail: a task, and in it one of its lists or a question of its. */
 type Beside = { task?: string; list?: string; call?: string };
 const word = (value: unknown) => (typeof value === "string" && value ? value : undefined);
@@ -76,6 +83,7 @@ export const router = createRouter({
     home,
     signIn,
     connect,
+    join,
     mail.addChildren([mailIndex, mailPlace, mailThread]),
   ]),
   defaultErrorComponent: PageError,

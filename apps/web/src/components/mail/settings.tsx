@@ -6,6 +6,7 @@ import { authClient } from "@/lib/auth-client";
 import { featureList } from "@/lib/features";
 import { recently } from "@/lib/format";
 import { go } from "@/lib/routes";
+import { may } from "@/lib/team";
 import { type Mailbox, useTRPC } from "@/lib/trpc";
 import { useFeatures } from "@/lib/use-features";
 import { useKeys } from "@/lib/use-keys";
@@ -424,6 +425,7 @@ function Mailboxes() {
                       state.bad ? "font-medium text-ember" : "text-soft",
                     )}
                   >
+                    {box.ownerName && `Shared by ${box.ownerName}. `}
                     {state.text}
                     {!box.inCombined && !state.bad && ". Left out of All mailboxes"}
                   </span>
@@ -435,14 +437,14 @@ function Mailboxes() {
         })}
       </ul>
       <AddMailbox />
-      {boxes.length > 1 && (
+      {boxes.filter((box) => may(box, "manage")).length > 1 && (
         <section className="mt-14">
           <h2 className="flare text-2xl">Change all of them together</h2>
           <p className="mt-1.5 mb-5 max-w-[62ch] text-pretty text-soft">
-            A choice here applies to all {boxes.length} mailboxes. How you write, things to remember
-            and signatures are different for each, so they are only on a mailbox's own page.
+            A choice here applies to every mailbox you manage. How you write, things to remember and
+            signatures are different for each, so they are only on a mailbox's own page.
           </p>
-          <SharedSettings boxes={boxes} />
+          <SharedSettings boxes={boxes.filter((box) => may(box, "manage"))} />
         </section>
       )}
     </>

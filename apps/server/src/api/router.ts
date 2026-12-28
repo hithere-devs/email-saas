@@ -466,7 +466,7 @@ export const appRouter = router({
   /** One draft or planned email as it is now. Null once it is gone or sent. */
   draft: userProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
     const found = await findDraft(ctx.db, ctx.user.id, input.id);
-    if (!found || !["draft", "queued", "failed"].includes(found.status)) return null;
+    if (!found || !["draft", "held", "queued", "failed"].includes(found.status)) return null;
     return withFiles(ctx.db, ctx.user.id, found);
   }),
 

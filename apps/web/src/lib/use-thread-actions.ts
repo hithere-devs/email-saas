@@ -62,7 +62,11 @@ export function useThreadActions() {
     change
       .current({ ids, patch })
       .then((before) => {
-        if (!message || !before.length) return;
+        if (!before.length && message) {
+          onUndo?.();
+          return void toast("Nothing changed. You can only read this shared mailbox.");
+        }
+        if (!message) return;
         const step = crypto.randomUUID();
         const revert = () => {
           dropUndo(step);

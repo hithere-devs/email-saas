@@ -127,7 +127,7 @@ export function leavingWords(emails: Email[], perDay: number) {
 }
 
 /** A reply takes the subject of its conversation. Anything else without one looks like a mistake. */
-const isBare = (draft: Outgoing | undefined) =>
+const isBare = (draft: Omit<Outgoing, "refusedWith"> | undefined) =>
   Boolean(draft && !draft.threadId && !draft.subject.trim());
 
 /** Everything about a set of emails that waits, with what was changed since it was asked. */

@@ -6,7 +6,9 @@ import StarterKit from "@tiptap/starter-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { findGap } from "@/lib/gaps";
 import { isUnwritten, swapSignature } from "@/lib/signature";
+import { sayHeld, useClash } from "@/lib/team";
 import { type MailFile, type Person, useTRPC, useTRPCClient } from "@/lib/trpc";
+import { ClashNote } from "../features/team/clash";
 import { TrackNote } from "./answer";
 import { AttachButton, FileDrop, FileList, useAttachments } from "./attachments";
 import { useDesk } from "./desk";
@@ -73,6 +75,7 @@ export function Composer({
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const closed = useRef(false);
 
+  const { check, ...clash } = useClash(initial.threadId, boxOf(initial.mailboxId).shared);
   const refreshDrafts = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: trpc.outgoing.pathKey() });
     queryClient.invalidateQueries({ queryKey: trpc.draft.pathKey() });
@@ -186,9 +189,12 @@ export function Composer({
       await save();
       return client.send.mutate({ id: initial.id, sendAt });
     },
-    onSuccess: ({ sendAt }) => {
+    onSuccess: ({ sendAt, held }) => {
       closed.current = true;
-      announce({ id: initial.id, to: latest.current.to, sendAt: sendAt ?? new Date() });
+      if (held) {
+        sayHeld();
+        refreshDrafts();
+      } else announce({ id: initial.id, to: latest.current.to, sendAt: sendAt ?? new Date() });
       onSent();
     },
   });
@@ -234,7 +240,7 @@ export function Composer({
           event.preventDefault();
           if (attachments.busy) return;
           if (saveOnly) keep.mutate();
-          else if (!send.isPending) send.mutate(undefined);
+          else if (!send.isPending) check(() => send.mutate(undefined));
         } else if (event.key === "Escape") {
           event.stopPropagation();
           onClose();
@@ -305,6 +311,7 @@ export function Composer({
             {(send.error ?? keep.error)?.message}
           </p>
         )}
+        <ClashNote {...clash} />
         <div className="flex flex-wrap items-center gap-0.5">
           {saveOnly ? (
             <button
@@ -323,7 +330,7 @@ export function Composer({
               keys="⌘ Enter"
               label={attachments.busy ? "Adding files" : "Send"}
               disabled={send.isPending || attachments.busy}
-              onSend={(at) => send.mutate(at)}
+              onSend={(at) => check(() => send.mutate(at))}
             />
           )}
           <AttachButton add={attachments.add} />
