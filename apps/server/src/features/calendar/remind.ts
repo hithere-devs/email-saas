@@ -91,5 +91,7 @@ export async function remind(db: Db, now = new Date()) {
   await db
     .delete(calendarTold)
     // That the sample was made once is never forgotten.
-    .where(and(lt(calendarTold.at, new Date(now.getTime() - 14 * DAY)), ne(calendarTold.key, SAMPLE)));
+    .where(
+      and(lt(calendarTold.at, new Date(now.getTime() - 14 * DAY)), ne(calendarTold.key, SAMPLE)),
+    );
 }

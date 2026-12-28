@@ -155,11 +155,9 @@ export async function readInvitations(db: Db, ways: Ways = {}, now = new Date())
       await takeUpdate(effect, read.method);
       const settings = users.find((u) => u.userId === row.userId)?.settings;
       if (read.method === "REQUEST" && settings?.invites === "tentative" && event.endAt > now)
-        await place(db, row.userId, event, row.box, row.threadId, "none", ways).catch(
-          (error) => {
-            if (!(error instanceof CalendarProblem)) throw error;
-          },
-        );
+        await place(db, row.userId, event, row.box, row.threadId, "none", ways).catch((error) => {
+          if (!(error instanceof CalendarProblem)) throw error;
+        });
     }
   }
   return rows.length === 20;
@@ -255,7 +253,9 @@ async function takeUpdate({ db, userId, event, sender, mail }: Effect, method: s
       mine: false,
       answer,
       guests: event.guests.map((g) =>
-        row.guests.some((s) => s.self && s.address === g.address) ? { ...g, self: true, answer } : g,
+        row.guests.some((s) => s.self && s.address === g.address)
+          ? { ...g, self: true, answer }
+          : g,
       ),
     },
   ]);
@@ -284,7 +284,10 @@ async function takeAnswer({ db, userId, event, sender, mail }: Effect, threadId:
   if (event.sequence < row.sequence || (guest.at && guest.at > at)) return ignore(db, mail, "old");
   const { id: _, until: __, ...rest } = row;
   await saveEvents(db, [
-    { ...rest, guests: row.guests.map((g) => (g === guest ? { ...g, answer: said.answer, at } : g)) },
+    {
+      ...rest,
+      guests: row.guests.map((g) => (g === guest ? { ...g, answer: said.answer, at } : g)),
+    },
   ]);
   const { settings } = await getFeature(db, userId, "calendar");
   if (settings.tellAnswers && said.answer !== guest.answer)
@@ -388,9 +391,7 @@ export async function invitation(db: Db, userId: string, messageId: string, now 
           only: "shown",
         })
       : [];
-  const uids = new Set(
-    (await eventsNamed(db, userId, event.uid)).map((r) => r.event.id),
-  );
+  const uids = new Set((await eventsNamed(db, userId, event.uid)).map((r) => r.event.id));
   const others = near.filter((h) => !uids.has(h.id) && !h.held);
   const before = event.sequence > 0 && state !== "old" ? await earlier(db, userId, mail) : null;
   const { settings } = await getFeature(db, userId, "calendar");
@@ -404,9 +405,7 @@ export async function invitation(db: Db, userId: string, messageId: string, now 
     end,
     allDay: event.allDay,
     day: event.allDay ? event.startAt.toISOString().slice(0, 10) : null,
-    lastDay: event.allDay
-      ? new Date(event.endAt.getTime() - DAY).toISOString().slice(0, 10)
-      : null,
+    lastDay: event.allDay ? new Date(event.endAt.getTime() - DAY).toISOString().slice(0, 10) : null,
     timeZone: event.timeZone,
     rules: event.rules,
     onlyOne: Boolean(event.original),
@@ -425,8 +424,7 @@ export async function invitation(db: Db, userId: string, messageId: string, now 
     calendar: copy?.calendar.name ?? null,
     newer: newer?.threadId ?? null,
     /** The time before it was changed. */
-    before:
-      before && before.startAt.getTime() !== event.startAt.getTime() ? before.startAt : null,
+    before: before && before.startAt.getTime() !== event.startAt.getTime() ? before.startAt : null,
     clashes: others.filter((h) => !h.free && !h.allDay && h.start < end && h.end > start),
     around: others.filter((h) => h.start < end || !h.allDay).slice(0, 20),
     hidden: settings.hideAnswered && Boolean(answer && answer !== "none"),
@@ -540,25 +538,33 @@ export async function answerInvitation(
   db: Db,
   userId: string,
   messageId: string,
-  { answer, note = "", ways = {} }: { answer: Exclude<EventAnswer, "none">; note?: string; ways?: Ways },
+  {
+    answer,
+    note = "",
+    ways = {},
+  }: { answer: Exclude<EventAnswer, "none">; note?: string; ways?: Ways },
 ): Promise<Changed & { threadId: string }> {
   const found = await load(db, userId, messageId);
   if (!found || found.message.outgoing || found.method !== "REQUEST")
     throw new CalendarProblem("gone", "There is no invitation to answer here.");
   const { mail, event, box, message: letter, lane } = found;
   if (mail.ignored === "stranger")
-    throw new CalendarProblem("refused", "This did not come from the organizer, so it can't be answered.");
+    throw new CalendarProblem(
+      "refused",
+      "This did not come from the organizer, so it can't be answered.",
+    );
   if (await newerMail(db, userId, mail))
-    throw new CalendarProblem("refused", "There is a newer version of this invitation. Answer that one.");
+    throw new CalendarProblem(
+      "refused",
+      "There is a newer version of this invitation. Answer that one.",
+    );
   const address = box.address.toLowerCase();
   const { threadId } = letter;
   const known = await onCalendar(db, userId, event.uid, event.original, address);
   if (known?.event.mine) throw new CalendarProblem("refused", "This is an event of your own.");
   // Saying no to something that is not on the calendar does not have to put it there.
   const put =
-    known || answer !== "no"
-      ? await place(db, userId, event, box, threadId, answer, ways)
-      : null;
+    known || answer !== "no" ? await place(db, userId, event, box, threadId, answer, ways) : null;
   let result: Changed;
   if (put?.here)
     result = await answerEvent(db, userId, put.row.id, {
@@ -694,7 +700,13 @@ export async function waitingForAnswer(db: Db, userId: string, now = new Date())
   const events = new Map<string, Waiting>();
   for (const h of soon)
     if (h.answer === "none" && !events.has(h.id))
-      events.set(h.id, { eventId: h.id, title: h.title, start: h.start, threadId: h.threadId, messageId: null });
+      events.set(h.id, {
+        eventId: h.id,
+        title: h.title,
+        start: h.start,
+        threadId: h.threadId,
+        messageId: null,
+      });
   const mails = await db
     .select({ mail: calendarMail, threadId: message.threadId, address: mailbox.address })
     .from(calendarMail)
@@ -739,7 +751,5 @@ export async function waitingForAnswer(db: Db, userId: string, now = new Date())
       messageId: mail.messageId,
     });
   }
-  return [...events.values(), ...extra].sort(
-    (a, b) => a.start.getTime() - b.start.getTime(),
-  );
+  return [...events.values(), ...extra].sort((a, b) => a.start.getTime() - b.start.getTime());
 }

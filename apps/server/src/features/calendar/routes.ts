@@ -6,13 +6,7 @@ import { calendarEvent, calendarMail, mailboxColors, message, thread } from "../
 import { findMailbox, ownedBy } from "../../mail/access";
 import { getPreferences } from "../../mail/preferences";
 import { getFeature } from "../settings";
-import {
-  answerEvent,
-  changeEvent,
-  createEvent,
-  deleteEvent,
-  type EventInput,
-} from "./change";
+import { answerEvent, changeEvent, createEvent, deleteEvent, type EventInput } from "./change";
 import { type Found, findEvent, happenings } from "./events";
 import { freeTimes, hasCalendar, releaseOffers, rememberOffer, takenTimes } from "./free";
 import { CALENDAR_SCOPES, CalendarProblem } from "./google";
@@ -156,7 +150,8 @@ export const calendarRoutes = router({
       }),
     )
     .mutation(async ({ ctx, input: { calendarId, threadId, tell, ...event } }) => {
-      if (threadId && !(await ownThread(ctx.db, ctx.user.id, threadId))) throw missing("conversation");
+      if (threadId && !(await ownThread(ctx.db, ctx.user.id, threadId)))
+        throw missing("conversation");
       return createEvent(ctx.db, ctx.user.id, event, { calendarId, threadId, tell }).catch(plainly);
     }),
   change: userProcedure
@@ -195,9 +190,7 @@ export const calendarRoutes = router({
   invitation: userProcedure
     .input(z.object({ messageId: z.string() }))
     .query(async ({ ctx, input }) =>
-      (await isOn(ctx.db, ctx.user.id))
-        ? invitation(ctx.db, ctx.user.id, input.messageId)
-        : null,
+      (await isOn(ctx.db, ctx.user.id)) ? invitation(ctx.db, ctx.user.id, input.messageId) : null,
     ),
   answerInvitation: userProcedure
     .input(z.object({ messageId: z.string(), answer, note: z.string().max(1000).default("") }))
@@ -336,7 +329,12 @@ const ownThread = async (db: Db, userId: string, id: string) =>
     ).length,
   );
 
-async function describe(db: Db, userId: string, { event, calendar, source }: Found, original: string) {
+async function describe(
+  db: Db,
+  userId: string,
+  { event, calendar, source }: Found,
+  original: string,
+) {
   const { timeZone: zone } = await getPreferences(db, userId);
   let { startAt, endAt } = event;
   if (original && !event.original && event.rules.length) {

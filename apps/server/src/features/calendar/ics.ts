@@ -76,7 +76,7 @@ function readBlocks(text: string): Block {
   return root;
 }
 
-const unescape = (value: string) =>
+const plainText = (value: string) =>
   value
     .replace(/\\([\\;,nN])/g, (_, c: string) => (/n/i.test(c) ? "\n" : c))
     .replaceAll("\u0000", "")
@@ -87,7 +87,7 @@ const person = (line: Line): Person => ({
     .trim()
     .toLowerCase()
     .slice(0, 320),
-  name: unescape(line.params.CN ?? "").slice(0, 200),
+  name: plainText(line.params.CN ?? "").slice(0, 200),
 });
 const answers: Record<string, EventAnswer> = {
   ACCEPTED: "yes",
@@ -161,7 +161,7 @@ export function callLink(block: { place: string; description: string; extra?: st
 
 function readEvent(block: Block, zones: Zones): ParsedEvent | null {
   const line = (name: string) => block.lines.find((l) => l.name === name);
-  const text = (name: string, max: number) => unescape(line(name)?.value ?? "").slice(0, max);
+  const text = (name: string, max: number) => plainText(line(name)?.value ?? "").slice(0, max);
   const time = (l: Line | undefined) => l && readTime(l.value, zones(l.params.TZID));
   const uid = text("UID", 1000);
   const start = time(line("DTSTART"));
@@ -250,7 +250,7 @@ export function readCalendar(text: string, zone = "UTC"): ParsedCalendar | null 
   const name = value("X-WR-CALNAME");
   return {
     method: value("METHOD")?.toUpperCase() ?? null,
-    name: name && unescape(name).slice(0, 100),
+    name: name && plainText(name).slice(0, 100),
     timeZone: own,
     events,
   };
@@ -258,7 +258,7 @@ export function readCalendar(text: string, zone = "UTC"): ParsedCalendar | null 
 
 /* Writing. */
 
-const escape = (value: string) =>
+const safe = (value: string) =>
   value
     .replace(/[\\;,]/g, (c) => `\\${c}`)
     .replace(/\r?\n/g, "\\n")
@@ -274,9 +274,7 @@ export const dateOnly = (at: Date) => at.toISOString().slice(0, 10).replaceAll("
 
 function timeLine(name: string, at: Date, allDay: boolean, zone: string) {
   if (allDay) return `${name};VALUE=DATE:${dateOnly(at)}`;
-  return zone === "UTC"
-    ? `${name}:${utcTime(at)}`
-    : `${name};TZID=${zone}:${wallTime(at, zone)}`;
+  return zone === "UTC" ? `${name}:${utcTime(at)}` : `${name};TZID=${zone}:${wallTime(at, zone)}`;
 }
 
 /** Bytes, not letters, and never in the middle of one. */
@@ -366,7 +364,7 @@ export function writeCalendar(
     `METHOD:${method}`,
     ...(allDay || zone === "UTC" ? [] : zoneBlock(zone, event.startAt)),
     "BEGIN:VEVENT",
-    `UID:${escape(event.uid)}`,
+    `UID:${safe(event.uid)}`,
     `DTSTAMP:${utcTime(now)}`,
     `SEQUENCE:${event.sequence}`,
     timeLine("DTSTART", event.startAt, allDay, zone),
@@ -379,18 +377,18 @@ export function writeCalendar(
             : timeLine("RECURRENCE-ID", new Date(event.original), false, zone),
         ]
       : []),
-    `SUMMARY:${escape(event.title)}`,
-    ...(event.description ? [`DESCRIPTION:${escape(event.description)}`] : []),
-    ...(event.place || event.link ? [`LOCATION:${escape(event.place || event.link || "")}`] : []),
-    ...(event.comment ? [`COMMENT:${escape(event.comment)}`] : []),
+    `SUMMARY:${safe(event.title)}`,
+    ...(event.description ? [`DESCRIPTION:${safe(event.description)}`] : []),
+    ...(event.place || event.link ? [`LOCATION:${safe(event.place || event.link || "")}`] : []),
+    ...(event.comment ? [`COMMENT:${safe(event.comment)}`] : []),
     ...(event.organizer
       ? [
-          `ORGANIZER;CN=${quoted(event.organizer.name || event.organizer.address)}:mailto:${escape(event.organizer.address)}`,
+          `ORGANIZER;CN=${quoted(event.organizer.name || event.organizer.address)}:mailto:${safe(event.organizer.address)}`,
         ]
       : []),
     ...event.guests.map(
       (g) =>
-        `ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=${g.optional ? "OPT" : "REQ"}-PARTICIPANT;PARTSTAT=${inIcs[g.answer]}${method === "REQUEST" ? ";RSVP=TRUE" : ""};CN=${quoted(g.name || g.address)}:mailto:${escape(g.address)}`,
+        `ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=${g.optional ? "OPT" : "REQ"}-PARTICIPANT;PARTSTAT=${inIcs[g.answer]}${method === "REQUEST" ? ";RSVP=TRUE" : ""};CN=${quoted(g.name || g.address)}:mailto:${safe(g.address)}`,
     ),
     `STATUS:${method === "CANCEL" ? "CANCELLED" : event.status === "tentative" ? "TENTATIVE" : "CONFIRMED"}`,
     "END:VEVENT",

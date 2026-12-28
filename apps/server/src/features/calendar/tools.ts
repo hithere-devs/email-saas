@@ -1,7 +1,7 @@
 import { z } from "zod";
+import { agentTool, type Context, short, type Toolbox, ToolProblem } from "../../agent/tool";
 import { fromLocal } from "../../ai/clock";
 import { quote } from "../../ai/prompt";
-import { agentTool, type Context, short, type Toolbox, ToolProblem } from "../../agent/tool";
 import type { Person } from "../../db/schema";
 import {
   answerEvent,
@@ -53,9 +53,7 @@ const inWords = (c: Context, h: Happening) =>
     h.guests && `${h.guests} guests`,
     h.repeats && "repeats",
     h.held && "only held for an offer",
-    h.answer === "none"
-      ? "not answered yet"
-      : h.answer && `answered ${h.answer}`,
+    h.answer === "none" ? "not answered yet" : h.answer && `answered ${h.answer}`,
     h.free && "does not make them busy",
   ]
     .filter(Boolean)
@@ -63,7 +61,10 @@ const inWords = (c: Context, h: Happening) =>
 
 /** Finds what a short name stands for, in the weeks around now. */
 async function pick(c: Context, name: string) {
-  const [start = "", original = ""] = name.replace(/^\[?event:|\]$/g, "").trim().split("@");
+  const [start = "", original = ""] = name
+    .replace(/^\[?event:|\]$/g, "")
+    .trim()
+    .split("@");
   if (start.length < 8) throw new ToolProblem("Give the event's name from read_calendar.");
   const around = await happenings(c.db, c.userId, {
     from: new Date(c.now.getTime() - 60 * DAY),
@@ -82,7 +83,10 @@ const people = (list: string[] = []): (Person & { optional?: boolean })[] =>
   list.map((text) => {
     const address = text.match(/[^\s<>,;"']+@[^\s<>,;"']+\.[^\s<>,;"']+/)?.[0]?.toLowerCase();
     if (!address) throw new ToolProblem(`Guests need an email address. "${text}" has none.`);
-    const name = text.replace(/<[^>]*>/g, "").replace(/["']/g, "").trim();
+    const name = text
+      .replace(/<[^>]*>/g, "")
+      .replace(/["']/g, "")
+      .trim();
     return { address, name: name.includes("@") ? "" : name };
   });
 
@@ -189,7 +193,9 @@ export const calendarTools: Toolbox = {
       "Looks at the person's calendar: what is planned between two days, and which invitations wait for an answer.",
     input: readInput,
     label: ({ from, about }) =>
-      about ? `Looking for ${about} on the calendar` : `Reading the calendar${from ? ` from ${from}` : ""}`,
+      about
+        ? `Looking for ${about} on the calendar`
+        : `Reading the calendar${from ? ` from ${from}` : ""}`,
     repeatable: true,
     run: async (c, { from, to, about }) => {
       await connected(c);
@@ -207,7 +213,10 @@ export const calendarTools: Toolbox = {
       const mail = waiting.filter((w) => w.messageId && !w.eventId);
       return [
         list.length
-          ? list.slice(0, 120).map((h) => inWords(c, h)).join("\n")
+          ? list
+              .slice(0, 120)
+              .map((h) => inWords(c, h))
+              .join("\n")
           : `Nothing is planned from ${first} to ${last}.`,
         mail.length &&
           `Invitations in mail that wait for an answer:\n${mail.map((w) => `[invitation:${w.messageId}] ${slotText(w.start, zone, { clock: "24", sayZone: false, alsoZone: "" }, c.now)}: ${quote(w.title)}`).join("\n")}`,
@@ -221,7 +230,8 @@ export const calendarTools: Toolbox = {
     description:
       "Finds times the person has free, by their calendar, working hours and rules. Give times when others cannot as not. Never guess free times without it.",
     input: freeInput,
-    label: ({ minutes: length }) => `Looking for ${length ? `${length} free minutes` : "free time"}`,
+    label: ({ minutes: length }) =>
+      `Looking for ${length ? `${length} free minutes` : "free time"}`,
     repeatable: true,
     run: async (c, input) => {
       await connected(c);
@@ -256,7 +266,10 @@ export const calendarTools: Toolbox = {
         `Good ones to offer, written the way the person likes:\n${times.map((t) => `- ${t.text}`).join("\n")}`,
         `Everything that is free:\n${days
           .slice(0, 21)
-          .map((d) => `- ${d.ranges.map((r) => whenText({ allDay: false, ...r }, zone, style, c.now)).join("; ")}`)
+          .map(
+            (d) =>
+              `- ${d.ranges.map((r) => whenText({ allDay: false, ...r }, zone, style, c.now)).join("; ")}`,
+          )
           .join("\n")}`,
       ].join("\n\n");
     },

@@ -214,10 +214,9 @@ export class GoogleCalendar {
   import = (calendarId: string, event: object) =>
     this.call<GoogleEvent>(`${this.events(calendarId)}/import`, { method: "POST", body: event });
   remove = (calendarId: string, id: string, tell: Tell) =>
-    this.call<void>(
-      `${this.events(calendarId)}/${encodeURIComponent(id)}?sendUpdates=${tell}`,
-      { method: "DELETE" },
-    );
+    this.call<void>(`${this.events(calendarId)}/${encodeURIComponent(id)}?sendUpdates=${tell}`, {
+      method: "DELETE",
+    });
 }
 
 function offset(at: Date, zone: string) {
@@ -338,8 +337,7 @@ export function fromGoogle(
   };
 }
 
-const wall = (at: Date, zone: string) =>
-  new Date(wallOf(at, zone)).toISOString().slice(0, 19);
+const wall = (at: Date, zone: string) => new Date(wallOf(at, zone)).toISOString().slice(0, 19);
 
 /** The other way: only what is given is changed. */
 export function toGoogle(
@@ -431,7 +429,9 @@ export async function syncCalendar(
         // Something deleted often comes with nothing but its ID.
         const [gone] = await db
           .delete(calendarEvent)
-          .where(and(eq(calendarEvent.calendarId, target.id), eq(calendarEvent.externalId, event.id)))
+          .where(
+            and(eq(calendarEvent.calendarId, target.id), eq(calendarEvent.externalId, event.id)),
+          )
           .returning({ uid: calendarEvent.uid, original: calendarEvent.original });
         if (gone && !gone.original)
           await db

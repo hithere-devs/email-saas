@@ -53,14 +53,20 @@ export const download: Download = async (url, etag) => {
     );
   }
   if (!response.ok)
-    throw new CalendarProblem("refused", `The address answered with an error (${response.status}).`);
+    throw new CalendarProblem(
+      "refused",
+      `The address answered with an error (${response.status}).`,
+    );
   return { text: Buffer.concat(parts).toString("utf8"), etag: response.headers.get("etag") };
 };
 
 export function readFeed(text: string, zone: string): ParsedCalendar {
   const read = readCalendar(text, zone);
   if (!read)
-    throw new CalendarProblem("refused", "There is no calendar at that address. It should end in .ics.");
+    throw new CalendarProblem(
+      "refused",
+      "There is no calendar at that address. It should end in .ics.",
+    );
   return read;
 }
 

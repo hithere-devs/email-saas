@@ -38,7 +38,9 @@ describe("clocks", () => {
       "2027-01-05",
       "2027-01-04",
     ]);
-    expect(wallOf(dayStart("2027-01-05", "Asia/Tokyo"), "Asia/Tokyo")).toBe(wall("2027-01-05T00:00"));
+    expect(wallOf(dayStart("2027-01-05", "Asia/Tokyo"), "Asia/Tokyo")).toBe(
+      wall("2027-01-05T00:00"),
+    );
   });
   it("understands the names other programs use", () => {
     expect(zoneNamed("W. Europe Standard Time")).toBe("Europe/Berlin");
@@ -110,14 +112,14 @@ describe("repeating events", () => {
       timeZone: "UTC",
       rules: ["RRULE:FREQ=WEEKLY;UNTIL=20270409"],
     };
-    expect(occurrences(e, new Date("2027-03-01"), new Date("2027-05-01")).map((o) => o.original)).toEqual(
-      ["2027-03-26", "2027-04-02", "2027-04-09"],
-    );
+    expect(
+      occurrences(e, new Date("2027-03-01"), new Date("2027-05-01")).map((o) => o.original),
+    ).toEqual(["2027-03-26", "2027-04-02", "2027-04-09"]);
   });
   it("survives a rule nobody can read", () => {
-    expect(starts(timed("2027-01-04T09:00", "UTC", ["RRULE:FREQ=NEVER"]), "2027-01-01", "2027-02-01")).toEqual(
-      ["2027-01-04T09:00"],
-    );
+    expect(
+      starts(timed("2027-01-04T09:00", "UTC", ["RRULE:FREQ=NEVER"]), "2027-01-01", "2027-02-01"),
+    ).toEqual(["2027-01-04T09:00"]);
   });
   it("knows when the last one is over", () => {
     expect(lastMoment(timed("2027-01-04T09:00", "UTC", ["RRULE:FREQ=DAILY"]))).toBeNull();
@@ -137,7 +139,9 @@ describe("repeating events", () => {
     expect(cut?.first).toBe(false);
   });
   it("move to other weekdays together, or say that they cannot", () => {
-    expect(shiftDays(["RRULE:FREQ=WEEKLY;BYDAY=FR,SA"], 1)).toEqual(["RRULE:FREQ=WEEKLY;BYDAY=SA,SU"]);
+    expect(shiftDays(["RRULE:FREQ=WEEKLY;BYDAY=FR,SA"], 1)).toEqual([
+      "RRULE:FREQ=WEEKLY;BYDAY=SA,SU",
+    ]);
     expect(shiftDays(["RRULE:FREQ=MONTHLY;BYDAY=2TU"], 1)).toBeNull();
   });
   it("allows ordinary rules only", () => {
@@ -218,6 +222,8 @@ describe("calendar files", () => {
   });
   it("gives up quietly on something else", () => {
     expect(readCalendar("<html>Sign in</html>")).toBeNull();
-    expect(readCalendar("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:x\nEND:VEVENT\nEND:VCALENDAR")?.events).toEqual([]);
+    expect(
+      readCalendar("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:x\nEND:VEVENT\nEND:VCALENDAR")?.events,
+    ).toEqual([]);
   });
 });

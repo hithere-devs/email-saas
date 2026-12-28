@@ -11,8 +11,8 @@ import {
 } from "../../db/schema";
 import { getPreferences } from "../../mail/preferences";
 import { type FeatureSettings, getFeature, usersWith } from "../settings";
-import { calendarForNew, happenings, type Happening, saveEvents } from "./events";
-import { googleFor, fromGoogle, toGoogle } from "./google";
+import { calendarForNew, type Happening, happenings, saveEvents } from "./events";
+import { fromGoogle, googleFor, toGoogle } from "./google";
 import type { Ways } from "./sources";
 import { addDays, DAY, dayOf, MINUTE, onDay, wallOf, weekday } from "./time";
 import { clockText, dayText, slotText } from "./words";
@@ -96,7 +96,11 @@ export function findFree(
 }
 
 /** A few good ones: spread over days, some in the morning and some in the afternoon. */
-export function suggest(days: FreeDay[], settings: Pick<Settings, "offer" | "offerPerDay">, zone: string) {
+export function suggest(
+  days: FreeDay[],
+  settings: Pick<Settings, "offer" | "offerPerDay">,
+  zone: string,
+) {
   const wanted = [10, 14, 11, 15, 9, 16].map((hour) => hour * 60);
   const picked: Slot[] = [];
   const minutes = (slot: Slot) => {
@@ -110,7 +114,9 @@ export function suggest(days: FreeDay[], settings: Pick<Settings, "offer" | "off
       while (today.length < most && picked.length < settings.offer) {
         const target = wanted[picked.length % wanted.length] as number;
         const left = slots.filter((s) =>
-          today.every((p) => s.end <= p.start || s.start.getTime() >= p.end.getTime() + 60 * MINUTE),
+          today.every(
+            (p) => s.end <= p.start || s.start.getTime() >= p.end.getTime() + 60 * MINUTE,
+          ),
         );
         const best = left.sort(
           (a, b) => Math.abs(minutes(a) - target) - Math.abs(minutes(b) - target),
@@ -142,8 +148,13 @@ export async function freeTimes(db: Db, userId: string, limits: Limits = {}, now
 
 export const hasCalendar = async (db: Db, userId: string) =>
   Boolean(
-    (await db.select({ id: calendar.id }).from(calendar).where(eq(calendar.userId, userId)).limit(1))
-      .length,
+    (
+      await db
+        .select({ id: calendar.id })
+        .from(calendar)
+        .where(eq(calendar.userId, userId))
+        .limit(1)
+    ).length,
   );
 
 /* Offers: which times were written to whom, to check them again and to keep them free. */
@@ -296,7 +307,12 @@ export async function holdOffers(db: Db, ways: Ways = {}, now = new Date()) {
 export async function releaseOffers(
   db: Db,
   userId: string,
-  { threadId, offerId, ways = {}, now = new Date() }: { threadId?: string; offerId?: string; ways?: Ways; now?: Date } = {},
+  {
+    threadId,
+    offerId,
+    ways = {},
+    now = new Date(),
+  }: { threadId?: string; offerId?: string; ways?: Ways; now?: Date } = {},
 ) {
   const held = await db
     .select({ event: calendarEvent, calendar, source: calendarSource })
@@ -357,7 +373,7 @@ export async function freeNote(db: Db, userId: string, now = new Date()): Promis
   return {
     times,
     text: [
-      `The user's calendar. Use it only when the latest email asks for a time to meet or call, or proposes one. In every other case never mention it.`,
+      `The user's calendar. Use it only when the latest email asks for a time to meet or call, or proposes one, or when the user wants to offer times. In every other case never mention it.`,
       times.length
         ? `When they ask for times, offer these and write each one exactly like this:\n${times.map((t) => `- ${t.text}`).join("\n")}`
         : `There is no free time in the next ${settings.ahead} days. When they ask for times, say so and leave a gap like [time] for the user.`,

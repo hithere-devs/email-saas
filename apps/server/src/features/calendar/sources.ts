@@ -3,6 +3,8 @@ import { and, asc, eq, inArray, isNull, like, lt, lte, notInArray, or, sql } fro
 import type { Db } from "../../db";
 import { account, calendar, calendarSource, feature, mailbox } from "../../db/schema";
 import { authSecret, googleEnabled } from "../../env";
+import { GmailError } from "../../gmail/client";
+import { gmailFor } from "../../gmail/connect";
 import { getPreferences } from "../../mail/preferences";
 import { getFeature } from "../settings";
 import { type Download, download, feedAddress, readFeed, saveFeed } from "./feed";
@@ -18,15 +20,20 @@ import {
 import { MINUTE } from "./time";
 
 type Source = typeof calendarSource.$inferSelect;
-export type Ways = { connect?: ConnectCalendar; download?: Download; now?: Date };
+export type Ways = {
+  connect?: ConnectCalendar;
+  download?: Download;
+  gmail?: typeof gmailFor;
+  now?: Date;
+};
 
 const colors = ["sky", "leaf", "sun", "rose", "sea", "clay", "plum", "stone"];
 const EVENTS = CALENDAR_SCOPES[1] as string;
 
 export const myAddresses = async (db: Db, userId: string) =>
-  (await db.select({ address: mailbox.address }).from(mailbox).where(eq(mailbox.userId, userId))).map(
-    (box) => box.address.toLowerCase(),
-  );
+  (
+    await db.select({ address: mailbox.address }).from(mailbox).where(eq(mailbox.userId, userId))
+  ).map((box) => box.address.toLowerCase());
 
 /** Every calendar with where it comes from, and the Google addresses that could still be added. */
 export async function listSources(db: Db, userId: string) {
@@ -140,8 +147,41 @@ export async function connectGoogleCalendar(db: Db, userId: string, ways: Ways =
       problem = error;
     }
   }
+  const lostMail = await checkMail(
+    db,
+    userId,
+    accounts.map((a) => a.id),
+    ways,
+  );
   if (!connected) throw problem;
-  return { connected };
+  return { connected, lostMail };
+}
+
+/**
+ * Google asks for mail and calendar together, and someone can untick the box for mail. The new
+ * access then works for the calendar only, so their mailbox says at once that it needs them.
+ */
+async function checkMail(db: Db, userId: string, accountIds: string[], ways: Ways) {
+  const boxes = await db
+    .select()
+    .from(mailbox)
+    .where(and(eq(mailbox.userId, userId), inArray(mailbox.accountId, accountIds)));
+  const lost: string[] = [];
+  for (const box of boxes.filter((b) => b.provider === "gmail")) {
+    const error = await (ways.gmail ?? gmailFor)(box)
+      .profile()
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    if (
+      !(error instanceof GmailError && error.status === 403 && /insufficient/i.test(error.reason))
+    )
+      continue;
+    await db.update(mailbox).set({ syncState: "reconnect" }).where(eq(mailbox.id, box.id));
+    lost.push(box.address);
+  }
+  return lost;
 }
 
 async function saveList(
@@ -363,9 +403,7 @@ export async function syncNextSource(db: Db, ways: Ways = {}): Promise<boolean> 
             : known?.kind === "reconnect" || known?.kind === "scope"
               ? "reconnect"
               : "ready",
-        nextSyncAt: new Date(
-          now.getTime() + Math.max(every, Math.min(2 ** failures, 60) * MINUTE),
-        ),
+        nextSyncAt: new Date(now.getTime() + Math.max(every, Math.min(2 ** failures, 60) * MINUTE)),
       })
       .where(eq(calendarSource.id, source.id));
   }

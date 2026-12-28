@@ -15,7 +15,14 @@ import {
   saveEvents,
 } from "./events";
 import { releaseOffers } from "./free";
-import { attendee, CalendarProblem, fromGoogle, type GoogleEvent, googleFor, toGoogle } from "./google";
+import {
+  attendee,
+  CalendarProblem,
+  fromGoogle,
+  type GoogleEvent,
+  googleFor,
+  toGoogle,
+} from "./google";
 import { originalKey } from "./ics";
 import { type OnItsWay, tellGuests, tellOrganizer } from "./mailing";
 import { isRule, moveSeries, occurrences, ruleOf, splitAt, type Timing } from "./repeat";
@@ -58,7 +65,8 @@ function timing(when: When, timeZone: string): Omit<Timing, "rules"> {
   if (when.allDay) {
     const startAt = new Date(`${when.day}T00:00Z`);
     const endAt = new Date(Date.parse(`${when.lastDay}T00:00Z`) + DAY);
-    if (!(endAt > startAt)) throw new CalendarProblem("refused", "The last day is before the first.");
+    if (!(endAt > startAt))
+      throw new CalendarProblem("refused", "The last day is before the first.");
     return { allDay: true, startAt, endAt, timeZone: "UTC" };
   }
   if (when.end < when.start) throw new CalendarProblem("refused", "It ends before it starts.");
@@ -66,7 +74,8 @@ function timing(when: When, timeZone: string): Omit<Timing, "rules"> {
 }
 function rulesFor(repeat: string | null) {
   if (!repeat) return [];
-  if (!isRule(repeat)) throw new CalendarProblem("refused", "That way of repeating is not possible.");
+  if (!isRule(repeat))
+    throw new CalendarProblem("refused", "That way of repeating is not possible.");
   return [`RRULE:${repeat}`];
 }
 const guestsFor = (list: EventInput["guests"], before: Guest[] = []): Guest[] => {
@@ -137,8 +146,7 @@ export async function createEvent(
   const [saved] = await saveEvents(db, [row]);
   if (!saved) throw new Error("The event was not saved.");
   if (threadId) await releaseOffers(db, userId, { threadId, ways });
-  const mail =
-    tell && !isGoogle(target) ? await tellGuests(db, userId, saved, "new") : null;
+  const mail = tell && !isGoogle(target) ? await tellGuests(db, userId, saved, "new") : null;
   return { id: saved.id, mail };
 }
 
@@ -152,14 +160,13 @@ function own(event: GoogleEvent, target: Pick<Found, "calendar">): NewEvent {
 async function locate(db: Db, userId: string, id: string, original: string) {
   const found = await findEvent(db, userId, id);
   if (!found) throw new CalendarProblem("gone", "That event no longer exists.");
-  const series =
-    found.event.original
-      ? ((await eventsNamed(db, userId, found.event.uid, "")).find(
-          (e) => e.event.calendarId === found.event.calendarId,
-        )?.event ?? null)
-      : found.event.rules.length
-        ? found.event
-        : null;
+  const series = found.event.original
+    ? ((await eventsNamed(db, userId, found.event.uid, "")).find(
+        (e) => e.event.calendarId === found.event.calendarId,
+      )?.event ?? null)
+    : found.event.rules.length
+      ? found.event
+      : null;
   const planned = found.event.original || original;
   return { ...found, series, planned: series ? planned : "" };
 }
@@ -223,13 +230,18 @@ export async function changeEvent(
 
   if (inSeries && scope === "one") {
     const next = { ...one, ...basics, ...timed, guests: askAgain(guests ?? one.guests) };
-    return finish(db, userId, found, next, { before: one, moved, tell, ways, newCall: patch.videoLink });
+    return finish(db, userId, found, next, {
+      before: one,
+      moved,
+      tell,
+      ways,
+      newCall: patch.videoLink,
+    });
   }
 
   const base = series ?? found.event;
   const cut = inSeries && scope === "after" ? splitAt(base, planned) : null;
-  const rules =
-    patch.repeat !== undefined ? rulesFor(patch.repeat) : (cut?.after ?? base.rules);
+  const rules = patch.repeat !== undefined ? rulesFor(patch.repeat) : (cut?.after ?? base.rules);
   if (cut && !cut.first) {
     // The old series ends just before, and a new one begins here.
     const created = await createEvent(
@@ -388,7 +400,8 @@ const changedOnes = (row: EventRow) =>
     eq(calendarEvent.uid, row.uid),
     ne(calendarEvent.original, ""),
   );
-const dropChanged = (db: Db, series: EventRow) => db.delete(calendarEvent).where(changedOnes(series));
+const dropChanged = (db: Db, series: EventRow) =>
+  db.delete(calendarEvent).where(changedOnes(series));
 
 /** Times that were changed one by one keep their place in the series after all of it moved. */
 async function shiftChanged(db: Db, series: EventRow, shift: (at: Date) => Date, allDay: boolean) {
@@ -402,7 +415,10 @@ async function shiftChanged(db: Db, series: EventRow, shift: (at: Date) => Date,
   }));
   // In two steps, because the new name of one can be the old name of another.
   for (const { id } of keys)
-    await db.update(calendarEvent).set({ original: `moving ${id}` }).where(eq(calendarEvent.id, id));
+    await db
+      .update(calendarEvent)
+      .set({ original: `moving ${id}` })
+      .where(eq(calendarEvent.id, id));
   for (const { id, key } of keys)
     await db.update(calendarEvent).set({ original: key }).where(eq(calendarEvent.id, id));
 }
@@ -425,9 +441,7 @@ async function endSeries(
     );
     await saveEvents(db, [{ ...own(saved, found), uid: series.uid }]);
   } else await saveEvents(db, [{ ...asRow(series), rules, sequence: series.sequence + 1 }]);
-  await db
-    .delete(calendarEvent)
-    .where(and(changedOnes(series), gte(calendarEvent.original, from)));
+  await db.delete(calendarEvent).where(and(changedOnes(series), gte(calendarEvent.original, from)));
 }
 
 export async function deleteEvent(
@@ -537,10 +551,7 @@ export async function answerEvent(
       at,
       externalId,
       {
-        attendees: [
-          ...others,
-          attendee({ ...me, answer, ...(note && { note }) }),
-        ],
+        attendees: [...others, attendee({ ...me, answer, ...(note && { note }) })],
       },
       quiet ? "none" : "all",
     );

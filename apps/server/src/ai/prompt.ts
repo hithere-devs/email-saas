@@ -16,6 +16,8 @@ export type Writer = Person & {
   timeZone: string;
   /** When there is one, it is added below what the model writes. */
   signature?: string;
+  /** What their calendar allows, while that feature is on. */
+  freeTimes?: string;
 };
 
 export const clip = (text: string, max: number) =>
@@ -39,6 +41,7 @@ export const writingGuide = (me: Writer) =>
     me.style && `How they write:\n${me.style}`,
     me.about &&
       `Facts about them. Never write or offer anything that goes against these, and mention them only when relevant:\n${me.about}`,
+    me.freeTimes,
     "Never invent a fact, date, price or promise. Where one is needed and unknown, write a gap in square brackets, like [time], for them to fill in.",
   ]
     .filter(Boolean)
