@@ -23,7 +23,7 @@ import {
   type Folder,
   finishRound,
   isMain,
-  labelsFor,
+  labelsOf,
   listFolders,
   livePlaces,
   markFetched,
@@ -286,9 +286,14 @@ export function outlookService(
 
   async function bringIn(backlog: boolean, limit: number) {
     const todo = await toFetch(db, box.id, { backlog, limit });
-    const bring = async ({ place, folder }: (typeof todo)[number]) => {
+    const labels = await labelsOf(
+      db,
+      box.id,
+      todo.map((row) => row.place.key),
+    );
+    const bring = async ({ place }: (typeof todo)[number]) => {
       try {
-        const mail = await readMail(place.key, labelsFor([{ ...place, role: folder.role }], false));
+        const mail = await readMail(place.key, labels.get(place.key) ?? []);
         if (mail) await saveMessages(db, box, [mail], { importing: backlog });
         await markFetched(db, box.id, place.key);
       } catch (error) {

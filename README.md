@@ -181,7 +181,7 @@ database      Postgres with pgvector (embedded PGlite in development)
 - **Autopilot** runs in the API server, apart from sending, so a slow model never holds up mail. New mail is sorted by simple rules at once and improved when the model has read it. Today waits for that reading before it shows a decision.
 - **The agent** keeps every task, step and answer in the database, and writes down each tool call before it runs. After a restart it goes on from there and repeats only what is safe to repeat.
 - **Dates** are worked out in code (`apps/server/src/ai/clock.ts`), because models are poor at weekdays and time zones.
-- **Mail services** each implement `MailProvider` in `apps/server/src/mail/providers.ts`.
+- **Mail services** each implement `MailService` in `apps/server/src/mail/service.ts`: Gmail, Outlook and IMAP. See [Other mail services](docs/features/services.md).
 
 ## Privacy and safety
 

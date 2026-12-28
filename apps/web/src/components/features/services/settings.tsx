@@ -142,7 +142,7 @@ export function ServicesSettings() {
       <Heading text="Each mailbox can be changed on its own page later.">
         What a new mailbox starts with
       </Heading>
-      <Setting title="Folders that come in" text="Junk and drafts never do.">
+      <Setting title="Folders that come in" text="Junk and drafts never do." below>
         <Options
           label="Folders that come in"
           options={
@@ -155,7 +155,7 @@ export function ServicesSettings() {
           onChange={(folders) => set({ folders })}
         />
       </Setting>
-      <Setting title="When you mark mail done" text="Here it always moves to Done.">
+      <Setting title="When you mark mail done" text="Here it always moves to Done." below>
         <Options
           label="When you mark mail done"
           options={
@@ -168,7 +168,7 @@ export function ServicesSettings() {
           onChange={(archiveOnDone) => set({ archiveOnDone })}
         />
       </Setting>
-      <Setting title="When you throw mail away" text="Here it always moves to Trash.">
+      <Setting title="When you throw mail away" text="Here it always moves to Trash." below>
         <Options
           label="When you throw mail away"
           options={

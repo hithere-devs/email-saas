@@ -141,6 +141,7 @@ export async function checkServers(
   form: Pick<ImapForm, "login" | "password" | "servers" | "service">,
 ) {
   const auth = { user: form.login, pass: form.password };
+  const name = form.service || "The mail service";
   const incoming = (async () => {
     const imap = await openImap(form.servers.imap, auth);
     try {
@@ -151,10 +152,10 @@ export async function checkServers(
       imap.close();
     }
   })().catch((error) => {
-    throw mailError(error, form.service);
+    throw mailError(error, name);
   });
   const outgoing = checkSmtp(form.servers.smtp, auth).catch((error) => {
-    const problem = mailError(error, form.service);
+    const problem = mailError(error, name);
     throw problem instanceof ServiceProblem
       ? new ServiceProblem(`For sending: ${problem.message}`)
       : problem;

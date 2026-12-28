@@ -79,7 +79,12 @@ export async function lineFor(
     imap.on("exists", news);
     imap.on("expunge", news);
     imap.on("flags", news);
-    imap.on("close", () => lines.get(box.id) === line && lines.delete(box.id));
+    imap.on("close", () => {
+      if (lines.get(box.id) !== line) return;
+      lines.delete(box.id);
+      // Nobody would tell us about new mail now, so the next look comes at once and opens another.
+      if (live) onNews();
+    });
     lines.set(box.id, line);
     return line;
   })();

@@ -206,6 +206,23 @@ export async function toFetch(
   );
 }
 
+/**
+ * What these messages are at the service, going by every place they lie in. A copy in another folder
+ * must not make mail in the inbox look filed.
+ */
+export async function labelsOf(db: Db, mailboxId: string, keys: string[]) {
+  const places = keys.length ? await placesOf(db, mailboxId, keys) : [];
+  return new Map(
+    keys.map((key) => [
+      key,
+      labelsFor(
+        places.filter((p) => p.place.key === key).map((p) => ({ ...p.place, role: p.folder.role })),
+        false,
+      ),
+    ]),
+  );
+}
+
 /** One message can be known by several places. All of them are settled at once. */
 export const markFetched = (db: Db, mailboxId: string, key: string) =>
   db

@@ -20,7 +20,7 @@ import {
   finishRound,
   forgetNumbers,
   isMain,
-  labelsFor,
+  labelsOf,
   listFolders,
   livePlaces,
   markFetched,
@@ -68,7 +68,11 @@ async function readFolders(imap: ImapFlow) {
         // Two folders can claim to be the archive. Only one can be the place to file mail in.
         const role = wanted !== "other" && taken.has(wanted) ? "other" : wanted;
         taken.add(role);
-        return { externalId: f.path, name: f.path.split(f.delimiter || "/").join(" / "), role };
+        return {
+          externalId: f.path,
+          name: role === "inbox" ? "Inbox" : f.path.split(f.delimiter || "/").join(" / "),
+          role,
+        };
       })
   );
 }
@@ -236,6 +240,7 @@ async function fetchMail(
   folder: Folder,
   places: Place[],
   maxBytes: number,
+  labels: Map<string, string[]>,
   each: (place: Place, mail: ParsedMessage | null) => Promise<void>,
 ) {
   const lock = await imap.getMailboxLock(folder.externalId, { readOnly: true });
@@ -265,11 +270,14 @@ async function fetchMail(
           if (body) bodies.set(number, body);
         }
       }
-      const labels = labelsFor([{ ...place, role: folder.role }], false);
       await each(
         place,
         parseMessage(
-          fromImap(mail, bodies, { id: place.key, labels, files: (mail.size ?? 0) <= maxBytes }),
+          fromImap(mail, bodies, {
+            id: place.key,
+            labels: labels.get(place.key) ?? [],
+            files: (mail.size ?? 0) <= maxBytes,
+          }),
         ),
       );
     }
@@ -360,7 +368,16 @@ export function imapService(
 
   /** Saves what is on the list. Returns how many were left out because they are gone. */
   async function bringIn(imap: ImapFlow, backlog: boolean, limit: number) {
-    const todo = await toFetch(db, box.id, { backlog, limit });
+    const listed = await toFetch(db, box.id, { backlog, limit });
+    // The same message in two folders is fetched once.
+    const todo = listed.filter(
+      (row, i) => listed.findIndex((r) => r.place.key === row.place.key) === i,
+    );
+    const labels = await labelsOf(
+      db,
+      box.id,
+      todo.map((row) => row.place.key),
+    );
     const byFolder = new Map<string, typeof todo>();
     for (const row of todo)
       byFolder.set(row.folder.id, [...(byFolder.get(row.folder.id) ?? []), row]);
@@ -372,6 +389,7 @@ export function imapService(
         first.folder,
         rows.map((r) => r.place),
         maxBytes,
+        labels,
         async (place, mail) => {
           if (!mail) return void (await markGone(db, [place.id]));
           try {

@@ -80,13 +80,13 @@ function Way({
   children?: React.ReactNode;
 }) {
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b py-4">
+    <li className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-b py-4 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
       <WayIcon size={24} className="shrink-0 text-soft" aria-hidden="true" />
-      <span className="min-w-[12rem] flex-1">
+      <span>
         <span className="block text-lg font-semibold">{name}</span>
         <span className="block text-pretty text-soft">{text}</span>
       </span>
-      {children}
+      {children && <span className="max-sm:col-start-2">{children}</span>}
     </li>
   );
 }

@@ -427,6 +427,21 @@ describe("mail over IMAP", () => {
     expect(offer?.notice).toContain("Not delivered to gone@x.example");
   });
 
+  it("treats copies in two folders as one message, like All Mail", async () => {
+    const { id: rfcId } = mail.deliver({ subject: "Twice" });
+    mail.deliver({ id: rfcId, subject: "Twice" }, "Archive");
+    await connect();
+    await sync();
+    expect(await threads()).toMatchObject([{ subject: "Twice", messageCount: 1, status: "inbox" }]);
+    // Filed in another app: only the copy in the archive is left.
+    await mail.elsewhere(async (client) => {
+      await client.mailboxOpen("INBOX");
+      await client.messageDelete("1:*");
+    });
+    await sync();
+    expect(await threads()).toMatchObject([{ messageCount: 1, status: "done" }]);
+  });
+
   it("goes by the subject only for a reply that names nothing, from someone who is part of it", async () => {
     mail.deliver({ subject: "Contract terms", daysAgo: 2 });
     mail.deliver({ subject: "Re: Contract terms", daysAgo: 1 });

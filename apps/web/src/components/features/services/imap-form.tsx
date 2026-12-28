@@ -182,8 +182,8 @@ export function ImapForm({
       </p>
       {!again && !found && (
         <p className="max-w-[62ch] text-pretty text-soft">
-          Its settings could not be found by themselves. The ones below are a guess. Your mail
-          service shows the right ones on its help pages, under IMAP and SMTP.
+          This app does not know the settings of this service, so the ones below are a guess. Its
+          help pages list the right ones under IMAP and SMTP.
         </p>
       )}
       {help && (

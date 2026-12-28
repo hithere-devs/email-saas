@@ -80,7 +80,7 @@ export function ServiceMailboxSettings({ box }: { box: Mailbox }) {
       )}
       <Folders data={data} onChange={change} />
       {box.archiveOnDone && <DoneTo data={data} name={name} onChange={change} />}
-      <Setting title="When you throw mail away" text="Here it always moves to Trash.">
+      <Setting title="When you throw mail away" text="Here it always moves to Trash." below>
         <Options
           label="When you throw mail away"
           options={
@@ -272,7 +272,7 @@ function Connection({
       text={
         lost
           ? (data.problem ?? `${data.name} no longer lets this app in.`)
-          : `Signs in as ${data.login} at ${servers.imap.host} and ${servers.smtp.host}.`
+          : `Signs in as ${data.login} at ${[...new Set([servers.imap.host, servers.smtp.host])].join(" and ")}.`
       }
       below={open}
     >
