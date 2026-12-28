@@ -1,6 +1,9 @@
 import { and, eq, lt } from "drizzle-orm";
+import { stopBouncing } from "./agent/pace";
+import { workNext } from "./agent/run";
+import { letGo } from "./agent/tasks";
 import { learnNext, nudgeNext, prepareNext } from "./ai/autopilot";
-import { chatModel, embedder } from "./ai/model";
+import { agentAtOnce, chatModel, embedder } from "./ai/model";
 import { inBackground, someoneIsWaiting } from "./ai/priority";
 import { getDb } from "./db";
 import { user } from "./db/schema";
@@ -86,8 +89,17 @@ export function startWorker() {
   const stopDelivery = repeat("Sending", deliver, 1000, 1000);
   const stopThinking = repeat("Autopilot", think, 2000, 30_000);
   const stopSyncing = repeat("Syncing", sync, 1000, 5000);
+  const stopWatching = repeat("Checking for bounces", () => stopBouncing(getDb()), 30_000, 30_000);
+  // Several tasks can go on side by side, unless the model runs on this machine.
+  const tasks = Math.min(3, agentAtOnce());
+  const stopTasks = Array.from({ length: tasks }, () =>
+    repeat("The agent", () => workNext(getDb()), 1000, 5000),
+  );
   return async () => {
-    await Promise.all([stopDelivery(), stopSyncing()]);
+    const working = Promise.all(stopTasks.map((stop) => stop()));
+    await letGo(getDb());
+    await Promise.race([working, new Promise((resolve) => setTimeout(resolve, 2000))]);
+    await Promise.all([stopDelivery(), stopSyncing(), stopWatching()]);
     // An AI answer can take a minute. Its claim runs out by itself, so there is no need to wait.
     await Promise.race([stopThinking(), new Promise((resolve) => setTimeout(resolve, 2000))]);
   };

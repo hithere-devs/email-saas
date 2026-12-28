@@ -13,6 +13,7 @@ import {
 } from "../db/schema";
 import { ownedBy } from "../mail/access";
 import { listFiles } from "../mail/files";
+import { saveConnection } from "./mcp";
 import type { Task } from "./tool";
 
 const CLAIM_MINUTES = 2;
@@ -91,8 +92,9 @@ export async function answerCall(
   db: Db,
   userId: string,
   callId: string,
-  { yes, note = "" }: { yes: boolean; note?: string },
+  { yes, note = "", secret }: { yes: boolean; note?: string; secret?: string },
 ) {
+  const connected = yes && secret ? await connectWithKey(db, userId, callId, secret) : null;
   return db.transaction(async (tx) => {
     const [found] = await tx
       .select({ call: agentCall, task: agentTask })
@@ -105,12 +107,14 @@ export async function answerCall(
     if (!found) return false;
     const { call, task } = found;
     const answered = call.tool === "ask_person";
-    const state: CallState = answered ? "done" : yes ? "ready" : "refused";
+    const state: CallState = answered || connected ? "done" : yes ? "ready" : "refused";
     const output = answered
       ? note || "They had no preference."
-      : yes
-        ? null
-        : `The person said no.${note ? ` They wrote: ${note}` : ""} Do not try the same again.`;
+      : connected
+        ? connected
+        : yes
+          ? null
+          : `The person said no.${note ? ` They wrote: ${note}` : ""} Do not try the same again.`;
     await tx
       .update(agentCall)
       .set({ state, output, ...(state !== "ready" && { finishedAt: new Date() }) })
@@ -123,6 +127,37 @@ export async function answerCall(
         .where(eq(agentTask.id, task.id));
     return true;
   });
+}
+
+/** The key goes straight from the person into the encrypted store. The model never sees it. */
+async function connectWithKey(db: Db, userId: string, callId: string, secret: string) {
+  const [found] = await db
+    .select({ input: agentCall.input })
+    .from(agentCall)
+    .innerJoin(agentTask, eq(agentTask.id, agentCall.taskId))
+    .where(
+      and(
+        eq(agentCall.id, callId),
+        eq(agentTask.userId, userId),
+        eq(agentCall.tool, "connect_service"),
+        eq(agentCall.state, "waiting"),
+      ),
+    );
+  if (!found) return null;
+  const { name, url } = found.input as { name: string; url: string };
+  const tools = await saveConnection(db, userId, { name, url, secret });
+  return `Connected. It offers: ${tools.map((t) => t.name).join(", ")}. You can use them from the next step.`;
+}
+
+/** For when the server goes down: lets go of everything, so the next one carries on at once. */
+export async function letGo(db: Db) {
+  const ids = [...running.keys()];
+  for (const controller of running.values()) controller.abort();
+  if (ids.length)
+    await db
+      .update(agentTask)
+      .set({ claimedAt: new Date(0), writing: "" })
+      .where(and(inArray(agentTask.id, ids), eq(agentTask.status, "working")));
 }
 
 const running = new Map<string, AbortController>();
@@ -141,6 +176,13 @@ export async function stopTask(db: Db, userId: string, id: string) {
   const [own] = stopped ? [stopped] : await db.select().from(agentTask).where(mine(userId, id));
   if (!own) return null;
   running.get(id)?.abort();
+  // Whatever was still going to happen is off, also when they write something new later.
+  await db
+    .update(agentCall)
+    .set({ state: "refused", output: "The person stopped it.", finishedAt: new Date() })
+    .where(
+      and(eq(agentCall.taskId, id), inArray(agentCall.state, ["waiting", "ready", "working"])),
+    );
   const held = await holdMail(db, id);
   if (held) await note(db, id, `Stopped. ${held} emails that had not left are back in Drafts.`);
   return { held };
@@ -348,12 +390,11 @@ export async function settle(
   db: Db,
   task: Pick<Task, "id">,
   status: Extract<TaskStatus, "asking" | "done" | "failed">,
-  seen: number,
   error: string | null = null,
 ) {
   await db.transaction(async (tx) => {
     const [current] = await tx
-      .select({ status: agentTask.status })
+      .select({ status: agentTask.status, seen: agentTask.seen })
       .from(agentTask)
       .where(eq(agentTask.id, task.id))
       .for("update");
@@ -362,7 +403,11 @@ export async function settle(
       .select({ id: agentEvent.id })
       .from(agentEvent)
       .where(
-        and(eq(agentEvent.taskId, task.id), eq(agentEvent.kind, "person"), gt(agentEvent.id, seen)),
+        and(
+          eq(agentEvent.taskId, task.id),
+          eq(agentEvent.kind, "person"),
+          gt(agentEvent.id, current.seen),
+        ),
       )
       .limit(1);
     // An answer that came while it was finishing its step.
@@ -377,7 +422,8 @@ export async function settle(
     await tx
       .update(agentTask)
       .set({
-        status: unheard || !open ? "ready" : status,
+        // After an error it waits for the person, or it would fail again and again.
+        status: status !== "failed" && (unheard || !open) ? "ready" : status,
         error,
         writing: "",
         claimedAt: null,

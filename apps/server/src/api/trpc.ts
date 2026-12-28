@@ -15,3 +15,8 @@ export const userProcedure = t.procedure.use(({ ctx, next }) => {
   if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED", message: "Sign in to continue." });
   return next({ ctx: { ...ctx, user: ctx.user } });
 });
+
+export const missing = (what: string) =>
+  new TRPCError({ code: "NOT_FOUND", message: `That ${what} no longer exists.` });
+/** Something the person can put right. The message is shown to them. */
+export const bad = (message: string) => new TRPCError({ code: "BAD_REQUEST", message });

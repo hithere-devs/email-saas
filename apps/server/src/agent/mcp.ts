@@ -67,6 +67,18 @@ export async function saveConnection(
   return tools;
 }
 
+/** What one saved service offers. Null when it is not theirs. */
+export async function listConnectionTools(db: Db, userId: string, id: string) {
+  const [row] = await db
+    .select()
+    .from(agentConnection)
+    .where(and(eq(agentConnection.id, id), eq(agentConnection.userId, userId)));
+  if (!row) return null;
+  return list(row.url, await reveal(row.secret)).catch(() => {
+    throw new ToolProblem("The service does not answer right now.");
+  });
+}
+
 async function list(url: string, secret: string | null) {
   const client = await open(url, secret);
   try {

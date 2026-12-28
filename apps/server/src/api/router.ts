@@ -43,11 +43,10 @@ import {
   updateThreads,
 } from "../mail/threads";
 import { answerThread, countUnprepared, getToday } from "../mail/today";
-import { publicProcedure, router, userProcedure } from "./trpc";
+import { agentRoutes } from "./agent";
+import { missing, publicProcedure, router, userProcedure } from "./trpc";
 
 const person = z.object({ name: z.string().max(200), address: z.email() });
-const missing = (what: string) =>
-  new TRPCError({ code: "NOT_FOUND", message: `That ${what} no longer exists.` });
 
 const sendTime = z
   .date()
@@ -75,6 +74,8 @@ function modelFailed(cause: unknown) {
 }
 
 export const appRouter = router({
+  ...agentRoutes,
+
   /** What a visitor may know before signing in. */
   welcome: publicProcedure.query(() => ({
     sampleMailbox: sampleMailboxEnabled(),
@@ -178,9 +179,22 @@ export const appRouter = router({
           remoteImages: z.enum(["ask", "always"]),
           afterFinish: z.enum(["next", "list"]),
           timeZone: z.string().max(60).refine(isTimeZone),
+          agentAsks: z.enum(["always", "sending", "never"]),
+          sendPerDay: z.number().int().min(1).max(2000),
+          sendFromHour: z.number().int().min(0).max(23),
+          sendToHour: z.number().int().min(1).max(24),
+          sendWeekends: z.boolean(),
         })
         .partial()
-        .refine((patch) => Object.keys(patch).length > 0),
+        .refine((patch) => Object.keys(patch).length > 0)
+        .refine(
+          (p) => (p.sendFromHour === undefined) === (p.sendToHour === undefined),
+          "Give both hours together.",
+        )
+        .refine(
+          (p) => (p.sendFromHour ?? 0) < (p.sendToHour ?? 24),
+          "The day ends before it starts.",
+        ),
     )
     .mutation(async ({ ctx, input }) => {
       if (!(await updatePreferences(ctx.db, ctx.user.id, input))) throw missing("mailbox");
