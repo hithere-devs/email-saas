@@ -1,9 +1,11 @@
 import { z } from "zod";
 
 const perDay = z.number().int().min(1).max(2000);
+/** 0 keeps the same number every day. */
+const growth = z.number().int().min(0).max(2000);
 export const buildUp = z.object({
   startPerDay: perDay,
-  growPerDay: perDay.min(0),
+  growPerDay: growth,
   topPerDay: perDay,
 });
 
@@ -15,7 +17,7 @@ export const healthSettings = z.object({
 
   buildUp: z.boolean().default(true),
   startPerDay: perDay.default(20),
-  growPerDay: perDay.min(0).default(10),
+  growPerDay: growth.default(10),
   topPerDay: perDay.default(100),
   /** Other numbers for single mailboxes, by ID. */
   perMailbox: z.record(z.string(), buildUp).default({}),

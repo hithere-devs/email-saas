@@ -113,7 +113,8 @@ export class Slots {
       // Evenly over what is left of the day, but never closer than the person wants.
       const even = Number.isFinite(limit)
         ? Math.min(
-            (closes - Math.max(opens, last)) / room,
+            // One more than there is room for, so the last one is not pushed out of the day.
+            (closes - Math.max(opens, last)) / (room + 1),
             ((hours.toHour - hours.fromHour) * 3_600_000) / limit,
           )
         : 0;
