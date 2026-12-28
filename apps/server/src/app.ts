@@ -16,6 +16,7 @@ import { createContext } from "./api/trpc";
 import { currentUser, getAuth } from "./auth";
 import { getDb } from "./db";
 import { env, webDir } from "./env";
+import { optOutPages } from "./features/health/opt-out";
 import { gmailFor } from "./gmail/connect";
 import { findPart } from "./gmail/parse";
 import { findAttachment, findMailbox } from "./mail/access";
@@ -210,6 +211,7 @@ app.get("/t/:token/:link{[0-9]{1,4}}", async (c) => {
   c.header("Referrer-Policy", "no-referrer");
   return url ? c.redirect(url, 302) : c.text("This link no longer works.", 404);
 });
+optOutPages(app, getDb);
 app.all("/t/*", (c) => c.text("This link no longer works.", 404));
 
 /* The built frontend. In development Vite serves it instead. */

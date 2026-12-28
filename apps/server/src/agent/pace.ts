@@ -1,17 +1,25 @@
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { fromLocal } from "../ai/clock";
 import type { Db } from "../db";
-import { agentTask, message, outgoing } from "../db/schema";
+import { agentTask, message, outgoing, type Person } from "../db/schema";
+import { carefulTimes } from "../features/health/limits";
 import { ownedBy } from "../mail/access";
 import { holdMail, note } from "./tasks";
 import type { Context } from "./tool";
 
 const DAY = 86_400_000;
-const localDay = (date: Date, timeZone: string) =>
+export const localDay = (date: Date, timeZone: string) =>
   new Intl.DateTimeFormat("en-CA", { timeZone, dateStyle: "short" }).format(date);
 const isWeekend = (day: string) => [0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay());
-const nextDay = (day: string) =>
+export const nextDay = (day: string) =>
   new Date(new Date(`${day}T12:00:00Z`).getTime() + DAY).toISOString().slice(0, 10);
+
+/** A full hour on a day, on the clock of the person. 24 is midnight at its end. */
+export const hourOn = (day: string, hour: number, timeZone: string) =>
+  fromLocal(
+    `${hour === 24 ? nextDay(day) : day}T${String(hour % 24).padStart(2, "0")}:00`,
+    timeZone,
+  ) as Date;
 
 type Pace = {
   perDay: number;
@@ -28,11 +36,7 @@ export function spread(
   planned = new Map<string, number>(),
 ) {
   const { perDay, fromHour, toHour, weekends, timeZone } = pace;
-  const hour = (day: string, h: number) =>
-    fromLocal(
-      `${h === 24 ? nextDay(day) : day}T${String(h % 24).padStart(2, "0")}:00`,
-      timeZone,
-    ) as Date;
+  const hour = (day: string, h: number) => hourOn(day, h, timeZone);
   const times: Date[] = [];
   let day = localDay(start, timeZone);
   while (times.length < count) {
@@ -51,8 +55,15 @@ export function spread(
 }
 
 /** Counts what is already planned from here, so two tasks together stay within the limit. */
-export async function paceTimes({ db, userId, prefs }: Context, count: number, start: Date) {
+export async function paceTimes(
+  { db, userId, prefs }: Pick<Context, "db" | "userId" | "prefs">,
+  mails: { mailboxId: string; to: Person[] }[],
+  start: Date,
+) {
   const { sendPerDay, sendFromHour, sendToHour, sendWeekends, timeZone } = prefs;
+  // With sender health on, every mailbox also has limits of its own.
+  const careful = await carefulTimes(db, userId, prefs, mails, start);
+  if (careful) return careful;
   const rows = await db
     .select({ at: outgoing.sendAt })
     .from(outgoing)
@@ -76,7 +87,7 @@ export async function paceTimes({ db, userId, prefs }: Context, count: number, s
     weekends: sendWeekends,
     timeZone,
   };
-  return spread(count, start, pace, planned);
+  return spread(mails.length, start, pace, planned);
 }
 
 const BOUNCES = 3;

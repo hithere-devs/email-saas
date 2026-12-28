@@ -2,6 +2,7 @@ import type { LanguageModel } from "ai";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, not, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { activity, mailbox, message, rule, thread } from "../db/schema";
+import { hasPlan } from "../features/followups/runs";
 import { applyRules, lookBack, toRead, wantsSomething } from "../mail/autopilot-rules";
 import { getPreferences } from "../mail/preferences";
 import { otherPeople } from "../mail/rules";
@@ -233,6 +234,8 @@ export async function nudgeNext(
       // After that it is too late to ask.
       gt(thread.lastMessageAt, lookBack(now)),
       someoneElse,
+      // A plan the person chose does this in its own way.
+      not(hasPlan),
       or(isNull(thread.snoozedUntil), lt(thread.snoozedUntil, now)),
     ),
     [asc(thread.lastMessageAt)],

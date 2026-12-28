@@ -3,6 +3,7 @@ import { z } from "zod";
 import { fromLocal, localTime } from "../../ai/clock";
 import { quote } from "../../ai/prompt";
 import { agentEvent, outgoing, type Person } from "../../db/schema";
+import { onNeverList } from "../../features/health/never";
 import { ownedBy } from "../../mail/access";
 import { listContacts } from "../../mail/contacts";
 import { htmlToText, signatureHtml, textToHtml } from "../../mail/html";
@@ -84,7 +85,11 @@ async function planSending(c: Context, { drafts = [], list, when, spread }: Send
     );
   const had = new Set(before.flatMap((o) => o.to.map((p) => p.address.toLowerCase())));
   const twice: string[] = [];
+  const never = new Set(
+    (await onNeverList(c.db, c.userId, addresses(found))).map(({ address }) => address),
+  );
   const ready = found.filter((d) => {
+    if ([...d.to, ...d.cc, ...d.bcc].some((p) => never.has(p.address.toLowerCase()))) return false;
     const key = d.to[0]?.address.toLowerCase();
     if (!key) return false;
     if (d.threadId) return true;
@@ -100,9 +105,9 @@ async function planSending(c: Context, { drafts = [], list, when, spread }: Send
     throw new ToolProblem("Give a time in the future as when, or leave it out.");
   const slow = spread || ready.length > 10;
   const times = slow
-    ? await paceTimes(c, ready.length, start ?? c.now)
+    ? await paceTimes(c, ready, start ?? c.now)
     : ready.map(() => start ?? undefined);
-  return { ready, times, twice };
+  return { ready, times, twice, never: [...never] };
 }
 
 /** Addresses the person never gave and never wrote with, so a page or a stranger may have. */
@@ -334,7 +339,7 @@ export const writeTools: Toolbox = {
         : `Send ${drafts?.length ?? 0} email${drafts?.length === 1 ? "" : "s"}`,
     asks: "sending",
     preview: async (c, input) => {
-      const { ready, times, twice } = await planSending(c, input);
+      const { ready, times, twice, never } = await planSending(c, input);
       return {
         emails: ready.map((d, i) => ({
           id: d.id,
@@ -345,6 +350,7 @@ export const writeTools: Toolbox = {
           sendAt: times[i] ?? null,
         })),
         twice,
+        never,
         strangers: await strangers(c, addresses(ready)),
       };
     },
@@ -354,19 +360,21 @@ export const writeTools: Toolbox = {
     },
     repeatable: true,
     run: async (c, input) => {
-      const { ready, times, twice } = await planSending(c, input);
+      const { ready, times, twice, never } = await planSending(c, input);
       if (!ready.length)
         throw new ToolProblem(
-          twice.length
-            ? "Everyone on it already gets an email from this task."
-            : "There are no drafts with those IDs that can be sent.",
+          never.length
+            ? `Nothing to send. On the person's never write to list: ${never.join(", ")}.`
+            : twice.length
+              ? "Everyone on it already gets an email from this task."
+              : "There are no drafts with those IDs that can be sent.",
         );
       for (const [i, draft] of ready.entries()) {
         await c.db.update(outgoing).set({ taskId: c.task.id }).where(eq(outgoing.id, draft.id));
         await queueDraft(c.db, c.userId, draft.id, times[i]);
       }
       const last = times.at(-1);
-      return `${ready.length} on their way${last ? `, the last one on ${localTime(last, c.me.timeZone)}` : ` after ${c.prefs.undoSeconds} seconds in which the person can take them back`}.${twice.length ? ` Skipped, because they already get one: ${twice.join(", ")}.` : ""}`;
+      return `${ready.length} on their way${last ? `, the last one on ${localTime(last, c.me.timeZone)}` : ` after ${c.prefs.undoSeconds} seconds in which the person can take them back`}.${twice.length ? ` Skipped, because they already get one: ${twice.join(", ")}.` : ""}${never.length ? ` Skipped, because they are on the never write to list: ${never.join(", ")}.` : ""}`;
     },
   }),
 };
