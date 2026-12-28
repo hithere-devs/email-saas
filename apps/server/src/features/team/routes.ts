@@ -26,7 +26,6 @@ import {
   setState,
   TeamProblem,
   writeNote,
-  writersOf,
 } from "./work";
 
 const isObject = (value: unknown) =>
@@ -194,9 +193,6 @@ export const teamRoutes = router({
   conversation: userProcedure
     .input(inThread)
     .query(({ ctx, input }) => getConversation(ctx.db, ctx.user.id, input.threadId)),
-  writers: userProcedure
-    .input(inThread)
-    .query(({ ctx, input }) => writersOf(ctx.db, ctx.user.id, input.threadId)),
   assign: userProcedure
     .input(z.object({ threadIds: z.array(z.string()).min(1).max(200), to: z.string().nullable() }))
     .mutation(async ({ ctx, input }) => ({

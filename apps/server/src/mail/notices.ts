@@ -34,6 +34,8 @@ export async function getNotices(db: Db, userId: string, mailboxId?: string, now
       .where(
         and(
           inView(db, userId, mailboxId, thread.mailboxId),
+          // Putting one aside puts it aside for everyone, so it is for those who may do that.
+          may(userId, "answer", thread.mailboxId),
           eq(thread.noticeState, state),
           ne(thread.status, "trash"),
           or(isNull(thread.noticeUntil), gt(thread.noticeUntil, new Date(now.getTime() - DAY))),

@@ -1,6 +1,21 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Db } from "../db";
-import { mailbox, message, type Person, thread } from "../db/schema";
+import { mailbox, message, type Person, teamCase, teamShare, thread } from "../db/schema";
+import { getFeature } from "../features/settings";
 import { boxesFor, findMailbox, inView, may } from "./access";
 import { toRead } from "./autopilot-rules";
 import { signatureHtml, textToHtml } from "./html";
@@ -61,6 +76,28 @@ const hadItsChance = () =>
     ),
   );
 
+/** What Today leaves to others: mail they have, and mailboxes this person can only read. */
+async function forMe(db: Db, userId: string) {
+  const { on, settings } = await getFeature(db, userId, "team");
+  if (!on) return undefined;
+  const mayAnswer = may(userId, "answer", thread.mailboxId);
+  if (settings.today === "all") return mayAnswer;
+  const holder = db
+    .select({ id: teamCase.assignedTo })
+    .from(teamCase)
+    .where(eq(teamCase.threadId, thread.id));
+  const shared = db
+    .select({ id: teamShare.mailboxId })
+    .from(teamShare)
+    .where(eq(teamShare.mailboxId, thread.mailboxId));
+  return and(
+    mayAnswer,
+    settings.today === "open"
+      ? sql`coalesce(${holder}, ${userId}) = ${userId}`
+      : or(notExists(shared), sql`${holder} = ${userId}`),
+  );
+}
+
 /**
  * The day's mail as decisions: what needs an answer, who to chase, and what to skim.
  * All of it newest first, so today's mail comes before what was left from earlier.
@@ -75,6 +112,7 @@ export async function getToday(
 ) {
   const here = and(
     inView(db, userId, mailboxId, thread.mailboxId),
+    await forMe(db, userId),
     eq(thread.status, "inbox"),
     or(isNull(thread.snoozedUntil), lte(thread.snoozedUntil, new Date())),
   );

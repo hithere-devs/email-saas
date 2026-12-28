@@ -4,6 +4,7 @@ import {
   feature,
   type Lane,
   mailbox,
+  type Person,
   type TeamDeed,
   type ThreadStatus,
   teamEvent,
@@ -85,4 +86,19 @@ export async function recordStates(
     const name = await nameIn(db, t.mailboxId, userId);
     await record(db, { threadId: t.id, userId, name, deed: "state", detail: state });
   }
+}
+
+/** Says who sent an email of a conversation, when others work in the same mailbox. */
+export async function writersOf(db: Db, userId: string, mailboxId: string, threadId: string) {
+  if (!(await openShare(db, mailboxId))) return () => null;
+  const rows = await db
+    .select({ messageId: teamEvent.messageId, name: teamEvent.name, userId: teamEvent.userId })
+    .from(teamEvent)
+    .where(and(eq(teamEvent.threadId, threadId), eq(teamEvent.deed, "answered")));
+  return (mail: { id: string; from: Person }) => {
+    const known = rows.find((row) => row.messageId === mail.id);
+    if (known) return known.userId === userId ? null : known.name;
+    // From before it was shared, or straight from the mail service.
+    return mail.from.name || mail.from.address;
+  };
 }

@@ -9,6 +9,8 @@ export const teamTabs = ["mine", "nobody", "all", "late", "mentions", "approvals
 export const teamSettings = z.object({
   /** What the team page shows first. */
   firstTab: z.enum(teamTabs).default("mine"),
+  /** Which shared mail Today asks about: yours, also what nobody has, or everything. */
+  today: z.enum(["mine", "open", "all"]).default("open"),
   /** A small initial in lists, for who has a conversation. */
   showHolder: z.boolean().default(true),
   /** Lets the others see that you are reading. That you are answering is always shown. */

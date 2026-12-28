@@ -2,7 +2,6 @@ import { and, asc, desc, eq, gt, inArray, not, sql } from "drizzle-orm";
 import type { Db } from "../../db";
 import {
   mailbox,
-  message,
   outgoing,
   teamCase,
   teamEvent,
@@ -379,15 +378,4 @@ export async function clash(
   return writing
     ? { name: await nameIn(db, box.id, writing.userId), doing: "answering", at: writing.at }
     : null;
-}
-
-/** Who wrote each sent email of a conversation, for the names above them. */
-export async function writersOf(db: Db, userId: string, threadId: string) {
-  if (!(await open(db, userId, threadId, "read"))) return [];
-  const rows = await db
-    .select({ messageId: teamEvent.messageId, name: teamEvent.name, userId: teamEvent.userId })
-    .from(teamEvent)
-    .innerJoin(message, eq(message.id, teamEvent.messageId))
-    .where(and(eq(teamEvent.threadId, threadId), eq(teamEvent.deed, "answered")));
-  return rows.map(({ userId: by, ...row }) => ({ ...row, mine: by === userId }));
 }

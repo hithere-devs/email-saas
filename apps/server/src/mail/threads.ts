@@ -11,7 +11,7 @@ import {
   teamSeen,
   thread,
 } from "../db/schema";
-import { recordStates } from "../features/team/history";
+import { recordStates, writersOf } from "../features/team/history";
 import { boxesWithOwnMarks, boxIds, inView, may, starredFor, unreadFor, writtenBy } from "./access";
 import { listFiles } from "./files";
 import { trackingFor } from "./tracking";
@@ -199,6 +199,7 @@ export async function getThread(db: Db, userId: string, id: string) {
     )
     .orderBy(desc(outgoing.updatedAt))
     .limit(1);
+  const writers = await writersOf(db, userId, found.mailboxId, id);
   const { prepareClaimedAt: _claimed, prepareAttempts: _attempts, ...visible } = found;
   return {
     ...visible,
@@ -207,6 +208,8 @@ export async function getThread(db: Db, userId: string, id: string) {
       : null,
     messages: messages.map((m) => ({
       ...m,
+      /** In a shared mailbox: who of you sent it. Null when it was this person, or came in. */
+      sentBy: m.outgoing ? writers(m) : null,
       html: showInlinePictures(
         m.html,
         files.filter((file) => file.messageId === m.id),

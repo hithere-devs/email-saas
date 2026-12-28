@@ -165,6 +165,20 @@ it("gives conversations to people, tells them, and writes down who did what", as
   expect(people.find((p) => p.id === "cleo")).toMatchObject({ open: 0, waiting: 0 });
 });
 
+it("asks in Today about your own mail and what nobody has, or as you choose", async () => {
+  const [mine, theirs, free] = [await mail("Mine"), await mail("Theirs"), await mail("Free")];
+  await as("ben").team.assign({ threadIds: [mine], to: "ben" });
+  await as("ben").team.assign({ threadIds: [theirs], to: "cleo" });
+  const asked = async () => (await as("ben").today()).decisions.map((d) => d.subject).sort();
+  expect(await asked()).toEqual(["Free", "Mine"]);
+  await as("ben").updateFeature({ name: "team", settings: { today: "mine" } });
+  expect(await asked()).toEqual(["Mine"]);
+  await as("ben").updateFeature({ name: "team", settings: { today: "all" } });
+  expect(await asked()).toEqual(["Free", "Mine", "Theirs"]);
+  expect((await as("dan").today()).decisions).toEqual([]);
+  expect((await as("cleo").thread({ id: free })).id).toBe(free);
+});
+
 it("keeps notes inside, and finds the people they name", async () => {
   const people = [
     { userId: "1", name: "Ana Lima" },
@@ -243,11 +257,10 @@ it("puts the right name and signature on answers, and notes who sent them", asyn
   expect(left?.from.name).toBe("Cleo Park (Support)");
   // The first one to answer has it from then on.
   expect(await holder(id)).toBe("ben");
-  expect((await as("dan").team.writers({ threadId: id })).map((w) => w.name)).toEqual([
-    "Ben Okoro",
-    "Ben Okoro",
-    "Cleo Park",
-  ]);
+  const sentBy = async (who: Who) =>
+    (await as(who).thread({ id })).messages.filter((m) => m.outgoing).map((m) => m.sentBy);
+  expect(await sentBy("dan")).toEqual(["Ben Okoro", "Ben Okoro", "Cleo Park"]);
+  expect(await sentBy("ben")).toEqual([null, null, "Cleo Park"]);
   const { people } = await as("ana").team.numbers();
   expect(people.find((p) => p.id === "ben")).toMatchObject({ answered: 2 });
 });

@@ -220,8 +220,9 @@ const quiet: Record<string, { right: Right; input: () => unknown; got: (r: never
     input: () => ({ view: "reply" }),
     got: (r: { threads: unknown[] }) => r.threads.length > 0,
   },
+  // Who can only read has nothing to decide there.
   today: {
-    right: "read",
+    right: "answer",
     input: () => undefined,
     got: (r: { decisions: unknown[]; notices: unknown[] }) =>
       r.decisions.length > 0 || r.notices.length > 0,
@@ -287,7 +288,6 @@ const elsewhere = [
   "sentCounts",
   "sentNews",
   "team.clash",
-  "team.writers",
   "team.approvals",
   "team.decide",
   "team.handOutNow",
