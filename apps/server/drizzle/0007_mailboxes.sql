@@ -42,4 +42,5 @@ ALTER TABLE "attachment" ADD CONSTRAINT "attachment_file_id_file_id_fk" FOREIGN 
 ALTER TABLE "rule" ADD CONSTRAINT "rule_mailbox_id_mailbox_id_fk" FOREIGN KEY ("mailbox_id") REFERENCES "public"."mailbox"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 UPDATE "mailbox" b SET "autopilot_on" = a."enabled", "follow_up_days" = least(a."follow_up_days", 10), "style" = a."style", "style_by" = a."style_by", "style_at" = a."style_at", "about" = a."about" FROM "autopilot" a WHERE a."user_id" = b."user_id";--> statement-breakpoint
 INSERT INTO "preferences" ("user_id", "time_zone") SELECT "user_id", "time_zone" FROM "autopilot" ON CONFLICT DO NOTHING;--> statement-breakpoint
-UPDATE "mailbox" SET "label" = left(split_part("address", '@', 1), 24) WHERE "label" = '';
+UPDATE "mailbox" SET "label" = left(split_part("address", '@', 1), 24) WHERE "label" = '';--> statement-breakpoint
+UPDATE "thread" SET "prepared_at" = NULL, "prepare_claimed_at" = NULL, "prepare_attempts" = 0 WHERE "external_id" IS NOT NULL AND "status" = 'inbox' AND "sorted_by" <> 'person' AND "last_message_at" > now() - interval '7 days';

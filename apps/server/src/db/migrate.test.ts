@@ -85,6 +85,11 @@ it("moves the autopilot settings of a person to each of their mailboxes", async 
     insert into autopilot (user_id, enabled, follow_up_days, style, style_by, about, time_zone)
       values ('u', false, 5, 'Short.', 'person', 'Lives in Pune', 'Asia/Kolkata');
     insert into rule (id, user_id, text, action) values ('r', 'u', 'Star it', '{"starred":true}');
+    insert into thread (id, mailbox_id, external_id, subject, people, lane, status, sorted_by, last_message_at, prepared_at) values
+      ('recent', 'a', 'x1', 's', '[]', 'read', 'inbox', 'model', now() - interval '1 day', now()),
+      ('older', 'a', 'x2', 's', '[]', 'read', 'inbox', 'model', now() - interval '20 days', now()),
+      ('done', 'a', 'x3', 's', '[]', 'read', 'done', 'model', now() - interval '1 day', now()),
+      ('moved', 'a', 'x4', 's', '[]', 'rest', 'inbox', 'person', now() - interval '1 day', now());
   `);
   for (const name of files.slice(at)) await client.exec(readFileSync(join(folder, name), "utf8"));
   const boxes = await client.query(
@@ -115,5 +120,8 @@ it("moves the autopilot settings of a person to each of their mailboxes", async 
   expect(saved.rows).toEqual([{ user_id: "u", time_zone: "Asia/Kolkata", undo_seconds: 10 }]);
   // Old rules keep working for every mailbox.
   expect((await client.query("select mailbox_id from rule")).rows).toEqual([{ mailbox_id: null }]);
+  // Recent open mail is read again, because it may hold an important notice.
+  const again = await client.query("select id from thread where prepared_at is null");
+  expect(again.rows).toEqual([{ id: "recent" }]);
   await client.close();
 });
