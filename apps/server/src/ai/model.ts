@@ -14,6 +14,7 @@ export function chatModel() {
     apiKey: AI_API_KEY,
     // Sends the expected answer format along, which sorting depends on.
     supportsStructuredOutputs: true,
+    includeUsage: true,
   }).chatModel(AI_MODEL);
 }
 
@@ -31,7 +32,10 @@ export function agentModel() {
   }).chatModel(AGENT_MODEL);
 }
 /** A model on your own machine does one thing at a time. A service can do several. */
-export const agentAtOnce = () => (oneAtATime(env().AGENT_BASE_URL ?? env().AI_BASE_URL) ? 1 : 6);
+const agentIsLocal = () => oneAtATime(env().AGENT_BASE_URL ?? env().AI_BASE_URL);
+export const agentAtOnce = () => (agentIsLocal() ? 1 : 6);
+/** How much its model can hold. Services hold far more than what fits on most computers. */
+export const agentRoom = () => env().AGENT_CONTEXT ?? (agentIsLocal() ? 16_000 : 100_000);
 
 export type Embedder = (texts: string[]) => Promise<number[][]>;
 

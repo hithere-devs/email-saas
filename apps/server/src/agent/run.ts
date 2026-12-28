@@ -1,12 +1,11 @@
 import { type LanguageModel, type ModelMessage, streamText, type ToolSet } from "ai";
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { writerFor } from "../ai/autopilot";
-import { agentAtOnce, agentModel, type Embedder, embedder } from "../ai/model";
+import { agentAtOnce, agentModel, agentRoom, type Embedder, embedder } from "../ai/model";
 import { forPerson } from "../ai/priority";
 import { clip } from "../ai/prompt";
 import type { Db } from "../db";
 import { agentCall, agentEvent, agentMemory, agentSkill, agentTask, mailbox } from "../db/schema";
-import { env } from "../env";
 import { listFiles } from "../mail/files";
 import { getPreferences } from "../mail/preferences";
 import { makeRoom, openCalls, renameCalls, results } from "./history";
@@ -53,7 +52,7 @@ export async function workNext(db: Db, deps?: Deps): Promise<boolean> {
       embed: deps?.embed ?? embedder(),
       web: deps?.web ?? openWeb(),
       atOnce: deps?.atOnce ?? agentAtOnce(),
-      room: deps?.room ?? env().AGENT_CONTEXT,
+      room: deps?.room ?? agentRoom(),
       now: deps?.now ?? (() => new Date()),
       signal: controller.signal,
     });

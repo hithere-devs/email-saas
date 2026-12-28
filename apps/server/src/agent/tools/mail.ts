@@ -1,14 +1,26 @@
 import { and, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
 import { fromLocal, localTime } from "../../ai/clock";
+import { matchRule } from "../../ai/prepare";
+import { forPerson } from "../../ai/priority";
 import { asEmails, clip, quote } from "../../ai/prompt";
-import { activity, attachment, type Lane, message, thread, type Undo } from "../../db/schema";
+import {
+  activity,
+  attachment,
+  type Lane,
+  message,
+  type RuleAction,
+  thread,
+  type Undo,
+} from "../../db/schema";
 import { inView, ownedBy } from "../../mail/access";
+import { describeAction, saveRule } from "../../mail/autopilot-rules";
 import { listContacts } from "../../mail/contacts";
 import { searchMail } from "../../mail/search";
 import {
   getThread,
   listThreads,
+  recentInbox,
   type ThreadPatch,
   threadViews,
   updateThreads,
@@ -164,6 +176,65 @@ export const mailTools: Toolbox = {
     },
   }),
 
+  make_rule: agentTool({
+    description:
+      "Make a standing rule for mail that arrives from now on: file it, star it, label it or move it to a lane. For mail that is already there, use file_mail.",
+    input: z.object({
+      rule: z.string().min(3).max(300).describe("In the person's words, with any exception"),
+      from_address: z.email().optional().describe("Only when it is about one sender"),
+      done: z.boolean().optional(),
+      star: z.boolean().optional(),
+      lane: z.enum(["reply", "waiting", "read", "rest"]).optional(),
+      label: z.string().min(1).max(40).optional(),
+    }),
+    label: ({ rule }) => `Make a rule: ${rule}`,
+    asks: "sending",
+    preview: async (c, input) => {
+      const action = ruleAction(input);
+      const recent = await recentInbox(c.db, c.userId, c.task.mailboxId ?? undefined);
+      const from = input.from_address?.toLowerCase();
+      const matches = from
+        ? recent.filter((t) => t.people.some((p) => p.address.toLowerCase() === from))
+        : (
+            await forPerson(() =>
+              matchRule(
+                c.model,
+                input.rule,
+                recent.map((t) => ({
+                  from: t.people[0] ?? { name: "", address: "" },
+                  subject: t.subject,
+                  gist: t.summary ?? t.snippet,
+                })),
+              ),
+            )
+          ).flatMap((index) => recent[index] ?? []);
+      return {
+        rule: {
+          text: input.rule,
+          fromAddress: from ?? null,
+          action,
+          actionLabel: describeAction(action),
+        },
+        matches: matches.map(({ id, subject, people, lastMessageAt }) => ({
+          id,
+          subject,
+          people,
+          lastMessageAt,
+        })),
+      };
+    },
+    run: async (c, input) => {
+      await saveRule(c.db, c.userId, {
+        text: input.rule.trim(),
+        fromAddress: input.from_address?.toLowerCase() ?? null,
+        action: ruleAction(input),
+        applyTo: [],
+        mailboxId: c.task.mailboxId,
+      });
+      return "The rule is on. The person can change it on the Autopilot page.";
+    },
+  }),
+
   trash_mail: agentTool({
     description: "Move conversations to trash. Only when the person wants them deleted.",
     input: z.object({ ids: z.array(z.string()).min(1).max(200) }),
@@ -202,6 +273,22 @@ export const mailTools: Toolbox = {
       );
     },
   }),
+};
+const ruleAction = (input: {
+  done?: boolean;
+  star?: boolean;
+  lane?: Lane;
+  label?: string;
+}): RuleAction => {
+  const action: RuleAction = {
+    ...(input.done && { status: "done" }),
+    ...(input.star && { starred: true }),
+    ...(input.lane && { lane: input.lane }),
+    ...(input.label && { label: input.label.trim() }),
+  };
+  if (!Object.keys(action).length)
+    throw new ToolProblem("Say what the rule does: done, star, lane or label.");
+  return action;
 };
 const shown = (t: typeof thread.$inferSelect) => ({
   id: t.id,

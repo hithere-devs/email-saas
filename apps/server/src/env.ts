@@ -25,7 +25,7 @@ const schema = z.object({
   AGENT_MODEL: optional,
   AGENT_API_KEY: optional,
   /** How much the agent's model can hold, in tokens. */
-  AGENT_CONTEXT: z.preprocess(blank, z.coerce.number().int().min(8000).default(16_000)),
+  AGENT_CONTEXT: z.preprocess(blank, z.coerce.number().int().min(8000).optional()),
   /** Web search: your own SearXNG, or a key for Brave or Tavily. */
   SEARCH_URL: optionalUrl,
   BRAVE_API_KEY: optional,

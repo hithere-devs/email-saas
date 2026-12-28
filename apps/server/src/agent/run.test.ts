@@ -9,6 +9,7 @@ import {
   agentTool,
   mailbox,
   outgoing,
+  rule,
   thread,
   user,
 } from "../db/schema";
@@ -494,6 +495,25 @@ describe("the pace", () => {
 });
 
 describe("growing", () => {
+  it("offers a rule with the mail it would have caught, and keeps it for that mailbox", async () => {
+    await start("Star everything from Maya", { mailboxId: "work" });
+    const id = (await db.select().from(agentTask))[0]?.id ?? "";
+    const input = { rule: "Star mail from Maya", from_address: maya.address, star: true };
+    const { model: m, asked } = model([
+      { tool: "make_rule", input: { rule: "Do something" } },
+      { tool: "make_rule", input },
+    ]);
+    await workNext(db, { model: m, web });
+    expect(asked[1]).toContain("Say what the rule does");
+    const call = await waitingCall(id);
+    expect(call?.preview).toMatchObject({ rule: { actionLabel: "Star" }, matches: [{ id: mail }] });
+    await answerCall(db, "sam", call?.id ?? "", { yes: true });
+    await workNext(db, { model: m, web });
+    expect(await db.select().from(rule)).toMatchObject([
+      { mailboxId: "work", fromAddress: maya.address, action: { starred: true } },
+    ]);
+  });
+
   it("remembers for the next task", async () => {
     await start("Remember I am vegetarian");
     const fact = { fact: "Is vegetarian" };

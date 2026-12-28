@@ -29,6 +29,7 @@ import {
   queueDraft,
   saveDraft,
   TooLarge,
+  withFiles,
 } from "../mail/outbox";
 import { getPreferences, updatePreferences } from "../mail/preferences";
 import { createSampleMailbox } from "../mail/sample";
@@ -452,6 +453,13 @@ export const appRouter = router({
   outgoing: userProcedure
     .input(view.optional())
     .query(({ ctx, input }) => listOutgoing(ctx.db, ctx.user.id, input?.mailboxId)),
+
+  /** One draft or planned email as it is now. Null once it is gone or sent. */
+  draft: userProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
+    const found = await findDraft(ctx.db, ctx.user.id, input.id);
+    if (!found || !["draft", "queued", "failed"].includes(found.status)) return null;
+    return withFiles(ctx.db, ctx.user.id, found);
+  }),
 
   removeFile: userProcedure.input(z.object({ id: z.string() })).mutation(async ({ ctx, input }) => {
     if (!(await removeFile(ctx.db, ctx.user.id, input.id))) throw missing("file");

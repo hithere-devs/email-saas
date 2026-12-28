@@ -65,6 +65,7 @@ export async function helper(
   const result = await forPerson(() =>
     generateText({
       model: c.model,
+      ...(c.atOnce === 1 && { reasoning: "none" as const }),
       tools: {
         ...(web && webTools),
         finish: tool({

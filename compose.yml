@@ -15,6 +15,13 @@ services:
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_MODEL: ${AI_MODEL:-}
       AI_API_KEY: ${AI_API_KEY:-}
+      AGENT_BASE_URL: ${AGENT_BASE_URL:-}
+      AGENT_MODEL: ${AGENT_MODEL:-}
+      AGENT_API_KEY: ${AGENT_API_KEY:-}
+      AGENT_CONTEXT: ${AGENT_CONTEXT:-}
+      SEARCH_URL: ${SEARCH_URL:-}
+      BRAVE_API_KEY: ${BRAVE_API_KEY:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
       EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-}
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
@@ -39,6 +46,19 @@ services:
       test: ["CMD-SHELL", "pg_isready -U hithere"]
       interval: 3s
       retries: 20
+    restart: unless-stopped
+
+  # Optional web search for the agent: docker compose --profile search up --detach
+  # Then set SEARCH_URL to http://search:8080, or to http://localhost:8888 when the app runs without Docker.
+  search:
+    image: searxng/searxng:latest
+    profiles: [search]
+    environment:
+      SEARXNG_SECRET: ${BETTER_AUTH_SECRET:-only-for-this-computer}
+    volumes:
+      - ./docker/searxng.yml:/etc/searxng/settings.yml:ro
+    ports:
+      - "127.0.0.1:8888:8080"
     restart: unless-stopped
 
 volumes:

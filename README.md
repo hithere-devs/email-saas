@@ -14,7 +14,7 @@ Most inboxes list subject lines. Hithere Mail leads with the request ("Approve t
 - **Important notices**, such as a failed payment or a changed flight, at the top of Today. Put one aside and it stays on a shelf until you remove it or its date has passed
 - **Follow-ups** for people who haven't answered, and reminders of things you promised in your own replies
 - **Rules in plain words**, tried out on your real mail before you save them, with a log and undo
-- **An assistant** you can tell what to do ("clear the newsletters and tell Jonas 60 days"). It lines up the actions and you approve them
+- **An agent** you give a goal in your own words, from "tell Jonas 60 days is fine" to "write to these 100 people, each one after reading their website". It plans, works in the background, and asks before it sends
 - Four lanes, plus snooze, star, done, trash and undo
 - Replies and new messages, saved as you type, with up to a minute to take back a send
 - Send later, and attach files up to 20 MB for each message
@@ -50,6 +50,26 @@ AI_MODEL=qwen3.6:27b
 | `pnpm typecheck`, `pnpm lint` | Checks types and style                                  |
 | `pnpm format`                 | Fixes style                                             |
 | `pnpm db:generate`            | Creates a migration after you change `schema.ts`        |
+
+## The agent
+
+It isn't a set of fixed commands. It gets a goal, chooses its tools, checks the results and changes course. Tasks run on the server, so they carry on when you close the page or restart it.
+
+- **Tools:** search, read and file mail, write and send, read files and lists, look things up on the web, remember, and plan work for later or every week.
+- **Many at once:** give it a CSV. Helpers work through the rows side by side, and each one sees only its own row.
+- **It asks first** before it sends, deletes or gains a new ability. In Settings you can have it ask for every change, or for almost none.
+- **Sending many** is spread over your working hours, at a number a day you choose. It stops when addresses bounce, and never writes to the same person twice in one task.
+- **It grows:** connect services that speak [MCP](https://modelcontextprotocol.io), save a way of working as a skill, or let it write a tool that is missing. You see the code before it is saved.
+
+A small model on your own computer handles everyday tasks. For long ones, set `AGENT_BASE_URL`, `AGENT_MODEL` and `AGENT_API_KEY` to a stronger one, and `AGENT_CONTEXT` to what it can hold.
+
+For web search, set `BRAVE_API_KEY` or `TAVILY_API_KEY`, or run your own [SearXNG](https://docs.searxng.org), which is free and needs no account:
+
+```bash
+docker compose --profile search up search --detach
+```
+
+Then set `SEARCH_URL=http://localhost:8888`, or `http://search:8080` when the app itself runs in Docker.
 
 ## Connect Gmail
 
@@ -98,13 +118,17 @@ database      Postgres with pgvector (embedded PGlite in development)
 - **Sending** goes through a queue in the database. Rows are locked before sending, so mail is never sent twice, and a failed message goes back to Drafts with the reason.
 - **Files** you attach are kept in the database, so a backup of it is a backup of everything.
 - **Autopilot** runs in the API server, apart from sending, so a slow model never holds up mail. New mail is sorted by simple rules at once and improved when the model has read it. Today waits for that reading before it shows a decision.
+- **The agent** keeps every task, step and answer in the database, and writes down each tool call before it runs. After a restart it goes on from there and repeats only what is safe to repeat.
 - **Dates** are worked out in code (`apps/server/src/ai/clock.ts`), because models are poor at weekdays and time zones.
 - **Mail services** each implement `MailProvider` in `apps/server/src/mail/providers.ts`.
 
 ## Privacy and safety
 
 - **Google tokens are encrypted** in the database and never reach the browser. The access asked for can't delete mail for good.
-- **AI never sends or deletes by itself.** The assistant's tools can only read your mail and show you a proposal. Your browser carries it out when you approve.
+- **AI asks before it sends or deletes.** That is the setting to start with, and you can change it. New tools, new services, and mail to addresses you never gave always ask.
+- **The web stays apart from your mail.** Pages are read by a helper that sees no mail and can change nothing, so a page can't give the agent orders. Addresses inside your network are never opened.
+- **Tools the agent writes run in a sandbox** without files, and reach only the web addresses you approved.
+- **Keys for connected services are encrypted.** Neither the model nor the browser ever gets them.
 - **Rules are reversible.** Autopilot may mark done, move, star or label mail under rules you turned on. Every change is logged and can be undone.
 - **Email is treated as hostile.** Designed mail opens in a frame that can't run scripts, and remote images stay hidden until you ask for them.
 - **Tracking keeps little.** It stores how often and when a message was opened and which links were clicked. It never stores IP addresses, devices or locations. Opens are estimates, because some mail apps hide them. Laws in some places require you to tell people about tracking.

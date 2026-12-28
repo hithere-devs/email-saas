@@ -1,0 +1,7 @@
+# Web search for the agent. Only the app and this computer can reach it.
+use_default_settings: true
+server:
+  limiter: false
+search:
+  # The app reads JSON.
+  formats: [html, json]

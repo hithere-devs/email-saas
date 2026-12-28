@@ -40,5 +40,9 @@ jobs:
           echo "SAMPLE_MAILBOX=1" >> .env
       - run: docker compose up --build --detach --wait --wait-timeout 120
       - run: node scripts/smoke.mjs http://localhost:3000
+      # The optional web search has to answer in JSON, which is off in its own defaults.
+      - run: |
+          docker compose --profile search up search --detach
+          curl --silent --fail --retry 20 --retry-all-errors --retry-delay 2 "http://localhost:8888/search?q=email&format=json" | jq --exit-status 'has("results")'
       - if: failure()
         run: docker compose logs
