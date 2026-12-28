@@ -30,6 +30,7 @@
   "share_target": {
     "action": "/mail/today",
     "method": "GET",
+    "enctype": "application/x-www-form-urlencoded",
     "params": { "title": "share_title", "text": "share_text", "url": "share_url" }
   },
   "protocol_handlers": [{ "protocol": "mailto", "url": "/mail/today?mailto=%s" }]

@@ -133,7 +133,7 @@ export function TaskTable({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  if (isError)
+  if (isError && !data)
     return (
       <div className="column grid justify-items-start gap-4 pt-16">
         <h1 className="flare text-3xl">This list did not load</h1>

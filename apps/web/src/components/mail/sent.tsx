@@ -91,7 +91,7 @@ export function Sent() {
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   if (list.isPending) return <ListSkeleton />;
-  if (list.isError)
+  if (list.isError && !list.data)
     return (
       <div className="grid justify-items-start gap-4 p-7">
         <h1 className="flare text-2xl">Sent mail did not load</h1>

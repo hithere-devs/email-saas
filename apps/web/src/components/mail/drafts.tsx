@@ -57,7 +57,7 @@ export function Drafts({ onOpen }: { onOpen: (draft: Outgoing) => void }) {
   );
 
   if (isPending) return <ListSkeleton />;
-  if (isError)
+  if (isError && !data)
     return (
       <div className="grid justify-items-start gap-4 p-7">
         <h1 className="flare text-2xl">Drafts did not load</h1>

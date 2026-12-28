@@ -38,7 +38,7 @@ export function TaskPage({ task: id, list, call: callId }: Props) {
       Back to the task
     </button>
   );
-  if (isError || (task && !call && !list))
+  if ((isError && !task) || (task && !call && !list))
     return (
       <div className="column grid justify-items-start gap-4 pt-16">
         <h1 className="flare text-3xl">This is not here any more</h1>

@@ -6,11 +6,14 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import { authClient } from "@/lib/auth-client";
-import { lastUser, rememberUser } from "@/lib/keep-mail";
+import { keepsMail, lastUser, rememberUser } from "@/lib/keep-mail";
 import { NotFound, PageError, Root } from "@/pages/root";
 
 async function session() {
-  const { data, error } = await authClient.getSession();
+  const { data, error } = await authClient.getSession({
+    // With mail kept on this device, there is something to show when the server takes too long.
+    fetchOptions: keepsMail() ? { timeout: 4000 } : {},
+  });
   if (error) throw new Error("The server did not answer.");
   return data;
 }

@@ -32,7 +32,8 @@ export function ThreadView(props: Props) {
   const trpc = useTRPC();
   const { data, isPending, error, refetch } = useQuery(trpc.thread.queryOptions({ id: props.id }));
   if (isPending) return <ConversationSkeleton />;
-  if (error)
+  // A conversation that is gone says so. One that could not be refreshed stays readable.
+  if (error && (!data || error.data?.httpStatus === 404))
     return (
       <div className="column grid justify-items-start gap-5 pt-16">
         <h1 className="flare text-3xl">{error.message}</h1>

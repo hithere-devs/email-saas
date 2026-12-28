@@ -47,7 +47,7 @@ export function Tasks({ open, news }: { open: string | null; news: TaskRow[] }) 
   );
 
   if (isPending) return <ListSkeleton />;
-  if (isError)
+  if (isError && !data)
     return (
       <div className="grid justify-items-start gap-4 p-7">
         <h1 className="flare text-2xl">Your tasks did not load</h1>

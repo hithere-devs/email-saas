@@ -171,7 +171,7 @@ export function Lane({
         <Sent />
       ) : list.isPending ? (
         <ListSkeleton />
-      ) : list.isError ? (
+      ) : list.isError && !list.data ? (
         <div className="grid justify-items-start gap-4 p-7">
           <h1 className="flare text-2xl">This list did not load</h1>
           <button type="button" className="btn btn-go" onClick={() => list.refetch()}>

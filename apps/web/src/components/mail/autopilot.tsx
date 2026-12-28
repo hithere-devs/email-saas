@@ -18,7 +18,7 @@ export function Autopilot({ onOpenThread }: { onOpenThread: (id: string) => void
       refetchInterval: (query) => (query.state.data?.preparing ? 4000 : 30_000),
     }),
   );
-  if (isError)
+  if (isError && !data)
     return (
       <div className="column grid justify-items-start gap-4 pt-16">
         <h1 className="flare text-3xl">Autopilot did not load</h1>

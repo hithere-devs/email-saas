@@ -88,7 +88,7 @@ export function TaskPanel({ id, shown, onChanged, onOpenThread }: PanelProps) {
           <div className="flex items-center justify-end px-3 pt-1 wide:px-5">
             <CloseButton hint />
           </div>
-          {isError ? (
+          {isError && !task ? (
             <div className="grid justify-items-start gap-3 px-8 pt-2 wide:px-10">
               <h2 className="flare text-2xl">This task is not here any more</h2>
               <button

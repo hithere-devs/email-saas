@@ -27,21 +27,24 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-/** The newest page when there is a connection, and otherwise the one from last time. */
+const PATIENCE = 3000;
+/**
+ * The newest page when the server answers, and otherwise the one from last time. A connection that
+ * is there but gets nowhere, like in a train, counts as none.
+ */
 async function page(request) {
   const cache = await caches.open(SHELL);
-  try {
-    const answer = await fetch(request);
+  const last = await cache.match("/");
+  const fresh = fetch(request).then(async (answer) => {
+    // While the server restarts, the app itself can still open and try again by itself.
+    if (answer.status >= 502 && last) return last;
     if (answer.ok && (answer.headers.get("content-type") ?? "").includes("text/html"))
       await cache.put("/", answer.clone());
-    // While the server restarts, the app itself can still open and try again by itself.
-    if (answer.status >= 502) return (await cache.match("/")) ?? answer;
     return answer;
-  } catch (error) {
-    const last = await cache.match("/");
-    if (last) return last;
-    throw error;
-  }
+  });
+  if (!last) return fresh;
+  const enough = new Promise((resolve) => setTimeout(() => resolve(last), PATIENCE));
+  return Promise.race([fresh.catch(() => last), enough]);
 }
 
 /** Built files never change under the same name, so once is enough. */

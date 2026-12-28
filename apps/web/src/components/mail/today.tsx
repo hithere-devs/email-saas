@@ -94,7 +94,8 @@ export function Today() {
   };
 
   if (isPending) return <ConversationSkeleton />;
-  if (isError)
+  // What was loaded stays on the screen when a later look fails.
+  if (isError && !data)
     return (
       <div className="column grid justify-items-start gap-4 pt-16">
         <h1 className="flare text-3xl">Today did not load</h1>
