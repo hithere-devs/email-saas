@@ -287,6 +287,7 @@ describe("stopping and starting again", () => {
   });
 
   it("does not repeat something when it cannot tell whether it happened", async () => {
+    await updatePreferences(db, "sam", { agentAsks: "never" });
     await start("Later");
     const plan = { task: "Look again", start: "2099-01-01T09:00" };
     await workNext(db, { model: model([{ tool: "plan_task", input: plan }]).model, web });
@@ -417,6 +418,10 @@ describe("many at once", () => {
     // The addresses are in the file the person gave.
     expect(strangers).toEqual([]);
     expect(new Set(emails.map((e) => e.subject)).size).toBe(99);
+    expect(emails[0]).toMatchObject({
+      subject: "About Company 0",
+      to: [{ name: "Person 0", address: "p0@many.example" }],
+    });
     await answerCall(db, "sam", call?.id ?? "", { yes: true });
     await workNext(db, { model: m, web });
     const sent = await drafts();
@@ -514,10 +519,15 @@ describe("growing", () => {
     ]);
   });
 
-  it("remembers for the next task", async () => {
-    await start("Remember I am vegetarian");
+  it("remembers for the next task, once the person agrees", async () => {
+    const id = await start("Remember I am vegetarian");
     const fact = { fact: "Is vegetarian" };
-    await workNext(db, { model: model([{ tool: "remember", input: fact }]).model, web });
+    const steps = [{ tool: "remember", input: fact }, { text: "Ok" }];
+    const { model: first } = model(steps);
+    await workNext(db, { model: first, web });
+    expect(await db.select().from(agentMemory)).toEqual([]);
+    await answerCall(db, "sam", (await waitingCall(id))?.id ?? "", { yes: true });
+    await workNext(db, { model: first, web });
     expect(await db.select().from(agentMemory)).toMatchObject([
       { userId: "sam", text: "Is vegetarian" },
     ]);

@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "tsx watch --clear-screen=false src/index.ts",
-    "build": "tsdown src/index.ts src/migrate.ts --format esm --platform node --target node22",
+    "build": "tsdown src/index.ts src/migrate.ts src/agent/sandbox-worker.ts --format esm --platform node --target node22",
     "start": "NODE_ENV=production node dist/index.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

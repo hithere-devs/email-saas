@@ -82,7 +82,7 @@ export async function helper(
       abortSignal: c.signal,
       instructions: `You do one piece of work for ${c.me.name} and give the result with the finish tool.
 ${web ? `Look things up first${search ? "" : ". There is no web search, so open pages by their address"}. Use what you can open, and prefer the most direct source. ${outside}` : ""}
-Never make up a fact. When you cannot find something, write "not found". Use commas or full stops, never long dashes.
+Never make up a fact, and nothing about ${c.me.name} either: do not write that they use, tried or know something unless it says so below. When you cannot find something, write "not found". Use commas or full stops, never long dashes.
 
 What finish needs:
 ${names.map((n) => `${n}: ${fields[n]}`).join("\n")}

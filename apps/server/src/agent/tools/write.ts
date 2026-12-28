@@ -26,6 +26,13 @@ const toPeople = (text: string, names: Map<string, string>): Person[] =>
       .trim();
     return { address: found, name: names.get(found) || (name.includes("@") ? "" : name) };
   });
+/** Adds the name from the list, when the address stands alone. */
+const addressed = (to = "", name = "") => {
+  const found = address(to);
+  return found && found === to.trim().toLowerCase() && name.trim()
+    ? `${name.replace(/[<>,;"\n]/g, " ").trim()} <${found}>`
+    : to;
+};
 const plainDashes = (text: string) => text.replace(/\s*\u2014\s*/g, ", ").trim();
 const people = async (c: Context) =>
   new Map((await listContacts(c.db, c.userId)).map((p) => [p.address.toLowerCase(), p.name]));
@@ -36,7 +43,7 @@ async function findDrafts(c: Context, refs: string[]) {
     ...new Set(refs.map((r) => r.replace(/[^\w-]/g, "")).filter((r) => r.length >= 8)),
   ];
   if (!wanted.length) return [];
-  return c.db
+  const found = await c.db
     .select()
     .from(outgoing)
     .where(
@@ -46,6 +53,8 @@ async function findDrafts(c: Context, refs: string[]) {
         or(...wanted.map((ref) => like(outgoing.id, `${ref.slice(0, 36)}%`))),
       ),
     );
+  // In the order they were asked for, so a list goes out from top to bottom.
+  return wanted.flatMap((ref) => found.find((d) => d.id.startsWith(ref)) ?? []);
 }
 
 const sendInput = z.object({
@@ -127,7 +136,12 @@ export const writeTools: Toolbox = {
       emails: z
         .array(
           z.object({
-            to: z.string().optional().describe("Address, or several with commas"),
+            to: z
+              .string()
+              .optional()
+              .describe(
+                "With the name when you know it: Maya Chen <maya@x.example>. Several with commas",
+              ),
             cc: z.string().optional(),
             subject: z.string().optional(),
             text: z.string().min(1),
@@ -183,6 +197,7 @@ export const writeTools: Toolbox = {
             `There is no column ${name}. There are: ${table.columns.join(", ")}.`,
           );
       const names = await people(c);
+      const nameColumn = table.columns.find((n) => /^(full_)?name$/.test(n));
       const problems: string[] = [];
       let made = 0;
       for (const [i, row] of table.rows.entries()) {
@@ -191,7 +206,12 @@ export const writeTools: Toolbox = {
         const draft = await writeOne(
           c,
           names,
-          { to: row[to], subject: row[subject], text: row[text] ?? "", from: input.from },
+          {
+            to: addressed(row[to], nameColumn && row[nameColumn]),
+            subject: row[subject],
+            text: row[text] ?? "",
+            from: input.from,
+          },
           `${call.id}-${i}`,
         );
         if (typeof draft === "string") problems.push(`row ${i + 1}: ${draft}`);

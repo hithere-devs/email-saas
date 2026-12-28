@@ -127,7 +127,8 @@ database      Postgres with pgvector (embedded PGlite in development)
 - **Google tokens are encrypted** in the database and never reach the browser. The access asked for can't delete mail for good.
 - **AI asks before it sends or deletes.** That is the setting to start with, and you can change it. New tools, new services, and mail to addresses you never gave always ask.
 - **The web stays apart from your mail.** Pages are read by a helper that sees no mail and can change nothing, so a page can't give the agent orders. Addresses inside your network are never opened.
-- **Tools the agent writes run in a sandbox** without files, and reach only the web addresses you approved.
+- **What it keeps for later asks too:** rules, memories and planned tasks count as your own words afterwards, so nothing in an email can add one unseen. Still, no AI is safe from every trick. If you turn asking off, check now and then what it did.
+- **Tools the agent writes run in a sandbox** in a thread of their own, without files, and reach only the web addresses you approved.
 - **Keys for connected services are encrypted.** Neither the model nor the browser ever gets them.
 - **Rules are reversible.** Autopilot may mark done, move, star or label mail under rules you turned on. Every change is logged and can be undone.
 - **Email is treated as hostile.** Designed mail opens in a frame that can't run scripts, and remote images stay hidden until you ask for them.
