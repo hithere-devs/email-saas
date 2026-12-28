@@ -16,6 +16,7 @@ import { createContext } from "./api/trpc";
 import { currentUser, getAuth } from "./auth";
 import { getDb } from "./db";
 import { env, webDir } from "./env";
+import { withFileText } from "./features/documents/documents";
 import { gmailFor } from "./gmail/connect";
 import { findPart } from "./gmail/parse";
 import { findAttachment, findMailbox } from "./mail/access";
@@ -100,8 +101,10 @@ app.post("/api/draft", async (c) => {
   const box = thread && (await findMailbox(db, user.id, thread.mailboxId));
   if (!thread || !box) return c.text("That conversation no longer exists.", 404);
   const me = await writerFor(db, box);
+  const messages = await withFileText(db, user.id, thread.id, thread.messages);
   return streamEvents<{ type: "text"; text: string }>(async (emit) => {
-    for await (const part of draftReply(model, thread, me, instruction, current).stream) {
+    for await (const part of draftReply(model, { ...thread, messages }, me, instruction, current)
+      .stream) {
       if (part.type === "text-delta" && part.text) emit({ type: "text", text: part.text });
       else if (part.type === "error") throw part.error;
     }

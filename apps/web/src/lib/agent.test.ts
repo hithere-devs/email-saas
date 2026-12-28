@@ -112,6 +112,14 @@ it("finds mail, links and emphasis in an answer", () => {
   ]);
 });
 
+it("offers a file it made", () => {
+  const id = "0b9f3c1e-6a1b-4c1d-8e2f-1234567890ab";
+  expect(piecesOf(`Ready: [file:${id}]`)).toEqual([
+    { at: 0, text: "Ready: " },
+    { at: 7, file: id },
+  ]);
+});
+
 it("keeps lists as lists", () => {
   expect(paragraphsOf("Two things:\n- one\n- two\n\n1. first\n2. second\n\nDone.")).toEqual([
     { at: 0, kind: "text", lines: ["Two things:"] },

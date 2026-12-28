@@ -22,14 +22,25 @@ export const clip = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max)}...` : text;
 export const quote = (text: string) => text.replaceAll(/<(\/?)email/gi, "&lt;$1email");
 
-type Mail = { from: Person; sentAt: Date; outgoing: boolean; text: string };
+type Mail = {
+  from: Person;
+  sentAt: Date;
+  outgoing: boolean;
+  text: string;
+  /** The beginning of files that came with it, when reading files is on. */
+  files?: { name: string; text: string }[];
+};
+const asFiles = (files: Mail["files"] = []) =>
+  files.map(
+    (f) => `\n\n[Start of the file "${quote(f.name)}"]\n${quote(f.text)}\n[End of the file]`,
+  );
 
 export const asEmails = (messages: Mail[], timeZone: string, keep = 6, length = 4000) =>
   messages
     .slice(-keep)
     .map(
       (m) =>
-        `<email from="${quote(m.from.name)}" sent="${localTime(m.sentAt, timeZone)}"${m.outgoing ? ' written-by="user"' : ""}>\n${quote(clip(tidyText(m.text), length))}\n</email>`,
+        `<email from="${quote(m.from.name)}" sent="${localTime(m.sentAt, timeZone)}"${m.outgoing ? ' written-by="user"' : ""}>\n${quote(clip(tidyText(m.text), length))}${asFiles(m.files).join("")}\n</email>`,
     )
     .join("\n");
 
