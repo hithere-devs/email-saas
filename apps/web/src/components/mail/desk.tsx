@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import { createPortal } from "react-dom";
 import type { Mailbox, MailFile, Outgoing, Person, ThreadRow } from "@/lib/trpc";
+import type { FollowUpChoice } from "../features/followups/picker";
 import type { Draft } from "./composer";
 
 /** What your side shows. "context" belongs to whatever is open on their side. */
@@ -30,6 +31,8 @@ export type QuickAnswer = {
   /** A time chosen by the person. Without one it leaves after the undo time. */
   sendAt?: Date;
   nudge?: boolean;
+  /** What happens when nobody answers. Left out, the settings decide. */
+  followUp?: FollowUpChoice | null;
 };
 
 export type Desk = {

@@ -300,6 +300,13 @@ export const appRouter = router({
         track: z.boolean().optional(),
         fileIds: z.array(z.string()).max(20).optional(),
         sendAt: sendTime.optional(),
+        /** What happens when nobody answers. Left out, the settings decide. */
+        followUp: z
+          .object({
+            planId: z.string().nullable(),
+            mode: z.enum(["ask", "draft", "send"]).optional(),
+          })
+          .nullish(),
       }),
     )
     .mutation(async ({ ctx, input }) => {

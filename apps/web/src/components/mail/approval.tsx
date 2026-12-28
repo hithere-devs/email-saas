@@ -147,6 +147,7 @@ export function useSending(call: Call) {
     strangers,
     current,
     twice: send?.twice ?? [],
+    never: send?.never ?? [],
     unknown: emails.filter((email) => unknownIn(current(email), strangers).length),
     gaps: emails.filter((email) => findGap(text(email))),
     bare: emails.filter((email) => isBare(batch.drafts.get(email.id))),
@@ -190,7 +191,8 @@ function Sending({ call, taskId, keys }: { call: Call; taskId: string; keys: boo
   const sending = useSending(call);
   const { sendPerDay } = usePreferences();
   const { page } = useRoute();
-  const { emails, drafts, strangers, unknown, gaps, bare, twice, current, leaveOut } = sending;
+  const { emails, drafts, strangers, unknown, gaps, bare, twice, never, current, leaveOut } =
+    sending;
   const [only] = emails;
   const read = () => openTaskPage(taskId, { call: call.id });
   useKeys(keys && emails.length > 1 ? { o: read } : {}, 3);
@@ -209,7 +211,7 @@ function Sending({ call, taskId, keys }: { call: Call; taskId: string; keys: boo
         {title}
         <p className="mb-3 px-4">{leavingWords(emails, sendPerDay)}</p>
         <EmailSheet email={only} known={drafts.get(only.id)} strangers={strangers} editable />
-        <Twice addresses={twice} />
+        <Twice addresses={twice} never={never} />
       </>
     );
   if (page?.call === call.id)
@@ -217,7 +219,7 @@ function Sending({ call, taskId, keys }: { call: Call; taskId: string; keys: boo
       <>
         {title}
         <p className="px-4 text-pretty">{leavingWords(emails, sendPerDay)}</p>
-        <Twice addresses={twice} />
+        <Twice addresses={twice} never={never} />
       </>
     );
   // The ones that need a look come first, so four lines are enough to see what matters.
@@ -279,17 +281,22 @@ function Sending({ call, taskId, keys }: { call: Call; taskId: string; keys: boo
           </button>
         </div>
       </div>
-      <Twice addresses={twice} />
+      <Twice addresses={twice} never={never} />
     </>
   );
 }
 
-const Twice = ({ addresses }: { addresses: string[] }) =>
-  addresses.length > 0 && (
-    <p className="mt-2.5 px-4 text-sm text-pretty text-soft">
-      Left out, because they already get an email from this task: {addresses.join(", ")}.
-    </p>
-  );
+/** Who gets nothing after a yes, and why. */
+const Twice = ({ addresses, never }: { addresses: string[]; never: string[] }) => (
+  <div className="mt-2.5 grid gap-1 px-4 text-sm text-pretty text-soft empty:hidden">
+    {addresses.length > 0 && (
+      <p>Left out, because they already get an email from this task: {addresses.join(", ")}.</p>
+    )}
+    {never.length > 0 && (
+      <p>Left out, because they are on your never write to list: {never.join(", ")}.</p>
+    )}
+  </div>
+);
 
 /** Long text that opens in place, so the decision stays in sight. */
 export function Folded({

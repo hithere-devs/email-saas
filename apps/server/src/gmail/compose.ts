@@ -12,6 +12,7 @@ export type RawMail = {
   inReplyTo?: string | null;
   references?: string | null;
   files?: { name: string; mimeType: string; data: Buffer }[];
+  headers?: Record<string, string>;
 };
 
 /** Writes a standard email as bytes. The library escapes names and subjects, so they cannot add headers. */
@@ -24,6 +25,7 @@ export async function composeRaw(mail: RawMail) {
     subject: mail.subject,
     text: mail.text,
     html: mail.html,
+    headers: mail.headers,
     attachments: mail.files?.map((f) => ({
       filename: f.name,
       contentType: f.mimeType,

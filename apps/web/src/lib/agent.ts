@@ -13,7 +13,7 @@ export type Filed = { id: string; subject: string; from: string };
 
 /** What a waiting call asks for, in a shape the page can trust. */
 export type Approval =
-  | { kind: "send"; emails: Email[]; twice: string[]; strangers: string[] }
+  | { kind: "send"; emails: Email[]; twice: string[]; never: string[]; strangers: string[] }
   | { kind: "mail"; trash: boolean; mail: Filed[] }
   | {
       kind: "rule";
@@ -77,6 +77,7 @@ export function approvalOf(call: Pick<Call, "tool" | "preview">): Approval {
           };
         }),
         twice: texts(p.twice),
+        never: texts(p.never),
         strangers: texts(p.strangers).map((a) => a.toLowerCase()),
       };
     case "trash_mail":

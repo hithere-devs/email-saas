@@ -16,6 +16,7 @@ import { go } from "@/lib/routes";
 import { history, stateName } from "@/lib/sent";
 import { type FullMessage, type SentMail, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
+import { FollowUpLine, FollowUpMark } from "../features/followups/line";
 import { PersonLink } from "../features/people/person-link";
 import { Act, Acts } from "./answer";
 import { Side, useDesk } from "./desk";
@@ -233,6 +234,7 @@ function Row({ mail, current, onOpen }: { mail: SentMail; current: boolean; onOp
             aria-hidden="true"
           />
           {stateName(mail)}
+          <FollowUpMark threadId={mail.threadId} />
         </span>
         <span className="w-20 shrink-0 text-right text-sm text-soft max-wide:w-auto">
           {shortTime(mail.sentAt)}
@@ -260,6 +262,7 @@ function Detail({ mail }: { mail: SentMail }) {
       </p>
       <h2 className="mt-1 text-xl font-semibold text-balance">{mail.subject}</h2>
       {message && <History message={message} answeredAt={mail.answeredAt} className="mt-6" />}
+      <FollowUpLine threadId={mail.threadId} className="mt-6" history />
     </div>
   );
 }

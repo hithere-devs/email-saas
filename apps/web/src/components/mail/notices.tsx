@@ -6,6 +6,7 @@ import { noticeDay, personName, shortTime } from "@/lib/format";
 import { go } from "@/lib/routes";
 import { type Notice, useTRPC } from "@/lib/trpc";
 import { dropUndo, pushUndo } from "@/lib/undo";
+import { FollowUpsWaiting } from "../features/followups/line";
 import { Act } from "./answer";
 import { useDesk } from "./desk";
 import { useToday } from "./header";
@@ -56,17 +57,21 @@ function useNotices() {
 export function Notices() {
   const { data } = useToday();
   const move = useNotices();
-  if (!data?.notices.length) return null;
+  const followUps = <FollowUpsWaiting className="mb-5 text-lg" />;
+  if (!data?.notices.length) return followUps;
   return (
-    <ul aria-label="Good to know" className="mb-7 grid gap-1">
-      {data.notices.slice(0, 3).map((notice) => (
-        <Line
-          key={notice.threadId}
-          notice={notice}
-          onAside={() => move(notice, "shelf", "new", "Kept aside")}
-        />
-      ))}
-    </ul>
+    <>
+      {followUps}
+      <ul aria-label="Good to know" className="mb-7 grid gap-1">
+        {data.notices.slice(0, 3).map((notice) => (
+          <Line
+            key={notice.threadId}
+            notice={notice}
+            onAside={() => move(notice, "shelf", "new", "Kept aside")}
+          />
+        ))}
+      </ul>
+    </>
   );
 }
 

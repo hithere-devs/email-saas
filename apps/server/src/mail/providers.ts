@@ -11,6 +11,8 @@ export type OutgoingMail = {
   html: string;
   text: string;
   files?: { name: string; mimeType: string; data: Buffer }[];
+  /** Further lines for the head of the mail, such as how to unsubscribe. */
+  headers?: Record<string, string>;
   /** Set for replies, so every mail program keeps the conversation together. */
   reply?: { rfcId: string | null; references: string | null; externalThreadId: string | null };
 };

@@ -10,6 +10,7 @@ import {
   thread,
   tracking,
 } from "../db/schema";
+import { afterSending, beforeSending, type refreshMailbox } from "../features/sending";
 import { afterLeaving, askApproval, beforeLeaving, needsApproval } from "../features/team/leave";
 import { lockMailbox } from "../gmail/sync";
 import { findMailbox, inView, writtenBy } from "./access";
@@ -309,6 +310,8 @@ async function replyTo(db: Db, threadId: string | null) {
 export async function sendDue(
   db: Db,
   providers: (box: typeof mailbox.$inferSelect) => MailProvider = providerFor,
+  /** Reads the latest mail before a follow-up leaves. Tests bring their own. */
+  refresh?: typeof refreshMailbox,
 ): Promise<number> {
   await db
     .update(outgoing)
@@ -349,6 +352,9 @@ export async function sendDue(
     }
     const me = leaving.from;
     const writer = row.userId ?? box.userId;
+    const release = await beforeSending(db, row, box, { refresh });
+    if (!release.go) continue;
+    const { extra } = release;
     let receipt: Receipt | null = null;
     let tracked: Awaited<ReturnType<typeof startTracking>> | null = null;
     try {
@@ -358,8 +364,9 @@ export async function sendDue(
       const sent = await providers(box).send({
         ...row,
         from: me,
-        html: tracked?.html ?? row.html,
-        text: htmlToText(row.html),
+        html: (tracked?.html ?? row.html) + (extra?.html ?? ""),
+        text: htmlToText(row.html) + (extra?.text ?? ""),
+        headers: extra?.headers,
         reply: await replyTo(db, row.threadId),
         files: files.filter((f) => f !== null),
       });
@@ -384,6 +391,7 @@ export async function sendDue(
       console.error("Sent mail could not be filed:", error);
       await db.update(outgoing).set({ status: "sent" }).where(eq(outgoing.id, row.id));
     }
+    await afterSending(db, row, box);
   }
   return claimed.length;
 }

@@ -212,6 +212,7 @@ const guarded: Record<string, { right: Right; input: () => unknown }> = {
   "team.setState": { right: "answer", input: () => ({ threadId: ids.thread, state: "closed" }) },
   "team.note": { right: "read", input: () => ({ threadId: ids.thread, text: "Note" }) },
   "team.changeNote": { right: "manage", input: () => ({ id: ids.note, text: null }) },
+  "health.goOn": { right: "own", input: () => ({ mailboxId: "shared" }) },
   "documents.look": { right: "read", input: () => ({ source: { attachmentId: ids.attachment } }) },
 };
 /** Lists and changes that say nothing happened, instead of failing. Whether something comes back. */
@@ -322,6 +323,9 @@ const elsewhere = [
   "documents.parts",
   "documents.find",
   "documents.search",
+  "health.overview",
+  // The same door as health.goOn, but sample mail has nothing to look up.
+  "health.recheck",
 ];
 /** Only about the person who asks: their account, choices, files and agent. */
 const personal = [
@@ -362,6 +366,25 @@ const personal = [
   "people.forgetAbout",
   "documents.stats",
   "documents.forgetAll",
+  // Plans and what runs by them belong to whoever owns the mailbox, and are found by that person.
+  "followups.plans",
+  "followups.savePlan",
+  "followups.deletePlan",
+  "followups.list",
+  "followups.running",
+  "followups.forThread",
+  "followups.expected",
+  "followups.choose",
+  "followups.start",
+  "followups.change",
+  "followups.send",
+  "followups.skip",
+  "followups.stop",
+  "health.reachable",
+  "health.never",
+  "health.addNever",
+  "health.allowAgain",
+  "health.look",
   // Only ever about someone's own devices.
   "phone.devices",
   "phone.addDevice",

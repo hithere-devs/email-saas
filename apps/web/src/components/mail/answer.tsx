@@ -14,6 +14,8 @@ import { may, useClash, usePresence } from "@/lib/team";
 import { type Choice, type Person, type ThreadRow, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
 import { usePreferences } from "@/lib/use-preferences";
+import { FollowUpLine, useHasPlan } from "../features/followups/line";
+import { AnswerFollowUp, type FollowUpChoice } from "../features/followups/picker";
 import { ClashNote } from "../features/team/clash";
 import { AnswerText, type AnswerTextHandle } from "./answer-text";
 import { AttachButton, FileDrop, FileList, useAttachments } from "./attachments";
@@ -68,6 +70,7 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [trackChoice, setTrack] = useState<boolean | null>(null);
   const track = trackChoice ?? trackByDefault;
+  const [followUp, setFollowUp] = useState<FollowUpChoice | null>(null);
   const [later, setLater] = useState(false);
   const attachments = useAttachments([]);
   const { files, busy: uploading } = attachments;
@@ -95,6 +98,7 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
   );
   const reading = Boolean(working?.preparing) && unread?.preparedAt === null && !choices.length;
   const days = working ? followUpDays : null;
+  const followed = useHasPlan(thread.id);
   const say = useOwnWords(thread.id);
   const options = [
     ...(texts[OWN] === undefined ? [] : [{ id: OWN, label: "In your words", text: "" }]),
@@ -146,7 +150,7 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
     if (picked === null || say.isPending || uploading || !current.trim()) return;
     if (editor.current?.fillGap()) return;
     check(() => {
-      answer({ thread, to, text: current, track, files, sendAt, nudge: waiting });
+      answer({ thread, to, text: current, track, files, sendAt, nudge: waiting, followUp });
       onAnswered();
     });
   };
@@ -287,6 +291,7 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
             </button>
           </p>
         )}
+        <FollowUpLine threadId={thread.id} className="px-4 pb-3" />
         {unfinished && picked === null && (
           <button
             type="button"
@@ -361,7 +366,19 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
                     </p>
                   )}
                   <FileList attachments={attachments} />
-                  <div className="mt-4 flex flex-wrap items-center gap-1">
+                  <div className="mt-4 -ml-1.5">
+                    <AnswerFollowUp
+                      letter={{
+                        mailboxId: thread.mailboxId,
+                        threadId: thread.id,
+                        to,
+                        html: textToHtml(current),
+                      }}
+                      choice={followUp}
+                      onChange={setFollowUp}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
                     <SendButton
                       ref={send}
                       keys="Enter"
@@ -420,7 +437,7 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
             <span className="wait h-4 w-4/5" />
           </div>
         )}
-        {!loading && !reading && !options.length && !unfinished && (
+        {!loading && !reading && !options.length && !unfinished && !(waiting && followed) && (
           <p className="px-4 py-1 text-soft">
             {waiting
               ? days && differenceInCalendarDays(new Date(), thread.lastMessageAt) < days
