@@ -384,11 +384,11 @@ it("keeps the attachment of a shared mailbox to those who may read it", async ()
 
 it("never makes anyone else the owner, and nobody can take the owner out", async () => {
   for (const change of [
-    as("manager").team.updatePerson({ mailboxId: "shared", userId: "owner", role: "read" }),
-    as("manager").team.removePerson({ mailboxId: "shared", userId: "owner" }),
-    as("owner").team.removePerson({ mailboxId: "shared", userId: "owner" }),
+    () => as("manager").team.updatePerson({ mailboxId: "shared", userId: "owner", role: "read" }),
+    () => as("manager").team.removePerson({ mailboxId: "shared", userId: "owner" }),
+    () => as("owner").team.removePerson({ mailboxId: "shared", userId: "owner" }),
   ])
-    await expect(change).rejects.toThrow("no longer exists");
+    await expect(change()).rejects.toThrow("no longer exists");
   await as("reader").team.removePerson({ mailboxId: "shared", userId: "reader" });
   expect(await boxesFor(db, "reader")).toEqual([]);
 });
