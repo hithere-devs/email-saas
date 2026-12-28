@@ -1,11 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
+import { isOther, isReal, serviceName, useIsPaused } from "@/lib/mail-service";
 import { go } from "@/lib/routes";
 import { may, roleNames } from "@/lib/team";
 import { type Mailbox, type MailboxColor, useTRPC } from "@/lib/trpc";
 import { type MailboxPatch, useUpdateMailbox } from "@/lib/use-update-mailbox";
-import { ConnectGmail } from "../connect-gmail";
+import { ConnectAgain } from "../features/services/connect-again";
+import { ServiceMailboxSettings } from "../features/services/mailbox";
 import { Editable, Options, Setting, Stepper, SwitchSetting } from "./controls";
 import { useDesk } from "./desk";
 import { Dot } from "./mailbox";
@@ -26,10 +28,12 @@ export function SharedSettings({ boxes }: { boxes: Mailbox[] }) {
   if (!first) return null;
   const change = (patch: MailboxPatch, only = boxes) =>
     mutate({ ids: only.map((box) => box.id), patch });
-  const gmail = boxes.filter((box) => box.provider === "gmail");
+  const real = boxes.filter(isReal);
+  const names = [...new Set(real.map(serviceName))];
+  const there = names.length === 1 ? `in ${names[0]}` : "at the mail service";
   const onOff = different(boxes, (box) => (box.autopilotOn ? "on" : "off"));
   const days = different(boxes, (box) => `${box.followUpDays}`);
-  const after = different(gmail, (box) => (box.archiveOnDone ? "archives" : "keeps it"));
+  const after = different(real, (box) => (box.archiveOnDone ? "archives" : "keeps it"));
   return (
     <>
       <SwitchSetting
@@ -58,21 +62,21 @@ export function SharedSettings({ boxes }: { boxes: Mailbox[] }) {
           onChange={(followUpDays) => change({ followUpDays })}
         />
       </Setting>
-      {gmail.length > 0 && (
+      {real.length > 0 && (
         <Setting
-          title="When you mark mail done, in Gmail"
+          title={`When you mark mail done, ${there}`}
           text={after ?? "Here it always moves to Done."}
         >
           <Options
-            label="When you mark mail done, in Gmail"
+            label={`When you mark mail done, ${there}`}
             options={
               [
                 ["keep", "Keep it, marked read"],
                 ["archive", "Archive it"],
               ] as const
             }
-            value={after ? ("mixed" as "keep") : gmail[0]?.archiveOnDone ? "archive" : "keep"}
-            onChange={(next) => change({ archiveOnDone: next === "archive" }, gmail)}
+            value={after ? ("mixed" as "keep") : real[0]?.archiveOnDone ? "archive" : "keep"}
+            onChange={(next) => change({ archiveOnDone: next === "archive" }, real)}
           />
         </Setting>
       )}
@@ -82,7 +86,7 @@ export function SharedSettings({ boxes }: { boxes: Mailbox[] }) {
 
 /** Everything about one mailbox. Nothing written here is used for another one. */
 export function MailboxPage({ box }: { box: Mailbox }) {
-  const state = mailboxState(box);
+  const state = mailboxState(box, useIsPaused()(box));
   return (
     <>
       <h1 className="flare flex items-center gap-3 text-3xl">
@@ -103,9 +107,10 @@ export function MailboxPage({ box }: { box: Mailbox }) {
           </button>
         </p>
       )}
-      {box.syncState === "reconnect" && box.right === "own" && (
+      {/* The others ask for their password further down on this page. */}
+      {box.syncState === "reconnect" && box.provider !== "imap" && box.right === "own" && (
         <div className="mt-4">
-          <ConnectGmail again={box.address}>Connect again</ConnectGmail>
+          <ConnectAgain box={box} className="btn btn-go" />
         </div>
       )}
       {may(box, "manage") ? (
@@ -173,6 +178,7 @@ function Manage({ box }: { box: Mailbox }) {
         {boxes.length > 1 && <InCombined box={box} />}
         <SharedSettings boxes={[box]} />
       </div>
+      {isOther(box) && box.right === "own" && <ServiceMailboxSettings box={box} />}
 
       <h2 className="flare mt-14 text-2xl">Only for this mailbox</h2>
       <p className="mt-1.5 mb-5 max-w-[62ch] text-pretty text-soft">
@@ -231,7 +237,8 @@ function Remove({ box }: { box: Mailbox }) {
   const queryClient = useQueryClient();
   const { boxes, only, pickMailbox } = useDesk();
   const [asking, setAsking] = useState(false);
-  const gmail = box.provider === "gmail";
+  const real = isReal(box);
+  const name = serviceName(box);
   const remove = useMutation(
     trpc.removeMailbox.mutationOptions({
       onSuccess: () => {
@@ -239,17 +246,17 @@ function Remove({ box }: { box: Mailbox }) {
         if (only?.id === box.id) pickMailbox(null);
         go("settings", "mailboxes", { replace: true });
         queryClient.invalidateQueries();
-        toast(gmail ? `${box.label} is disconnected` : `${box.label} is deleted`);
+        toast(real ? `${box.label} is disconnected` : `${box.label} is deleted`);
       },
     }),
   );
   return (
     <Setting
-      title={gmail ? "Disconnect this mailbox" : "Delete this mailbox"}
+      title={real ? "Disconnect this mailbox" : "Delete this mailbox"}
       below={asking}
       text={
-        gmail
-          ? "Its mail, rules and settings leave this app and the access to Gmail ends. Everything in Gmail stays."
+        real
+          ? `Its mail, rules and settings leave this app and the access to ${name} ends. Everything at ${name} stays.`
           : "Deletes the mailbox and its sample mail from here."
       }
     >
@@ -261,7 +268,7 @@ function Remove({ box }: { box: Mailbox }) {
             disabled={remove.isPending}
             onClick={() => remove.mutate({ id: box.id })}
           >
-            {gmail ? `Disconnect ${box.label}` : `Delete ${box.label}`}
+            {real ? `Disconnect ${box.label}` : `Delete ${box.label}`}
           </button>
           <button type="button" className="btn btn-text" onClick={() => setAsking(false)}>
             Keep it
@@ -274,7 +281,7 @@ function Remove({ box }: { box: Mailbox }) {
         </div>
       ) : (
         <button type="button" className="btn btn-line" onClick={() => setAsking(true)}>
-          {gmail ? "Disconnect" : "Delete"}
+          {real ? "Disconnect" : "Delete"}
         </button>
       )}
     </Setting>

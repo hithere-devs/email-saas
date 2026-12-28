@@ -6,6 +6,7 @@ import { authClient } from "@/lib/auth-client";
 import { featureList } from "@/lib/features";
 import { recently } from "@/lib/format";
 import { forgetMail } from "@/lib/keep-mail";
+import { serviceName, useIsPaused } from "@/lib/mail-service";
 import { stopPush } from "@/lib/phone";
 import { go } from "@/lib/routes";
 import { may } from "@/lib/team";
@@ -16,6 +17,7 @@ import { usePreferences, useUpdatePreferences } from "@/lib/use-preferences";
 import { ConnectGmail } from "../connect-gmail";
 import { FeatureSettingsPage } from "../features";
 import { FeaturesOverview } from "../features/overview";
+import { AddMailboxChoices } from "../features/services/add-mailbox";
 import { AgentPage, MemoryPage, Title, ToolsPage } from "./agent-settings";
 import { Acts } from "./answer";
 import { Options, Setting, SwitchSetting } from "./controls";
@@ -390,14 +392,19 @@ function TrackingWay() {
 }
 
 /** What is known about the connection, in a few words. */
-export function mailboxState(box: Mailbox) {
+export function mailboxState(box: Mailbox, paused = false) {
   if (box.provider === "sample") return { text: "Sample mail. Nothing is really sent." };
+  if (paused) return { text: "Paused, because Other mail services is off." };
   if (box.syncState === "reconnect")
     return {
       text: `Access has ended. New mail won't arrive until ${box.ownerName ? `${box.ownerName} connects it` : "you connect"} again.`,
       bad: true,
     };
-  if (box.failing) return { text: "Gmail isn't answering. Trying again by itself.", bad: true };
+  if (box.failing)
+    return {
+      text: `${box.problem ?? `${serviceName(box)} isn't answering.`} Trying again by itself.`,
+      bad: true,
+    };
   if (box.syncState === "importing")
     return { text: `Bringing in older mail, ${box.importedThreads.toLocaleString()} so far` };
   return { text: box.syncedAt ? `Up to date, checked ${recently(box.syncedAt)}` : "Connected" };
@@ -405,6 +412,7 @@ export function mailboxState(box: Mailbox) {
 
 function Mailboxes() {
   const { boxes } = useDesk();
+  const isPaused = useIsPaused();
   return (
     <>
       <Title text="See them together or one at a time with the switcher at the top left. Open one here to change only that one.">
@@ -412,7 +420,7 @@ function Mailboxes() {
       </Title>
       <ul className="border-t">
         {boxes.map((box) => {
-          const state = mailboxState(box);
+          const state = mailboxState(box, isPaused(box));
           return (
             <li key={box.id} className="border-b">
               <button
@@ -460,6 +468,7 @@ function Mailboxes() {
 function AddMailbox() {
   const trpc = useTRPC();
   const { boxes, pickMailbox } = useDesk();
+  const others = useFeatures()?.services.on;
   const { data: welcome } = useQuery(trpc.welcome.queryOptions());
   const samples = boxes.filter((box) => box.provider === "sample").length;
   const another = useMutation(
@@ -470,6 +479,12 @@ function AddMailbox() {
       },
     }),
   );
+  if (others)
+    return (
+      <div className="mt-10">
+        <AddMailboxChoices />
+      </div>
+    );
   return (
     <div className="mt-6 grid justify-items-start gap-3">
       <div className="flex flex-wrap items-start gap-2">
@@ -490,7 +505,11 @@ function AddMailbox() {
           ? samples
             ? "Your real mail takes the place of the sample."
             : "Google asks which account to add. Nothing in Gmail changes until you do something here."
-          : "Gmail isn't set up on this server. Whoever runs it can turn it on."}
+          : "Gmail isn't set up on this server. Whoever runs it can turn it on."}{" "}
+        <button type="button" className="link" onClick={() => go("settings", "services")}>
+          Outlook and other services
+        </button>{" "}
+        can be turned on too.
       </p>
       {another.isError && (
         <p role="alert" className="font-medium text-ember">

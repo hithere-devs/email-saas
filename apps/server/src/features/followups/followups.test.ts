@@ -16,10 +16,10 @@ import {
   user,
 } from "../../db/schema";
 import { FakeGmail } from "../../gmail/fake";
-import { pullChanges } from "../../gmail/sync";
+import { gmailService, pullChanges } from "../../gmail/sync";
 import { cancelQueued, queueDraft, saveDraft, sendDue } from "../../mail/outbox";
 import { updatePreferences } from "../../mail/preferences";
-import { gmailProvider, type OutgoingMail } from "../../mail/providers";
+import type { OutgoingMail } from "../../mail/providers";
 import { receiveMail } from "../../mail/receive";
 import { fakeAgent, fakeModel } from "../../test-model";
 import { addNever } from "../health/never";
@@ -350,7 +350,7 @@ describe("stopping", () => {
       .update(mailbox)
       .set({ provider: "gmail", address: "sam@gmail.example", historyId: gmail.historyId })
       .where(eq(mailbox.id, "work"));
-    const byGmail = () => gmailProvider(gmail.client());
+    const byGmail = () => gmailService(gmail.client());
     const fetchLatest = (db: Db, box: typeof mailbox.$inferSelect) =>
       pullChanges(db, gmail.client(), box);
     const now = () =>

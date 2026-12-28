@@ -9,7 +9,8 @@ export type ParsedFile = {
   name: string;
   mimeType: string;
   size: number;
-  partId: string;
+  /** Null for files that are listed, but cannot be fetched. */
+  partId: string | null;
   contentId: string | null;
 };
 export type ParsedMessage = {
@@ -113,7 +114,7 @@ export function parseMessage(message: GmailMessage): ParsedMessage {
         name: clean(decodeWords(part.filename || contentId || "Attachment")).slice(0, 255),
         mimeType: type || "application/octet-stream",
         size: part.body?.size ?? 0,
-        partId: part.partId ?? "",
+        partId: part.partId ?? null,
         // Only a picture shown inside the text counts as inline.
         contentId: contentId && !attached && type.startsWith("image/") ? contentId : null,
       });

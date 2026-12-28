@@ -7,6 +7,7 @@ import {
   attachment,
   feature,
   mailbox,
+  mailConnection,
   message,
   outgoing,
   type Role,
@@ -64,7 +65,9 @@ beforeEach(async () => {
     },
     // Not shared with anyone. Nothing of it may ever show up for the others.
     { id: "private", userId: "owner", provider: "sample", name: "O", address: "o@s.example" },
+    { id: "imap", userId: "owner", provider: "imap", name: "Shop", address: "shop@s.example" },
   ]);
+  await db.insert(mailConnection).values({ mailboxId: "imap", name: "Fastmail", login: "shop" });
   await db.insert(teamShare).values({ mailboxId: "shared" });
   const roles: [Who, Role | "own"][] = [
     ["owner", "own"],
@@ -212,6 +215,9 @@ const guarded: Record<string, { right: Right; input: () => unknown }> = {
   "team.setState": { right: "answer", input: () => ({ threadId: ids.thread, state: "closed" }) },
   "team.note": { right: "read", input: () => ({ threadId: ids.thread, text: "Note" }) },
   "team.changeNote": { right: "manage", input: () => ({ id: ids.note, text: null }) },
+  // How a mailbox signs in is only ever for its owner.
+  "services.mailbox": { right: "own", input: () => ({ id: "imap" }) },
+  "services.syncNow": { right: "own", input: () => ({ id: "imap" }) },
   "health.goOn": { right: "own", input: () => ({ mailboxId: "shared" }) },
   "documents.look": { right: "read", input: () => ({ source: { attachmentId: ids.attachment } }) },
 };
@@ -326,6 +332,9 @@ const elsewhere = [
   "health.overview",
   // The same door as health.goOn, but sample mail has nothing to look up.
   "health.recheck",
+  // The same door as services.mailbox, but these talk to the mail service.
+  "services.updateMailbox",
+  "services.lookAgain",
 ];
 /** Only about the person who asks: their account, choices, files and agent. */
 const personal = [
@@ -385,6 +394,10 @@ const personal = [
   "health.addNever",
   "health.allowAgain",
   "health.look",
+  "services.choices",
+  "services.lookUp",
+  "services.connectOutlook",
+  "services.connectImap",
   // Only ever about someone's own devices.
   "phone.devices",
   "phone.addDevice",

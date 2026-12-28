@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTRPC } from "@/lib/trpc";
 import { useMailboxes } from "@/lib/use-mailboxes";
 import { ConnectGmail } from "../connect-gmail";
+import { FirstOther } from "../features/services/add-mailbox";
 import { Logo } from "../logo";
 import { OpenSample } from "../open-sample";
 import { signOut } from "./settings";
@@ -38,7 +39,7 @@ export function MailApp({ user }: { user: User }) {
                 <p className="max-w-[60ch] text-lg text-soft">
                   {welcome?.google
                     ? "Connect Gmail and your newest mail is here in a moment. Nothing in Gmail changes until you do something."
-                    : "Gmail isn't set up on this server yet. Whoever runs it can turn it on."}
+                    : "Gmail isn't set up on this server yet. Whoever runs it can turn it on. Another mail service works without that."}
                   {canAddSample && " You can also look around with made-up mail."}
                 </p>
                 <span className="mt-2 flex flex-wrap items-start gap-2">
@@ -46,6 +47,7 @@ export function MailApp({ user }: { user: User }) {
                   {canAddSample && (
                     <OpenSample className="btn btn-line">Add the sample mailbox</OpenSample>
                   )}
+                  {!user.isGuest && <FirstOther />}
                   <button type="button" className="btn btn-text" onClick={signOut}>
                     Sign out
                   </button>

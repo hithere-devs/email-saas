@@ -8,9 +8,8 @@ import {
   type mailbox,
   outgoing,
 } from "../db/schema";
-import { gmailFor } from "../gmail/connect";
-import { pullChanges } from "../gmail/sync";
 import { getPreferences } from "../mail/preferences";
+import { serviceFor } from "../mail/providers";
 import { hoursFor, review, stepSent } from "./followups/runs";
 import { startAfterSending } from "./followups/start";
 import { holdUntil, mayLeave, paceHours } from "./health/limits";
@@ -29,7 +28,7 @@ export type Release = { go: true; extra: Extra | null } | { go: false };
 
 /** Fetches the latest mail, so an answer that came in a moment ago is seen. */
 export async function refreshMailbox(db: Db, box: Box) {
-  if (box.provider === "gmail") await pullChanges(db, gmailFor(box), box);
+  await (await serviceFor(box))?.pull(db, box);
 }
 
 /** The person looks at it in Drafts, with the reason. */

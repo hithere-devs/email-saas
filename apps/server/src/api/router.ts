@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { writerFor } from "../ai/autopilot";
 import { isTimeZone } from "../ai/clock";
@@ -7,9 +7,10 @@ import { aiStatus, chatModel, embedder } from "../ai/model";
 import { compileRule, composeMessage, matchRule, RuleProblem } from "../ai/prepare";
 import { forPerson } from "../ai/priority";
 import { signUpsOpen } from "../auth";
-import { mailbox, mailboxColors, rule, thread } from "../db/schema";
+import { mailbox, mailboxColors, mailConnection, rule, thread } from "../db/schema";
 import { googleEnabled, sampleMailboxEnabled } from "../env";
 import { featureRoutes } from "../features/routes";
+import { forgetAccess } from "../features/services/connect";
 import { GmailError } from "../gmail/client";
 import { ConnectProblem, connectGmail, revokeGoogle } from "../gmail/connect";
 import { boxesFor, findMailbox, may, updateMailbox } from "../mail/access";
@@ -91,8 +92,25 @@ export const appRouter = router({
   }),
 
   /** Every mailbox they may use, their own and the ones shared with them. */
-  mailboxes: userProcedure.query(async ({ ctx }) =>
-    (await boxesFor(ctx.db, ctx.user.id)).map((box) => ({
+  mailboxes: userProcedure.query(async ({ ctx }) => {
+    const boxes = await boxesFor(ctx.db, ctx.user.id);
+    const connections = boxes.length
+      ? await ctx.db
+          .select({
+            id: mailConnection.mailboxId,
+            name: mailConnection.name,
+            problem: mailConnection.problem,
+          })
+          .from(mailConnection)
+          .where(
+            inArray(
+              mailConnection.mailboxId,
+              boxes.map((box) => box.id),
+            ),
+          )
+      : [];
+    const connection = new Map(connections.map((c) => [c.id, c]));
+    return boxes.map((box) => ({
       id: box.id,
       provider: box.provider,
       address: box.address,
@@ -115,9 +133,11 @@ export const appRouter = router({
       right: box.right,
       shared: box.share !== null,
       ownerName: box.ownerName,
-    })),
-  ),
-
+      /** For mailboxes that are not Gmail: the name of the service, and what is wrong with it. */
+      service: connection.get(box.id)?.name ?? null,
+      problem: connection.get(box.id)?.problem ?? null,
+    }));
+  }),
   addSampleMailbox: userProcedure
     .input(z.object({ another: z.boolean().optional() }).optional())
     .mutation(async ({ ctx, input }) => {
@@ -217,7 +237,9 @@ export const appRouter = router({
       const box = await findMailbox(ctx.db, ctx.user.id, input.id);
       if (!box) throw missing("mailbox");
       if (box.provider === "gmail") await revokeGoogle(ctx.db, box);
-      // Threads, messages, attachments and drafts are deleted with it. Gmail keeps its own copy.
+      else await forgetAccess(ctx.db, box);
+      // Threads, messages, attachments and drafts are deleted with it. The mail service keeps its
+      // own copy.
       await ctx.db.delete(mailbox).where(eq(mailbox.id, box.id));
       return { id: box.id };
     }),

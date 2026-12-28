@@ -117,7 +117,7 @@ export const mailbox = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    provider: text("provider").$type<"sample" | "gmail" | "outlook">().notNull(),
+    provider: text("provider").$type<"sample" | "gmail" | "outlook" | "imap">().notNull(),
     address: text("address").notNull(),
     name: text("name").notNull(),
     createdAt: createdAt(),

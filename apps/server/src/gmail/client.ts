@@ -1,3 +1,5 @@
+import { AccessEnded } from "../mail/service";
+
 /** The parts of Gmail's API this app uses. */
 
 export type GmailPart = {
@@ -33,7 +35,7 @@ export class GmailError extends Error {
   }
 }
 /** Google no longer accepts our access. Only the person can fix that, by signing in again. */
-export class AccessLost extends Error {
+export class AccessLost extends AccessEnded {
   constructor() {
     super("Gmail access has ended. Connect Gmail again to continue.");
   }

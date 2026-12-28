@@ -14,10 +14,9 @@ import {
 } from "drizzle-orm";
 import type { Db } from "../../db";
 import { attachment, document, documentPart, mailbox, message, thread } from "../../db/schema";
-import { gmailFor } from "../../gmail/connect";
-import { findPart } from "../../gmail/parse";
 import { findAttachment, may } from "../../mail/access";
 import { readFile } from "../../mail/files";
+import { serviceFor } from "../../mail/providers";
 import { type FeatureSettings, getFeature } from "../settings";
 import { type DocumentKind, documentKinds, kindOf, matching } from "./kinds";
 import { type Limits, type Reading, ReadProblem } from "./read";
@@ -58,15 +57,10 @@ export async function fetchFromMail(
   const found = await findAttachment(db, userId, source.attachmentId);
   if (!found) return null;
   const { name, mimeType, partId, externalId, box } = found;
-  if (found.fileId) return readFile(db, userId, found.fileId);
+  if (found.fileId && found.fileOwner) return readFile(db, found.fileOwner, found.fileId);
   if (!partId || !externalId) return null;
-  const client = gmailFor(box);
-  const part = findPart((await client.message(externalId)).payload, partId);
-  const data =
-    part?.body?.data ??
-    (part?.body?.attachmentId &&
-      (await client.attachment(externalId, part.body.attachmentId)).data);
-  return data ? { name, mimeType, data: Buffer.from(data, "base64url") } : null;
+  const data = await (await serviceFor(box))?.file(externalId, partId);
+  return data ? { name, mimeType, data } : null;
 }
 
 /** Its name, type and size, without the contents. Also checks that it is theirs. */

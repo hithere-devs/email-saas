@@ -181,6 +181,46 @@ CREATE TABLE "push_told" (
 	CONSTRAINT "push_told_user_id_key_pk" PRIMARY KEY("user_id","key")
 );
 --> statement-breakpoint
+CREATE TABLE "mail_connection" (
+	"mailbox_id" text PRIMARY KEY NOT NULL,
+	"name" text NOT NULL,
+	"login" text DEFAULT '' NOT NULL,
+	"servers" jsonb,
+	"secret" text,
+	"folders" text DEFAULT 'all' NOT NULL,
+	"done_to" text,
+	"leave_trash" boolean DEFAULT false NOT NULL,
+	"sent_copy" text DEFAULT 'auto' NOT NULL,
+	"saves_sent" boolean DEFAULT false NOT NULL,
+	"problem" text,
+	"folders_at" timestamp with time zone
+);
+--> statement-breakpoint
+CREATE TABLE "mail_folder" (
+	"id" text PRIMARY KEY NOT NULL,
+	"mailbox_id" text NOT NULL,
+	"external_id" text NOT NULL,
+	"name" text NOT NULL,
+	"role" text DEFAULT 'other' NOT NULL,
+	"watched" boolean DEFAULT true NOT NULL,
+	"state" jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "mail_place" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"mailbox_id" text NOT NULL,
+	"folder_id" text NOT NULL,
+	"uid" text NOT NULL,
+	"key" text NOT NULL,
+	"unread" boolean NOT NULL,
+	"starred" boolean NOT NULL,
+	"received_at" timestamp with time zone NOT NULL,
+	"backlog" boolean DEFAULT false NOT NULL,
+	"fetched" boolean DEFAULT false NOT NULL,
+	"failures" integer DEFAULT 0 NOT NULL,
+	"gone_at" timestamp with time zone
+);
+--> statement-breakpoint
 CREATE TABLE "team_approval" (
 	"outgoing_id" text PRIMARY KEY NOT NULL,
 	"state" text DEFAULT 'waiting' NOT NULL,
@@ -300,6 +340,10 @@ ALTER TABLE "person_apart" ADD CONSTRAINT "person_apart_user_id_user_id_fk" FORE
 ALTER TABLE "person_note" ADD CONSTRAINT "person_note_person_id_person_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."person"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "push_device" ADD CONSTRAINT "push_device_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "push_told" ADD CONSTRAINT "push_told_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "mail_connection" ADD CONSTRAINT "mail_connection_mailbox_id_mailbox_id_fk" FOREIGN KEY ("mailbox_id") REFERENCES "public"."mailbox"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "mail_folder" ADD CONSTRAINT "mail_folder_mailbox_id_mailbox_id_fk" FOREIGN KEY ("mailbox_id") REFERENCES "public"."mailbox"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "mail_place" ADD CONSTRAINT "mail_place_mailbox_id_mailbox_id_fk" FOREIGN KEY ("mailbox_id") REFERENCES "public"."mailbox"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "mail_place" ADD CONSTRAINT "mail_place_folder_id_mail_folder_id_fk" FOREIGN KEY ("folder_id") REFERENCES "public"."mail_folder"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "team_approval" ADD CONSTRAINT "team_approval_outgoing_id_outgoing_id_fk" FOREIGN KEY ("outgoing_id") REFERENCES "public"."outgoing"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "team_approval" ADD CONSTRAINT "team_approval_decided_by_user_id_fk" FOREIGN KEY ("decided_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "team_case" ADD CONSTRAINT "team_case_thread_id_thread_id_fk" FOREIGN KEY ("thread_id") REFERENCES "public"."thread"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -335,6 +379,10 @@ CREATE INDEX "person_address_person_idx" ON "person_address" USING btree ("perso
 CREATE INDEX "person_note_person_idx" ON "person_note" USING btree ("person_id","created_at");--> statement-breakpoint
 CREATE INDEX "push_device_user_idx" ON "push_device" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "push_told_at_idx" ON "push_told" USING btree ("created_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "mail_folder_external_idx" ON "mail_folder" USING btree ("mailbox_id","external_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "mail_place_uid_idx" ON "mail_place" USING btree ("folder_id","uid");--> statement-breakpoint
+CREATE INDEX "mail_place_key_idx" ON "mail_place" USING btree ("mailbox_id","key");--> statement-breakpoint
+CREATE INDEX "mail_place_todo_idx" ON "mail_place" USING btree ("mailbox_id","fetched","received_at" DESC NULLS LAST);--> statement-breakpoint
 CREATE INDEX "team_approval_state_idx" ON "team_approval" USING btree ("state");--> statement-breakpoint
 CREATE INDEX "team_case_person_idx" ON "team_case" USING btree ("assigned_to");--> statement-breakpoint
 CREATE INDEX "team_event_thread_idx" ON "team_event" USING btree ("thread_id","id");--> statement-breakpoint

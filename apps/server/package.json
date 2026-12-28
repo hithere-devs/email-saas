@@ -29,6 +29,7 @@
     "fflate": "^0.8.4",
     "guarded-fetch": "^0.3.0",
     "hono": "^5.0.6",
+    "imapflow": "^2.15.2",
     "nodemailer": "^11.4.1",
     "postal-mime": "^4.3.1",
     "postgres": "^4.4.0",
@@ -40,7 +41,10 @@
   },
   "devDependencies": {
     "@types/nodemailer": "^8.0.2",
+    "@types/smtp-server": "^3.5.13",
     "drizzle-kit": "^0.31.11",
+    "hoodiecrow-imap": "^3.3.1",
+    "smtp-server": "^3.23.4",
     "tsdown": "^0.23.13",
     "tsx": "^4.23.16",
     "vitest": "^5.1.2"

@@ -21,10 +21,9 @@ import { optOutPages } from "./features/health/opt-out";
 import { withNotes } from "./features/people/ai";
 import { teamDoor } from "./features/team/door";
 import { readHeldFile } from "./features/team/leave";
-import { gmailFor } from "./gmail/connect";
-import { findPart } from "./gmail/parse";
 import { findAttachment, findMailbox } from "./mail/access";
 import { MAX_FILES_BYTES, readFile, readFileByStart, saveFile } from "./mail/files";
+import { serviceFor } from "./mail/providers";
 import { getThread } from "./mail/threads";
 import { recordClick, recordOpen } from "./mail/tracking";
 
@@ -166,23 +165,19 @@ app.get("/api/attachments/:id", async (c) => {
   }
   if (!partId || !externalId) return c.text("Sample mail has no real files.", 404);
   try {
-    const client = gmailFor(box);
-    const part = findPart((await client.message(externalId)).payload, partId);
-    const data =
-      part?.body?.data ??
-      (part?.body?.attachmentId &&
-        (await client.attachment(externalId, part.body.attachmentId)).data);
+    const data = await (await serviceFor(box))?.file(externalId, partId);
     if (!data) return c.text("That file no longer exists.", 404);
     const inline = Boolean(file.contentId) && viewable.has(file.mimeType);
-    return c.body(Buffer.from(data, "base64url"), 200, {
+    return c.body(new Uint8Array(data), 200, {
       "Content-Type": inline ? file.mimeType : "application/octet-stream",
       "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
       "Content-Security-Policy": "default-src 'none'; sandbox",
       "Cache-Control": "private, max-age=86400",
     });
   } catch (error) {
-    console.error("A file could not be fetched from Gmail:", error);
-    return c.text("Gmail did not send the file. Try again in a moment.", 502);
+    console.error("A file could not be fetched from the mail service:", error);
+    const name = box.provider === "gmail" ? "Gmail" : "Your mail service";
+    return c.text(`${name} did not send the file. Try again in a moment.`, 502);
   }
 });
 

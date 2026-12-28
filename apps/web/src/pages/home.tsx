@@ -86,7 +86,7 @@ export function Home() {
                 </a>
               </div>
               <p className="mt-5 max-w-[33rem] text-soft">
-                This is an early version. It works with Gmail, and Outlook isn't ready yet. The
+                This is an early version. It works with Gmail, Outlook and services with IMAP. The
                 sample uses made-up mail.
               </p>
             </div>
