@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db";
-import { attachment, mailbox, message, type Person, thread } from "../db/schema";
+import { attachment, calendarMail, mailbox, message, type Person, thread } from "../db/schema";
 import { applySenderRules } from "./autopilot-rules";
 import { htmlToText, toSnippet } from "./html";
 import { sortByRules } from "./rules";
@@ -17,6 +17,8 @@ export type IncomingMail = {
   unsubscribeUrl?: string | null;
   automated?: boolean;
   attachments?: { name: string; mimeType: string; size: number }[];
+  /** An invitation, or an answer to one, for the calendar. */
+  calendar?: string;
 };
 
 /**
@@ -102,6 +104,8 @@ export async function receiveMail(db: Db, mailboxId: string, mail: IncomingMail)
       await tx
         .insert(attachment)
         .values(mail.attachments.map((file) => ({ ...file, messageId: saved.id })));
+    if (saved && mail.calendar)
+      await tx.insert(calendarMail).values({ messageId: saved.id, ics: mail.calendar });
     return id;
   });
   await applySenderRules(db, threadId, mail.from.address);

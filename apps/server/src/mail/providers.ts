@@ -1,4 +1,4 @@
-import type { mailbox, Person } from "../db/schema";
+import type { CalendarPart, mailbox, Person } from "../db/schema";
 import { composeRaw } from "../gmail/compose";
 import { gmailFor } from "../gmail/connect";
 
@@ -11,6 +11,8 @@ export type OutgoingMail = {
   html: string;
   text: string;
   files?: { name: string; mimeType: string; data: Buffer }[];
+  /** For mail that calendar programs act on. */
+  calendar?: CalendarPart | null;
   /** Set for replies, so every mail program keeps the conversation together. */
   reply?: { rfcId: string | null; references: string | null; externalThreadId: string | null };
 };

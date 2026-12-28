@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db";
-import { attachment, mailbox, message, thread } from "../db/schema";
+import { attachment, calendarMail, mailbox, message, thread } from "../db/schema";
 import { env } from "../env";
 import { applySenderRules, lookBack } from "../mail/autopilot-rules";
 import { toSnippet } from "../mail/html";
@@ -272,6 +272,8 @@ export async function saveMessages(
         await tx
           .insert(attachment)
           .values(mail.files.map((file) => ({ ...file, messageId: created.id })));
+      if (created && mail.calendar)
+        await tx.insert(calendarMail).values({ messageId: created.id, ics: mail.calendar });
       if (mail.report.length) failure = (await noteReport(tx, box, row.id, mail)) ?? failure;
     }
     const refreshed = await refreshThread(tx, box, row, { added, importing, now });

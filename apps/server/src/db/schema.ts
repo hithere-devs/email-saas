@@ -14,6 +14,7 @@ import {
   vector,
 } from "drizzle-orm/pg-core";
 import { at, bytes, createdAt, id, updatedAt } from "./columns";
+import type { CalendarPart } from "./features/calendar";
 
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
@@ -332,6 +333,8 @@ export const outgoing = pgTable(
     taskId: text("task_id"),
     /** The sender chose to be told about opens and link clicks. */
     track: boolean("track").notNull().default(false),
+    /** An invitation or an answer to one, which calendar programs read. */
+    calendar: jsonb("calendar").$type<CalendarPart>(),
     status: text("status")
       .$type<"draft" | "queued" | "sending" | "sent" | "failed">()
       .notNull()

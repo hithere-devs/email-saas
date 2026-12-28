@@ -43,6 +43,8 @@ export type AgentTool<I = unknown> = {
   asks?: "always" | "sending" | "change";
   /** What the person sees before they decide. */
   preview?: (context: Context, input: I) => Promise<unknown>;
+  /** For "sending": this use reaches nobody else, so it only counts as a change. */
+  quiet?: (context: Context, input: I) => Promise<boolean>;
   /** Asks after all, although the person chose never to be asked. */
   unsure?: (context: Context, input: I) => Promise<boolean>;
   /** Running it again after a restart does no harm. */
@@ -64,7 +66,7 @@ export async function needsYes(
 ): Promise<boolean> {
   if (tool.answered || tool.asks === "always") return true;
   if (asks === "always") return Boolean(tool.asks);
-  if (tool.asks !== "sending") return false;
+  if (tool.asks !== "sending" || (await tool.quiet?.(context, input))) return false;
   return asks === "sending" || Boolean(await tool.unsure?.(context, input));
 }
 
