@@ -9,10 +9,10 @@ import {
   thread,
   tracking,
 } from "../db/schema";
-import { lockMailbox } from "../gmail/sync";
 import { inView, ownedBy } from "./access";
 import { type FileInfo, listFiles, MAX_FILES_BYTES, readFile } from "./files";
 import { htmlToText, toSnippet } from "./html";
+import { lockMailbox } from "./incoming";
 import { getPreferences } from "./preferences";
 import { type MailProvider, providerFor, type Receipt } from "./providers";
 import { otherPeople, sortByRules } from "./rules";
@@ -244,6 +244,8 @@ async function recordSent(
         ...content,
         externalId: receipt?.messageId ?? null,
         remoteLabels: receipt?.labels ?? [],
+        rfcId: receipt?.rfcId ?? null,
+        delivery: (receipt?.refused ?? []).map((r) => ({ ...r, at: now.toISOString() })),
       })
       .onConflictDoUpdate({ target: [message.threadId, message.externalId], set: content })
       .returning({ id: message.id });
@@ -281,6 +283,7 @@ async function replyTo(db: Db, threadId: string | null) {
     .select({
       rfcId: message.rfcId,
       references: message.references,
+      externalId: message.externalId,
       externalThreadId: thread.externalId,
     })
     .from(message)
@@ -358,7 +361,7 @@ export async function sendDue(
       const files = await listFiles(db, box.userId, row.fileIds);
       await recordSent(db, row, me, files, tracked?.token ?? null, receipt);
     } catch (error) {
-      // It has left, so it must not go back to being sendable. Syncing files Gmail's own copy.
+      // It has left, so it must not go back to being sendable. Syncing files the mail service's own copy.
       console.error("Sent mail could not be filed:", error);
       await db.update(outgoing).set({ status: "sent" }).where(eq(outgoing.id, row.id));
     }

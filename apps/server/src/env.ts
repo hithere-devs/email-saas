@@ -18,6 +18,11 @@ const schema = z.object({
   GOOGLE_CLIENT_ID: optional,
   GOOGLE_CLIENT_SECRET: optional,
   GOOGLE_REDIRECT_URI: optionalUrl,
+  /** For Outlook mailboxes: an app registered with Microsoft. See docs/features/services.md. */
+  MICROSOFT_CLIENT_ID: optional,
+  MICROSOFT_CLIENT_SECRET: optional,
+  /** Leave empty for every kind of account. A company can put its own directory here. */
+  MICROSOFT_TENANT: optional,
   /** How far back to import when a mailbox is connected. */
   IMPORT_DAYS: z.preprocess(blank, z.coerce.number().int().min(1).max(3650).default(90)),
   AI_BASE_URL: optionalUrl,
@@ -58,6 +63,9 @@ export function env() {
 }
 
 export const googleEnabled = () => Boolean(env().GOOGLE_CLIENT_ID && env().GOOGLE_CLIENT_SECRET);
+
+export const microsoftEnabled = () =>
+  Boolean(env().MICROSOFT_CLIENT_ID && env().MICROSOFT_CLIENT_SECRET);
 
 export function sampleMailboxEnabled() {
   const setting = env().SAMPLE_MAILBOX;

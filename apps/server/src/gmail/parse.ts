@@ -9,7 +9,8 @@ export type ParsedFile = {
   name: string;
   mimeType: string;
   size: number;
-  partId: string;
+  /** Null for files that are listed, but cannot be fetched. */
+  partId: string | null;
   contentId: string | null;
 };
 export type ParsedMessage = {

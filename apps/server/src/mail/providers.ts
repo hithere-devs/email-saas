@@ -1,6 +1,10 @@
+import { getDb } from "../db";
 import type { mailbox, Person } from "../db/schema";
-import { composeRaw } from "../gmail/compose";
+import { otherService } from "../features/services/service";
 import { gmailFor } from "../gmail/connect";
+import { gmailService } from "../gmail/sync";
+import type { Report } from "./bounce";
+import type { MailService } from "./service";
 
 export type OutgoingMail = {
   from: Person;
@@ -12,10 +16,24 @@ export type OutgoingMail = {
   text: string;
   files?: { name: string; mimeType: string; data: Buffer }[];
   /** Set for replies, so every mail program keeps the conversation together. */
-  reply?: { rfcId: string | null; references: string | null; externalThreadId: string | null };
+  reply?: {
+    rfcId: string | null;
+    references: string | null;
+    externalThreadId: string | null;
+    /** The message that is answered, by its ID at the mail service. */
+    externalId?: string | null;
+  };
 };
 /** Where the mail service filed it. Sample mail has no such place. */
-export type Receipt = { messageId: string; threadId: string; labels: string[] };
+export type Receipt = {
+  messageId: string;
+  threadId: string;
+  labels: string[];
+  /** The Message-ID header, when it is known at once. */
+  rfcId?: string | null;
+  /** People the mail service refused while it took the mail for the others. */
+  refused?: Report[];
+};
 
 /** What a mail service must do. */
 export interface MailProvider {
@@ -32,22 +50,13 @@ const sample: MailProvider = {
   },
 };
 
-export function gmailProvider(client: ReturnType<typeof gmailFor>): MailProvider {
-  return {
-    async send({ reply, ...mail }) {
-      const raw = await composeRaw({
-        ...mail,
-        inReplyTo: reply?.rfcId,
-        references: reply?.references,
-      });
-      const sent = await client.send(raw, reply?.externalThreadId);
-      return { messageId: sent.id, threadId: sent.threadId, labels: sent.labelIds ?? ["SENT"] };
-    },
-  };
+/** The mail service of a mailbox. Sample mail has none. */
+export async function serviceFor(box: typeof mailbox.$inferSelect): Promise<MailService | null> {
+  if (box.provider === "sample") return null;
+  return box.provider === "gmail" ? gmailService(gmailFor(box)) : otherService(getDb(), box);
 }
 
 export function providerFor(box: typeof mailbox.$inferSelect): MailProvider {
   if (box.provider === "sample") return sample;
-  if (box.provider === "gmail") return gmailProvider(gmailFor(box));
-  throw new Error(`This version cannot send through ${box.provider} yet.`);
+  return { send: async (mail) => (await serviceFor(box))?.send(mail) };
 }

@@ -5,14 +5,14 @@ import { openEmbedded } from "../db";
 import { mailbox, message, outgoing, thread, user } from "../db/schema";
 import { updateMailbox } from "../mail/access";
 import { listActivity, saveRule, undoActivity } from "../mail/autopilot-rules";
+import { stateFromLabels } from "../mail/incoming";
 import { sendDue } from "../mail/outbox";
-import { gmailProvider } from "../mail/providers";
 import { listThreads, updateThreads } from "../mail/threads";
 import { answerThread, getToday } from "../mail/today";
 import { fakeModel } from "../test-model";
 import { Budget } from "./client";
 import { FakeGmail } from "./fake";
-import { stateFromLabels, syncNext } from "./sync";
+import { gmailService, syncNext } from "./sync";
 
 const handle = openEmbedded();
 await handle.migrate();
@@ -476,7 +476,7 @@ describe("sending", () => {
   const reply = async (text: string) => {
     await answerThread(db, "sam", { threadId: (await find("talk")).id, text });
     await db.update(outgoing).set({ sendAt: new Date(0) });
-    await sendDue(db, () => gmailProvider(gmail.client()));
+    await sendDue(db, () => gmailService(gmail.client()));
   };
 
   it("keeps answered mail in Gmail's inbox, marked read, unless done archives", async () => {
@@ -513,7 +513,7 @@ describe("sending", () => {
     await db.update(outgoing).set({ sendAt: new Date(0) });
     await sendDue(db, () => ({
       send: async (mail) => {
-        const receipt = await gmailProvider(gmail.client()).send(mail);
+        const receipt = await gmailService(gmail.client()).send(mail);
         await sync();
         return receipt;
       },

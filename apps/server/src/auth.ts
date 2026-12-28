@@ -4,10 +4,14 @@ import { APIError } from "better-auth/api";
 import { anonymous } from "better-auth/plugins/anonymous";
 import { getDb } from "./db";
 import * as schema from "./db/schema";
-import { authSecret, env, googleEnabled, sampleMailboxEnabled } from "./env";
+import { authSecret, env, googleEnabled, microsoftEnabled, sampleMailboxEnabled } from "./env";
 
 /** Read, label, trash and send. It does not allow deleting mail for good. */
 export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.modify";
+
+/** Read, move and send. Reading and writing drafts comes with the first. */
+export const OUTLOOK_SCOPE = "https://graph.microsoft.com/Mail.ReadWrite";
+const OUTLOOK_SCOPES = [OUTLOOK_SCOPE, "https://graph.microsoft.com/Mail.Send"];
 
 /** On a private server only the first person can make an account. */
 export async function signUpsOpen() {
@@ -23,20 +27,32 @@ function createAuth() {
     secret: authSecret(),
     database: drizzleAdapter(getDb(), { provider: "pg", schema }),
     emailAndPassword: { enabled: true, minPasswordLength: 10 },
-    socialProviders: googleEnabled()
-      ? {
-          google: {
-            clientId: env().GOOGLE_CLIENT_ID as string,
-            clientSecret: env().GOOGLE_CLIENT_SECRET as string,
-            // Empty means the standard address. app.ts sends any other one to the same place.
-            redirectURI: env().GOOGLE_REDIRECT_URI,
-            scope: [GMAIL_SCOPE],
-            // Offline access lets us sync while nobody has the app open.
-            accessType: "offline",
-            prompt: "select_account consent",
-          },
-        }
-      : {},
+    socialProviders: {
+      ...(googleEnabled() && {
+        google: {
+          clientId: env().GOOGLE_CLIENT_ID as string,
+          clientSecret: env().GOOGLE_CLIENT_SECRET as string,
+          // Empty means the standard address. app.ts sends any other one to the same place.
+          redirectURI: env().GOOGLE_REDIRECT_URI,
+          scope: [GMAIL_SCOPE],
+          // Offline access lets us sync while nobody has the app open.
+          accessType: "offline",
+          prompt: "select_account consent",
+        },
+      }),
+      ...(microsoftEnabled() && {
+        microsoft: {
+          clientId: env().MICROSOFT_CLIENT_ID as string,
+          clientSecret: env().MICROSOFT_CLIENT_SECRET as string,
+          tenantId: env().MICROSOFT_TENANT ?? "common",
+          scope: OUTLOOK_SCOPES,
+          prompt: "select_account",
+          disableProfilePhoto: true,
+          // Only for adding a mailbox to an account that is here. It never makes a new one.
+          disableSignUp: true,
+        },
+      }),
+    },
     account: {
       encryptOAuthTokens: true,
       accountLinking: {
