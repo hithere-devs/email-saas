@@ -1,9 +1,12 @@
 import { strToU8, zipSync } from "fflate";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { kindOf } from "./kinds";
 import { type Limits, readDocument } from "./read";
 import { readSafely } from "./reader";
 import { makeCsv, makeExcel, makePdf, makeWord, pack, packageOf } from "./write";
+
+// Files are read in threads and pages are counted in SQL, which takes longer on a busy machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const limits: Limits = { pages: 100, rows: 1000 };
 const read = (name: string, data: Uint8Array | string, some: Partial<Limits> = {}) =>

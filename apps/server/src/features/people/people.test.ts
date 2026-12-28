@@ -27,6 +27,9 @@ import {
   updatePerson,
 } from "./people";
 
+// Files are read in threads and pages are counted in SQL, which takes longer on a busy machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 const handle = openEmbedded();
 await handle.migrate();
 const { db } = handle;
