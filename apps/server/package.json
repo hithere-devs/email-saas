@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "tsx watch --clear-screen=false src/index.ts",
-    "build": "tsdown src/index.ts src/migrate.ts src/agent/sandbox-worker.ts --format esm --platform node --target node22",
+    "build": "tsdown src/index.ts src/migrate.ts src/agent/sandbox-worker.ts src/features/documents/read-worker.ts --format esm --platform node --target node22",
     "start": "NODE_ENV=production node dist/index.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -26,6 +26,7 @@
     "ai": "^7.1.21",
     "better-auth": "^1.7.32",
     "drizzle-orm": "^0.45.4",
+    "fflate": "^0.8.4",
     "guarded-fetch": "^0.3.0",
     "hono": "^5.0.6",
     "nodemailer": "^11.4.1",
@@ -33,6 +34,7 @@
     "postgres": "^4.4.0",
     "quickjs-emscripten": "^0.32.0",
     "superjson": "^2.2.7",
+    "unpdf": "^3.1.0",
     "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },

@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, like, lt, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { attachment, file, outgoing } from "../db/schema";
 
@@ -52,6 +52,17 @@ export async function readFile(db: Db, userId: string, id: string) {
     .select()
     .from(file)
     .where(and(eq(file.id, id), eq(file.userId, userId)));
+  return found ?? null;
+}
+
+/** The agent names files by the start of their ID. Only their owner's files are ever looked at. */
+export async function readFileByStart(db: Db, userId: string, start: string) {
+  if (!/^[\da-f-]{8,36}$/i.test(start)) return null;
+  const [found] = await db
+    .select()
+    .from(file)
+    .where(and(like(file.id, `${start}%`), eq(file.userId, userId)))
+    .limit(1);
   return found ?? null;
 }
 

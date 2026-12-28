@@ -11,11 +11,12 @@ import {
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
-import { fullTime, peopleNames, personName, plural, recently, shortTime } from "@/lib/format";
+import { fullTime, peopleNames, plural, recently, shortTime } from "@/lib/format";
 import { go } from "@/lib/routes";
 import { history, stateName } from "@/lib/sent";
 import { type FullMessage, type SentMail, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
+import { PersonLink } from "../features/people/person-link";
 import { Act, Acts } from "./answer";
 import { Side, useDesk } from "./desk";
 import { MailboxTag } from "./mailbox";
@@ -250,9 +251,12 @@ function Detail({ mail }: { mail: SentMail }) {
     <div className="min-h-0 flex-1 overflow-y-auto px-10 pt-6">
       <p className="text-soft">
         To{" "}
-        <span className="font-semibold text-ink">
-          {[...mail.to, ...mail.cc].map(personName).join(", ")}
-        </span>
+        {[...mail.to, ...mail.cc].map((person, i) => (
+          <span key={person.address}>
+            {i > 0 && ", "}
+            <PersonLink person={person} className="font-semibold text-ink" />
+          </span>
+        ))}
       </p>
       <h2 className="mt-1 text-xl font-semibold text-balance">{mail.subject}</h2>
       {message && <History message={message} answeredAt={mail.answeredAt} className="mt-6" />}

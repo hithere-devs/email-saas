@@ -3,11 +3,13 @@ import { ArrowLeft, CaretDown, CaretUp, DotsThree, Star } from "@phosphor-icons/
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { dayAndTime, peopleNames, silence } from "@/lib/format";
+import { dayAndTime, silence } from "@/lib/format";
 import { lanes } from "@/lib/routes";
 import { may } from "@/lib/team";
 import { type FullThread, useTRPC } from "@/lib/trpc";
 import type { Patch } from "@/lib/use-thread-actions";
+import { PersonCard } from "../features/people/card";
+import { PeopleLinks } from "../features/people/person-link";
 import { TeamStrip } from "../features/team";
 import { Act, Acts, Answer } from "./answer";
 import { ConversationSkeleton, Messages, Wanted } from "./conversation";
@@ -115,7 +117,7 @@ function Loaded({
       </div>
       <div className="column arrive pt-6 pb-16">
         <Wanted
-          who={peopleNames(thread.people)}
+          who={<PeopleLinks people={thread.people} />}
           tag={<MailboxTag id={thread.mailboxId} className="mr-2.5" />}
           subject={thread.subject}
           ask={wants ? thread.ask : null}
@@ -141,6 +143,7 @@ function Loaded({
 
       <Side>
         <div className="flex min-h-0 flex-col max-wide:max-h-[72dvh] wide:flex-1">
+          <PersonCard people={thread.people} />
           <Answer
             thread={thread}
             choices={thread.choices}

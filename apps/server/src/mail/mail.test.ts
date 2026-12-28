@@ -130,8 +130,8 @@ describe("lanes", () => {
       seen.push(...page.threads.map((t) => t.id));
       cursor = page.nextCursor;
     } while (cursor);
-    expect(seen).toHaveLength(121);
-    expect(new Set(seen).size).toBe(121);
+    expect(seen).toHaveLength(123);
+    expect(new Set(seen).size).toBe(123);
   });
 });
 

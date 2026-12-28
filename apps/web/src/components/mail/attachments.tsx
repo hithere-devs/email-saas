@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { fileSize } from "@/lib/format";
 import { type MailFile, useTRPCClient } from "@/lib/trpc";
 import { upload, whatFits } from "@/lib/upload";
+import { LookInside } from "../features/documents/look-inside";
 
 type Item = {
   key: string;
@@ -189,15 +190,24 @@ export function FileList({ attachments }: { attachments: Attachments }) {
                   ? fileSize(item.size)
                   : `${Math.round(item.progress * 100)}% of ${fileSize(item.size)}`}
               </span>
-              <button
-                type="button"
-                className="btn-icon ml-auto size-7! hover:bg-line!"
-                aria-label={`Remove ${item.name}`}
-                title="Remove"
-                onClick={() => remove(item.key)}
-              >
-                <X size={12} weight="bold" />
-              </button>
+              <span className="ml-auto flex shrink-0 items-center">
+                {item.file && (
+                  <LookInside
+                    source={{ fileId: item.file.id }}
+                    file={item.file}
+                    className="hover:bg-line!"
+                  />
+                )}
+                <button
+                  type="button"
+                  className="btn-icon size-7! hover:bg-line!"
+                  aria-label={`Remove ${item.name}`}
+                  title="Remove"
+                  onClick={() => remove(item.key)}
+                >
+                  <X size={12} weight="bold" />
+                </button>
+              </span>
             </span>
             {item.problem && (
               <p role="alert" className="px-2.5 pb-1.5 text-sm font-medium text-ember">

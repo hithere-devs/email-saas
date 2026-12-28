@@ -16,12 +16,14 @@ import { createContext } from "./api/trpc";
 import { currentUser, getAuth } from "./auth";
 import { getDb } from "./db";
 import { env, webDir } from "./env";
+import { withFileText } from "./features/documents/documents";
+import { withNotes } from "./features/people/ai";
 import { teamDoor } from "./features/team/door";
 import { readHeldFile } from "./features/team/leave";
 import { gmailFor } from "./gmail/connect";
 import { findPart } from "./gmail/parse";
 import { findAttachment, findMailbox } from "./mail/access";
-import { MAX_FILES_BYTES, readFile, saveFile } from "./mail/files";
+import { MAX_FILES_BYTES, readFile, readFileByStart, saveFile } from "./mail/files";
 import { getThread } from "./mail/threads";
 import { recordClick, recordOpen } from "./mail/tracking";
 
@@ -101,9 +103,16 @@ app.post("/api/draft", async (c) => {
   const thread = await getThread(db, user.id, threadId);
   const box = thread && (await findMailbox(db, user.id, thread.mailboxId, "answer"));
   if (!thread || !box) return c.text("That conversation no longer exists.", 404);
-  const me = await writerFor(db, { ...box, userId: user.id });
+  const me = await withNotes(
+    db,
+    user.id,
+    thread.people,
+    await writerFor(db, { ...box, userId: user.id }),
+  );
+  const messages = await withFileText(db, user.id, thread.id, thread.messages);
   return streamEvents<{ type: "text"; text: string }>(async (emit) => {
-    for await (const part of draftReply(model, thread, me, instruction, current).stream) {
+    for await (const part of draftReply(model, { ...thread, messages }, me, instruction, current)
+      .stream) {
       if (part.type === "text-delta" && part.text) emit({ type: "text", text: part.text });
       else if (part.type === "error") throw part.error;
     }
@@ -136,7 +145,7 @@ app.get("/api/files/:id", async (c) => {
   if (!user) return c.text("Sign in to continue.", 401);
   const id = c.req.param("id");
   const found =
-    (await readFile(getDb(), user.id, id)) ?? (await readHeldFile(getDb(), user.id, id));
+    (await readFileByStart(getDb(), user.id, id)) ?? (await readHeldFile(getDb(), user.id, id));
   if (!found) return c.text("That file no longer exists.", 404);
   return c.body(new Uint8Array(found.data), 200, download(found.name));
 });

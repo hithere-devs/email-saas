@@ -40,6 +40,12 @@ export function AnswerLines({
             {piece.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}
           </a>
         );
+      if ("file" in piece)
+        return (
+          <a key={piece.at} href={`/api/files/${piece.file}`} download>
+            Download the file
+          </a>
+        );
       const source = sources.find((s) => s.ref === piece.ref);
       return (
         source && (

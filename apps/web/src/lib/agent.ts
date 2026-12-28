@@ -211,6 +211,11 @@ const did: Record<string, (calls: Call[]) => string> = {
   file_mail: (c) => `filed ${counted(c, "conversation")}`,
   list_people: () => "looked up people",
   read_file: (c) => `read ${plural(c.length, "file")}`,
+  read_attachment: (c) => `read ${plural(c.length, "file")} from your mail`,
+  sheet_to_list: () => "made a list from a spreadsheet",
+  search_files: (c) => `searched files${times(c.length)}`,
+  save_list_as_file: (c) => `saved ${plural(c.length, "file")}`,
+  attach_file: () => "attached files",
   save_list: () => "made a list",
   read_list: () => "read its list",
   for_each: () => "worked through a list",
@@ -248,16 +253,18 @@ export function workSummary(calls: Call[]) {
 export type Piece =
   | { at: number; text: string; look?: "bold" | "code" }
   | { at: number; url: string }
-  | { at: number; ref: string };
+  | { at: number; ref: string }
+  /** A file it made, to download. */
+  | { at: number; file: string };
 const inline =
-  /\[mail:([\w-]{8})\]|\*\*([^*\n]+)\*\*|`([^`\n]+)`|(https?:\/\/[^\s<>()[\]"']+[^\s<>()[\]"'.,;:!?])/g;
+  /\[mail:([\w-]{8})\]|\*\*([^*\n]+)\*\*|`([^`\n]+)`|(https?:\/\/[^\s<>()[\]"']+[^\s<>()[\]"'.,;:!?])|\[file:([\w-]{8,36})\]/g;
 
 /** Splits one line of an answer into plain words, links and references to mail. */
 export function piecesOf(line: string) {
   const pieces: Piece[] = [];
   let at = 0;
   for (const match of line.matchAll(inline)) {
-    const [all, ref, bold, code, url] = match;
+    const [all, ref, bold, code, url, file] = match;
     let before = line.slice(at, match.index);
     // A reference belongs to the word before it.
     if (ref) before = before.trimEnd();
@@ -266,6 +273,7 @@ export function piecesOf(line: string) {
     else if (bold) pieces.push({ at: match.index, text: bold, look: "bold" });
     else if (code) pieces.push({ at: match.index, text: code, look: "code" });
     else if (url) pieces.push({ at: match.index, url });
+    else if (file) pieces.push({ at: match.index, file });
     at = match.index + all.length;
   }
   if (at < line.length) pieces.push({ at, text: line.slice(at) });
@@ -358,6 +366,7 @@ const touches = new Set([
   "write_drafts",
   "drafts_from_list",
   "send_drafts",
+  "attach_file",
 ]);
 export const changesMade = (task: Task) =>
   task.events.filter((e) => e.call?.state === "done" && touches.has(e.call.tool)).length;

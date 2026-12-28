@@ -3,6 +3,7 @@ import type { Db } from "../db";
 import {
   attachment,
   type Choice,
+  file,
   type Lane,
   mailbox,
   message,
@@ -12,6 +13,7 @@ import {
   trackingEvent,
 } from "../db/schema";
 import { htmlToText, toSnippet } from "./html";
+import { sampleFile } from "./sample-files";
 
 /*
  * A fictional mailbox for trying the app. Every name, company and address is invented.
@@ -24,11 +26,16 @@ const p = (name: string, address: string): Person => ({ name, address });
 const maya = p("Maya Chen", "maya@northwind.example");
 const omar = p("Omar Haddad", "omar@northwind.example");
 const priya = p("Priya Nair", "priya@papercrane.example");
+/** The same person, writing from home. */
+const priyaAtHome = p("Priya Nair", "priya.nair@homemail.example");
 const jonas = p("Jonas Weber", "jonas@weberlegal.example");
 const amma = p("Leela Rivera", "leela@rivera.example");
 const tomas = p("Tomas Lindqvist", "tomas@fjordworks.example");
 const ines = p("Ines Duarte", "ines@fjordworks.example");
 const nadia = p("Nadia Rahman", "nadia@kitework.example");
+
+const word = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const excel = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 type Mail = {
   from?: Person;
@@ -201,7 +208,7 @@ function conversations(now: Date): Conversation[] {
             "Which would you prefer?",
             "Kind regards,<br>Jonas",
           ),
-          files: [["renewal-draft.docx", "application/msword", 96_400]],
+          files: [["renewal-draft.docx", word, 96_400]],
         },
       ],
     },
@@ -250,7 +257,12 @@ function conversations(now: Date): Conversation[] {
         {
           from: nadia,
           hoursAgo: 98,
-          html: paragraphs("We'd love to run a post alongside your launch.", "Nadia"),
+          html: paragraphs(
+            "We'd love to run a post alongside your launch.",
+            "I also put together a list of others you could ask.",
+            "Nadia",
+          ),
+          files: [["partner-list.xlsx", excel, 8_400]],
         },
         {
           to: [nadia],
@@ -429,6 +441,61 @@ function conversations(now: Date): Conversation[] {
       ],
     },
     {
+      subject: "Photos from the harbour",
+      lane: "read",
+      status: "done",
+      summary: "Priya sent you the photos from the walk, and you want to print two of them.",
+      mails: [
+        {
+          from: priyaAtHome,
+          hoursAgo: 640,
+          html: paragraphs(
+            "Hi Sam, writing from home this time.",
+            "The harbour photos came out well. Take any you like!",
+            "Priya",
+          ),
+        },
+        {
+          to: [priyaAtHome],
+          hoursAgo: 633,
+          html: paragraphs("These are lovely. I'll print two of them for the studio.", "Sam"),
+        },
+      ],
+    },
+    {
+      subject: "Autumn numbers",
+      lane: "read",
+      status: "done",
+      labels: ["Money"],
+      summary: "Autumn closed 4% over plan. Maya promised a short write-up for the board.",
+      mails: [
+        {
+          from: maya,
+          cc: [omar],
+          hoursAgo: 1300,
+          html: paragraphs(
+            "Hi Sam,",
+            "Autumn closed 4% over plan, mostly thanks to renewals.",
+            "Do you want the long version, or a page for the board?",
+            "Maya",
+          ),
+        },
+        {
+          to: [maya],
+          cc: [omar],
+          hoursAgo: 1295,
+          opens: [1294],
+          html: paragraphs("Great news. One page for the board, please.", "Sam"),
+        },
+        {
+          from: maya,
+          cc: [omar],
+          hoursAgo: 1270,
+          html: paragraphs("Will do. You'll have it on Friday.", "Maya"),
+        },
+      ],
+    },
+    {
       subject: "Invoice 1042",
       lane: "read",
       status: "done",
@@ -552,14 +619,22 @@ export async function createSampleMailbox(
             );
         }
         if (saved && mail.files?.length) {
-          await tx.insert(attachment).values(
-            mail.files.map(([name, mimeType, size]) => ({
+          for (const [name, mimeType, size] of mail.files) {
+            const data = sampleFile(name);
+            const [kept] = data
+              ? await tx
+                  .insert(file)
+                  .values({ userId, name, mimeType, size: data.length, data })
+                  .returning({ id: file.id, size: file.size })
+              : [];
+            await tx.insert(attachment).values({
               messageId: saved.id,
               name,
               mimeType,
-              size,
-            })),
-          );
+              size: kept?.size ?? size,
+              fileId: kept?.id ?? null,
+            });
+          }
         }
       }
     }

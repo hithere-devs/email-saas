@@ -11,6 +11,8 @@ import {
   shortTime,
 } from "@/lib/format";
 import type { FullMessage } from "@/lib/trpc";
+import { LookInside } from "../features/documents/look-inside";
+import { PersonLink, usePeopleLinks } from "../features/people/person-link";
 import { EmailBody } from "./email-body";
 import { History } from "./sent";
 
@@ -25,7 +27,7 @@ export function Wanted({
   note,
   summary,
 }: {
-  who: string;
+  who: React.ReactNode;
   /** Whose mail this is, when several mailboxes are in view. */
   tag?: React.ReactNode;
   /** The day it arrived, for a queue that goes back in time. */
@@ -63,6 +65,7 @@ export function Wanted({
 
 export function Messages({ messages, all }: { messages: FullMessage[]; all?: boolean }) {
   const last = messages.at(-1)?.id;
+  const leads = usePeopleLinks();
   const [open, setOpen] = useState(
     () => new Set(all ? messages.map((m) => m.id) : last ? [last] : []),
   );
@@ -75,37 +78,46 @@ export function Messages({ messages, all }: { messages: FullMessage[]; all?: boo
       {messages.map((message) => {
         const isOpen = open.has(message.id);
         const name = message.outgoing ? (message.sentBy ?? "You") : personName(message.from);
+        // While the message is open, the name leads to the person and the rest of the line closes it.
+        const link = isOpen && !message.outgoing && leads(message.from);
         return (
           <li key={message.id} className={isOpen ? "pt-4 pb-6" : ""}>
-            <button
-              type="button"
-              aria-expanded={isOpen}
-              className={clsx(
-                "-mx-2 flex w-[calc(100%+1rem)] items-baseline gap-3 rounded-md px-2 text-left hover:bg-hover",
-                isOpen ? "py-1" : "py-3",
-              )}
-              onClick={() =>
-                setOpen((ids) => {
-                  const next = new Set(ids);
-                  if (!next.delete(message.id)) next.add(message.id);
-                  return next;
-                })
-              }
-            >
-              <span className="shrink-0 font-semibold">{name}</span>
-              <span className="min-w-0 flex-1 truncate text-soft">
-                {isOpen
-                  ? `to ${[...message.to, ...message.cc].map(personName).join(", ")}`
-                  : message.text.replace(/\s+/g, " ")}
-              </span>
-              <time
-                className="shrink-0 text-sm text-soft"
-                dateTime={message.sentAt.toISOString()}
-                title={fullTime(message.sentAt)}
+            <div className="-mx-2 flex items-baseline">
+              {link && <PersonLink person={message.from} className="shrink-0 px-2 font-semibold" />}
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                className={clsx(
+                  "flex min-w-0 flex-1 items-baseline gap-3 rounded-md px-2 text-left hover:bg-hover",
+                  isOpen ? "py-1" : "py-3",
+                )}
+                onClick={() =>
+                  setOpen((ids) => {
+                    const next = new Set(ids);
+                    if (!next.delete(message.id)) next.add(message.id);
+                    return next;
+                  })
+                }
               >
-                {shortTime(message.sentAt)}
-              </time>
-            </button>
+                {link ? (
+                  <span className="sr-only">Close the message from {name}</span>
+                ) : (
+                  <span className="shrink-0 font-semibold">{name}</span>
+                )}
+                <span className="min-w-0 flex-1 truncate text-soft">
+                  {isOpen
+                    ? `to ${[...message.to, ...message.cc].map(personName).join(", ")}`
+                    : message.text.replace(/\s+/g, " ")}
+                </span>
+                <time
+                  className="shrink-0 text-sm text-soft"
+                  dateTime={message.sentAt.toISOString()}
+                  title={fullTime(message.sentAt)}
+                >
+                  {shortTime(message.sentAt)}
+                </time>
+              </button>
+            </div>
             {isOpen && (
               <div className="pt-2">
                 <EmailBody html={message.html} />
@@ -144,6 +156,7 @@ function Files({ files }: { files: FullMessage["attachments"] }) {
             </span>
           )}
           <span className="shrink-0 text-sm text-soft">{fileSize(file.size)}</span>
+          {file.downloadable && <LookInside source={{ attachmentId: file.id }} file={file} />}
         </li>
       ))}
     </ul>

@@ -1,3 +1,72 @@
+CREATE TABLE "document" (
+	"id" text PRIMARY KEY NOT NULL,
+	"user_id" text NOT NULL,
+	"attachment_id" text,
+	"file_id" text,
+	"state" text NOT NULL,
+	"asked_by" text NOT NULL,
+	"kind" text,
+	"total" integer DEFAULT 0 NOT NULL,
+	"cut" boolean DEFAULT false NOT NULL,
+	"note" text,
+	"problem" text,
+	"claimed_at" timestamp with time zone,
+	"retry_at" timestamp with time zone,
+	"attempts" integer DEFAULT 0 NOT NULL,
+	"read_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "document_part" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"document_id" text NOT NULL,
+	"position" integer NOT NULL,
+	"name" text NOT NULL,
+	"text" text NOT NULL,
+	"rows" jsonb,
+	"first" integer,
+	"search" "tsvector" GENERATED ALWAYS AS (to_tsvector('english'::regconfig, left("document_part"."text", 200000)) || to_tsvector('simple'::regconfig, left("document_part"."text", 200000))) STORED
+);
+--> statement-breakpoint
+CREATE TABLE "person" (
+	"id" text PRIMARY KEY NOT NULL,
+	"user_id" text NOT NULL,
+	"name" text,
+	"organisation" text,
+	"tags" text[] DEFAULT '{}' NOT NULL,
+	"fields" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"keep_weeks" integer,
+	"quiet_until" timestamp with time zone,
+	"reminded_at" timestamp with time zone,
+	"about" jsonb,
+	"about_at" timestamp with time zone,
+	"about_claimed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "person_address" (
+	"user_id" text NOT NULL,
+	"address" text NOT NULL,
+	"person_id" text NOT NULL,
+	CONSTRAINT "person_address_user_id_address_pk" PRIMARY KEY("user_id","address")
+);
+--> statement-breakpoint
+CREATE TABLE "person_apart" (
+	"user_id" text NOT NULL,
+	"one" text NOT NULL,
+	"other" text NOT NULL,
+	CONSTRAINT "person_apart_user_id_one_other_pk" PRIMARY KEY("user_id","one","other")
+);
+--> statement-breakpoint
+CREATE TABLE "person_note" (
+	"id" text PRIMARY KEY NOT NULL,
+	"person_id" text NOT NULL,
+	"text" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "push_device" (
 	"id" text PRIMARY KEY NOT NULL,
 	"user_id" text NOT NULL,
@@ -119,6 +188,15 @@ CREATE TABLE "team_share" (
 );
 --> statement-breakpoint
 ALTER TABLE "outgoing" ADD COLUMN "user_id" text;--> statement-breakpoint
+ALTER TABLE "document" ADD CONSTRAINT "document_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "document" ADD CONSTRAINT "document_attachment_id_attachment_id_fk" FOREIGN KEY ("attachment_id") REFERENCES "public"."attachment"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "document" ADD CONSTRAINT "document_file_id_file_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."file"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "document_part" ADD CONSTRAINT "document_part_document_id_document_id_fk" FOREIGN KEY ("document_id") REFERENCES "public"."document"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "person" ADD CONSTRAINT "person_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "person_address" ADD CONSTRAINT "person_address_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "person_address" ADD CONSTRAINT "person_address_person_id_person_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."person"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "person_apart" ADD CONSTRAINT "person_apart_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "person_note" ADD CONSTRAINT "person_note_person_id_person_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."person"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "push_device" ADD CONSTRAINT "push_device_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "push_told" ADD CONSTRAINT "push_told_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "team_approval" ADD CONSTRAINT "team_approval_outgoing_id_outgoing_id_fk" FOREIGN KEY ("outgoing_id") REFERENCES "public"."outgoing"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -139,6 +217,14 @@ ALTER TABLE "team_presence" ADD CONSTRAINT "team_presence_user_id_user_id_fk" FO
 ALTER TABLE "team_seen" ADD CONSTRAINT "team_seen_thread_id_thread_id_fk" FOREIGN KEY ("thread_id") REFERENCES "public"."thread"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "team_seen" ADD CONSTRAINT "team_seen_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "team_share" ADD CONSTRAINT "team_share_mailbox_id_mailbox_id_fk" FOREIGN KEY ("mailbox_id") REFERENCES "public"."mailbox"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "document_attachment_idx" ON "document" USING btree ("attachment_id","user_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "document_file_idx" ON "document" USING btree ("file_id","user_id");--> statement-breakpoint
+CREATE INDEX "document_user_idx" ON "document" USING btree ("user_id","asked_by","created_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "document_part_idx" ON "document_part" USING btree ("document_id","position");--> statement-breakpoint
+CREATE INDEX "document_part_search_idx" ON "document_part" USING gin ("search");--> statement-breakpoint
+CREATE INDEX "person_user_idx" ON "person" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "person_address_person_idx" ON "person_address" USING btree ("person_id");--> statement-breakpoint
+CREATE INDEX "person_note_person_idx" ON "person_note" USING btree ("person_id","created_at");--> statement-breakpoint
 CREATE INDEX "push_device_user_idx" ON "push_device" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "push_told_at_idx" ON "push_told" USING btree ("created_at");--> statement-breakpoint
 CREATE INDEX "team_approval_state_idx" ON "team_approval" USING btree ("state");--> statement-breakpoint

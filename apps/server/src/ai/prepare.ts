@@ -4,7 +4,13 @@ import type { Choice, Person, RuleAction } from "../db/schema";
 import { calendar, fromLocal, matchWeekday } from "./clock";
 import { asEmails, clip, quote, untrusted, type Writer, writingGuide } from "./prompt";
 
-type Mail = { from: Person; sentAt: Date; outgoing: boolean; text: string };
+type Mail = {
+  from: Person;
+  sentAt: Date;
+  outgoing: boolean;
+  text: string;
+  files?: { name: string; text: string }[];
+};
 type Conversation = { subject: string; messages: Mail[] };
 
 /** The reason comes first, so the model thinks about exceptions before it decides. */

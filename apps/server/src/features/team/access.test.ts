@@ -44,7 +44,13 @@ beforeEach(async () => {
   await db
     .insert(user)
     .values(people.map((id) => ({ id, name: `The ${id}`, email: `${id}@t.example` })));
-  await db.insert(feature).values(people.map((userId) => ({ userId, name: "team", on: true })));
+  await db.insert(feature).values(
+    people.flatMap((userId) => [
+      { userId, name: "team", on: true },
+      { userId, name: "documents", on: true },
+      { userId, name: "people", on: true, settings: { who: "everyone" } },
+    ]),
+  );
   await db.insert(mailbox).values([
     {
       id: "shared",
@@ -206,6 +212,7 @@ const guarded: Record<string, { right: Right; input: () => unknown }> = {
   "team.setState": { right: "answer", input: () => ({ threadId: ids.thread, state: "closed" }) },
   "team.note": { right: "read", input: () => ({ threadId: ids.thread, text: "Note" }) },
   "team.changeNote": { right: "manage", input: () => ({ id: ids.note, text: null }) },
+  "documents.look": { right: "read", input: () => ({ source: { attachmentId: ids.attachment } }) },
 };
 /** Lists and changes that say nothing happened, instead of failing. Whether something comes back. */
 const quiet: Record<string, { right: Right; input: () => unknown; got: (r: never) => boolean }> = {
@@ -271,6 +278,26 @@ const quiet: Record<string, { right: Right; input: () => unknown; got: (r: never
     input: () => ({ threadIds: [ids.thread], to: "answerer" }),
     got: (r: { changed: number }) => r.changed > 0,
   },
+  "people.list": {
+    right: "read",
+    input: () => ({}),
+    got: (r: { people: unknown[] }) => r.people.length > 0,
+  },
+  "people.threads": {
+    right: "read",
+    input: () => ({ address: maya.address }),
+    got: (r: { threads: unknown[] }) => r.threads.length > 0,
+  },
+  "people.files": {
+    right: "read",
+    input: () => ({ address: maya.address }),
+    got: (r: unknown[]) => r.length > 0,
+  },
+  "people.facets": {
+    right: "read",
+    input: () => ({}),
+    got: (r: { organisations: unknown[] }) => r.organisations.length > 0,
+  },
   "team.present": {
     right: "read",
     input: () => ({ threadId: ids.thread, doing: "reading" }),
@@ -291,6 +318,10 @@ const elsewhere = [
   "team.approvals",
   "team.decide",
   "team.handOutNow",
+  "people.get",
+  "documents.parts",
+  "documents.find",
+  "documents.search",
 ];
 /** Only about the person who asks: their account, choices, files and agent. */
 const personal = [
@@ -318,6 +349,19 @@ const personal = [
   "updateConnection",
   "updateTool",
   "forget",
+  // Notes, tags and joined addresses are each person's own, also about people in shared mail.
+  "people.update",
+  "people.later",
+  "people.addNote",
+  "people.changeNote",
+  "people.same",
+  "people.join",
+  "people.apart",
+  "people.split",
+  "people.writeAbout",
+  "people.forgetAbout",
+  "documents.stats",
+  "documents.forgetAll",
   // Only ever about someone's own devices.
   "phone.devices",
   "phone.addDevice",
