@@ -1,6 +1,6 @@
 // Puts the relay on AWS: one function, one table, one public address. Costs next to nothing.
 // Usage: node apps/relay/deploy.mjs --profile <name> --region <region>
-//        node apps/relay/deploy.mjs --profile <name> --region <region> --remove
+//        Add --check to let AWS check it without creating anything, or --remove to take it down.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,6 +13,7 @@ const { values } = parseArgs({
     profile: { type: "string" },
     region: { type: "string", default: "ap-south-1" },
     stack: { type: "string", default: "hithere-mail-relay" },
+    check: { type: "boolean", default: false },
     remove: { type: "boolean", default: false },
   },
 });
@@ -136,6 +137,13 @@ const file = join(tmpdir(), `${stack}-${process.pid}.json`);
 const secrets = `${file}.secret`;
 try {
   writeFileSync(file, JSON.stringify(template));
+  if (values.check) {
+    aws("cloudformation", "validate-template", "--template-body", `file://${file}`);
+    // Not every region has public addresses for functions.
+    aws("cloudformation", "describe-type", "--type", "RESOURCE", "--type-name", "AWS::Lambda::Url");
+    console.log(`AWS accepts it in ${region}. Nothing was created.`);
+    process.exit(0);
+  }
   // From a file, so it does not show up in the list of running programs.
   writeFileSync(secrets, JSON.stringify([`Secret=${secret}`]), { mode: 0o600 });
   aws(

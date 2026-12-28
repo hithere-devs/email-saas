@@ -154,3 +154,56 @@ describe("the tracking relay", () => {
     expect((await row(token))?.opens).toBe(520);
   });
 });
+
+it("speaks the languages of Lambda and DynamoDB", async () => {
+  // Stands in for the package that is only there on AWS.
+  const items = new Map<string, Record<string, { S?: string; N?: string }>>();
+  class Command {
+    constructor(readonly input: Record<string, never>) {}
+  }
+  class Put extends Command {}
+  class Query extends Command {}
+  const sdk = {
+    PutItemCommand: Put,
+    QueryCommand: Query,
+    DynamoDBClient: class {
+      async send(command: Command) {
+        const { Item, ExpressionAttributeValues: v } = command.input as Record<
+          string,
+          Record<string, { S: string }>
+        >;
+        if (command instanceof Put) return void items.set(Item?.id?.S ?? "", Item ?? {});
+        const [after, before] = [v?.[":after"]?.S ?? "", v?.[":before"]?.S ?? ""];
+        if (after > before) throw new Error("ValidationException");
+        const found = [...items].filter(([id]) => id >= after && id <= before).sort();
+        return { Items: found.map(([, item]) => item) };
+      }
+    },
+  };
+  const module = createRequire(import.meta.url)("node:module");
+  const load = module._load;
+  module._load = (name: string, ...rest: unknown[]) =>
+    name === "@aws-sdk/client-dynamodb" ? sdk : load(name, ...rest);
+  Object.assign(process.env, { RELAY_SECRET: secret, RELAY_TABLE: "hits" });
+  try {
+    const { handler } = createRequire(import.meta.url)("../../../relay/index.cjs");
+    const { picture, token } = await mail();
+    const ask = (rawPath: string, rawQueryString = "", headers = {}) =>
+      handler({ rawPath, rawQueryString, headers, requestContext: { http: { method: "GET" } } });
+    const answer = await ask(new URL(picture).pathname, "", { "user-agent": reader });
+    expect(answer).toMatchObject({ statusCode: 200, isBase64Encoded: true });
+    const [item] = items.values();
+    expect(Number(item?.gone?.N)).toBeGreaterThan(Date.now() / 1000 + 29 * 86_400);
+    const key = { authorization: `Bearer ${secret}` };
+    expect(JSON.parse((await ask("/hits", "after=", key)).body).hits).toEqual([]);
+    vi.setSystemTime(Date.now() + 10_000);
+    const { hits } = JSON.parse((await ask("/hits", "after=", key)).body);
+    expect(hits).toMatchObject([{ token, link: null, agent: reader }]);
+    const rest = await ask("/hits", `after=${hits[0].id}`, key);
+    expect(JSON.parse(rest.body).hits).toEqual([]);
+    expect((await ask("/hits")).statusCode).toBe(401);
+  } finally {
+    vi.useRealTimers();
+    module._load = load;
+  }
+});
