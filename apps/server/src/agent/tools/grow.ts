@@ -71,7 +71,7 @@ export const growTools: Toolbox = {
 
   save_skill: agentTool({
     description:
-      "Save a way of working as a skill, so it goes better next time. Do this when the person asks, or offer it after work they may want again. Write the steps so they stand on their own, with what the person liked and corrected.",
+      "Save a way of working as a skill, so it goes better next time. Do this only when the person asks for it, or at the very end, when the work is done, they were happy with it and are likely to want it again. Never before or during the work. Write the steps so they stand on their own, with what the person liked and corrected.",
     input: z.object({
       name: z.string().max(60),
       when_to_use: z.string().max(200),
