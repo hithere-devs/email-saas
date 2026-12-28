@@ -90,7 +90,10 @@ ${names.map((n) => `${n}: ${fields[n]}`).join("\n")}
 ${calendar(c.now, c.me.timeZone)}`,
       prompt: `${instruction}\n\n${Object.entries(row)
         .map(([k, v]) => `${k}: ${v}`)
-        .join("\n")}`,
+        // Last, because models hold on best to what they read last.
+        .join(
+          "\n",
+        )}\n\nBefore you finish, check each sentence: is it in what you were given or read? Take out anything about ${c.me.name}, their work or their team that nobody told you, such as that they use it, know it or were helped by it.`,
     }),
   );
   // Some models write the answer as text instead of calling the tool.
