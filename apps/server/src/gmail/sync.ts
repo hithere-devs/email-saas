@@ -240,7 +240,11 @@ export async function saveMessages(
         .set({ remoteLabels: mail.labels })
         .where(and(eq(message.threadId, row.id), eq(message.externalId, mail.externalId)))
         .returning({ id: message.id });
-      if (known) continue;
+      if (known) {
+        // Reports that came in before this app could read them. Old news, so nobody is told.
+        if (mail.report.length) await noteReport(tx, box, row.id, mail);
+        continue;
+      }
       added = true;
       const [created] = await tx
         .insert(message)
