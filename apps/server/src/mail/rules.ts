@@ -18,6 +18,8 @@ const department =
   /^(notif(y|ications?)|alerts?|billing|invoices?|payments?|statements?|bookings?|orders?|receipts?|shipping|updates?|support|team|hello|info|accounts?|security|verify|verification|services?|mailer|postmaster|calendar|reminders?|invitations?|news(letter)?)\d*[@+._-]/i;
 /** These say so wherever they stand, like "jobs-noreply" or "calendar-notification". */
 const unattended = /(^|[+._-])(no[-_.]?reply|do[-_.]?not[-_.]?reply|notifications?)\d*[@+._-]/i;
+/** The same question for the database, about the part before the @ with the @ behind it. */
+export const automatedPattern = `(${department.source})|(${unattended.source})`;
 export function isAutomatedAddress(address: string) {
   const name = `${address.split("@")[0]}@`;
   return department.test(name) || unattended.test(name);

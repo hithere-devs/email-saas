@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, lt, not, or, type SQL, sql } f
 import type { Db } from "../db";
 import { activity, mailbox, message, rule, thread } from "../db/schema";
 import { withFileText } from "../features/documents/documents";
+import { withNotes } from "../features/people/ai";
 import { applyRules, lookBack, toRead, wantsSomething } from "../mail/autopilot-rules";
 import { getPreferences } from "../mail/preferences";
 import { otherPeople } from "../mail/rules";
@@ -75,7 +76,8 @@ async function claim(db: Db, where: SQL | undefined, order: SQL[]) {
     .where(eq(message.threadId, found.id))
     .orderBy(asc(message.sentAt));
   const messages = await withFileText(db, box.userId, found.id, rows);
-  return { found, box, messages, me: await writerFor(db, box) };
+  const me = await withNotes(db, box.userId, found.people, await writerFor(db, box));
+  return { found, box, messages, me };
 }
 
 export async function writerFor(
