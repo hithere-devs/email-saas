@@ -7,7 +7,8 @@ import { toast } from "sonner";
 import { peopleNames, planTime, plural, recently, shortTime } from "@/lib/format";
 import { go } from "@/lib/routes";
 import { useTRPC } from "@/lib/trpc";
-import { useDesk } from "../../mail/desk";
+import { Act, Acts } from "../../mail/answer";
+import { Side, useDesk } from "../../mail/desk";
 import { Tag } from "../../mail/mailbox";
 import { ListSkeleton } from "../../mail/thread-list";
 import { type Check as DomainCheck, type Health, useRefreshHealth } from "./use-health";
@@ -37,7 +38,7 @@ export function HealthPage({ part }: { part: string | null }) {
         <p className="mt-2 max-w-[62ch] text-lg text-pretty text-soft">
           Whether your mail arrives, and how much automatic mail may leave.
         </p>
-        <div className="mt-2 -ml-3 flex flex-wrap">
+        <div className="mt-2 -ml-3 flex flex-wrap wide:hidden">
           <button type="button" className="btn btn-text" onClick={() => go("health", "never")}>
             Never write to
           </button>
@@ -49,7 +50,44 @@ export function HealthPage({ part }: { part: string | null }) {
           <Mailbox key={box.mailboxId} health={box} />
         ))}
       </div>
+      <Side>
+        <div className="flex min-h-0 flex-1 flex-col max-wide:hidden">
+          <div className="min-h-0 flex-1 overflow-y-auto px-10 pt-6">
+            <h2 className="text-xl font-semibold">Today</h2>
+            <ul className="mt-2 grid gap-5">
+              {data.map((box) => (
+                <Today key={box.mailboxId} health={box} />
+              ))}
+            </ul>
+          </div>
+          <Acts>
+            <Act name="Never write to" onClick={() => go("health", "never")} />
+            <Act name="Settings" onClick={() => go("settings", "health")} />
+          </Acts>
+        </div>
+      </Side>
     </div>
+  );
+}
+
+/** What matters right now, on your side. */
+function Today({ health }: { health: Health }) {
+  const { boxOf } = useDesk();
+  const { pause, fix, days, held } = health;
+  const [today] = days ?? [];
+  return (
+    <li>
+      <p className="font-semibold">{boxOf(health.mailboxId).address}</p>
+      {pause?.state === "paused" && <p>Automatic mail waits until you go on.</p>}
+      {today && !pause && (
+        <p>
+          {today.used} of {today.limit} automatic emails used
+        </p>
+      )}
+      {held.length > 0 && !pause && <p>{plural(held.length, "email")} moved to later</p>}
+      {fix && <p>To fix: {titles[fix.name][1]}</p>}
+      {!fix && !pause && <p className="text-soft">Nothing for you to do</p>}
+    </li>
   );
 }
 
@@ -159,7 +197,7 @@ const titles: Record<DomainCheck["name"], [title: string, term: string]> = {
   dkim: ["Your mail is signed", "DKIM"],
   dmarc: ["What happens to fake mail", "DMARC"],
   mx: ["Answers can reach you", "MX"],
-  blocklists: ["Lists of spam senders", "blocklists"],
+  blocklists: ["Lists of spam senders", "spam lists"],
 };
 const marks = {
   good: [Check, "Fine"],

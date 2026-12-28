@@ -83,7 +83,7 @@ export async function recordOptOut(db: Db, code: string) {
       url: "/mail/health/never",
       tag: `opt-out-${read.address}`,
     });
-  return box;
+  return { box, stopped: settings.fillOptOuts };
 }
 
 const page = (title: string, body: string) => `<!doctype html>
@@ -118,8 +118,11 @@ export function optOutPages(app: Hono, db: () => Db) {
     );
   });
   app.post("/t/out/:code", bodyLimit({ maxSize: 10_000 }), async (c) => {
-    const box = await recordOptOut(db(), c.req.param("code"));
-    if (!box) return gone(c);
-    return send(c, "You won't get these emails any more", "<p>You can close this page.</p>");
+    const done = await recordOptOut(db(), c.req.param("code"));
+    if (!done) return gone(c);
+    // Only what is true: without the list, a person has to act on it.
+    return done.stopped
+      ? send(c, "You won't get these emails any more", "<p>You can close this page.</p>")
+      : send(c, `${plain(done.box.name)} knows about it now`, "<p>You can close this page.</p>");
   });
 }

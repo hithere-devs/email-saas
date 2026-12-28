@@ -453,6 +453,16 @@ describe("the domain", () => {
     );
   });
 
+  it("follows a list to the lists it points to, and only guesses carefully", async () => {
+    const found = await look({
+      "txt firm.example": ["v=spf1 include:_spf.firm.example ~all"],
+      "txt _spf.firm.example": ["v=spf1 include:_spf.google.com include:_spf.firm.example ~all"],
+    });
+    expect(found.spf).toMatchObject({ state: "good" });
+    // Its mail arrives elsewhere, so nobody knows the name of the key.
+    expect(found.dkim).toMatchObject({ state: "unknown" });
+  });
+
   it("believes what a mail service said about a signature", async () => {
     const header =
       "mx.google.com; dkim=pass header.i=@firm.example header.s=google; spf=pass smtp.mailfrom=x@firm.example; dmarc=pass header.from=firm.example";

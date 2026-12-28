@@ -11,13 +11,26 @@ import { LaterMenu } from "../../mail/send-button";
 import { useFollowUpActions, usePlans } from "./use-followups";
 import { modeName, resultWords, stepTime } from "./words";
 
+/** Whether a plan is at work here, so nothing else has to promise a nudge. */
+export function useHasPlan(threadId: string) {
+  const trpc = useTRPC();
+  const on = useIsOn("followups");
+  const { data } = useQuery(
+    trpc.followups.forThread.queryOptions({ threadId }, { enabled: on, refetchInterval: 30_000 }),
+  );
+  return on && Boolean(data?.run && data.run.state !== "finished");
+}
+
 /** What is planned for a conversation in case nobody answers, and a way to change it. */
 export function FollowUpLine({
   threadId,
   className = "",
+  history,
 }: {
   threadId: string;
   className?: string;
+  /** Also says how an earlier plan ended. */
+  history?: boolean;
 }) {
   const trpc = useTRPC();
   const on = useIsOn("followups");
@@ -28,15 +41,16 @@ export function FollowUpLine({
   const [moving, setMoving] = useState(false);
   if (!on || !data) return null;
   const { run, canStart } = data;
-  if (!run || run.state === "finished")
-    return run && !canStart ? (
-      <p className={`text-soft ${className}`}>Follow-ups: {resultWords(run).toLowerCase()}.</p>
-    ) : canStart ? (
+  if (!run || run.state === "finished") {
+    const ended = run && (history || canStart);
+    if (!ended && !canStart) return null;
+    return (
       <div className={className}>
-        {run && <p className="text-soft">Follow-ups: {resultWords(run).toLowerCase()}.</p>}
-        <StartMenu threadId={threadId} again={Boolean(run)} />
+        {ended && <p className="text-soft">Follow-ups: {resultWords(run).toLowerCase()}.</p>}
+        {canStart && <StartMenu threadId={threadId} again={Boolean(run)} />}
       </div>
-    ) : null;
+    );
+  }
   const stopIt = (
     <button type="button" className="link" onClick={() => stop.mutate({ ids: [run.id] })}>
       Stop
@@ -186,7 +200,9 @@ export function FollowUpsWaiting({ className }: { className?: string }) {
         className="link pointer-coarse:min-h-11"
         onClick={() => go("followups")}
       >
-        {waiting === 1 ? "A follow-up is ready to send" : `${waiting} follow-ups are ready to send`}
+        {waiting === 1
+          ? "A follow-up waits for your yes"
+          : `${waiting} follow-ups wait for your yes`}
       </button>
     </p>
   );

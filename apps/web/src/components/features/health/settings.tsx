@@ -255,7 +255,11 @@ export function HealthSettings() {
           onChange={(warnByHand) => set({ warnByHand })}
         />
         <Setting title="The list">
-          <button type="button" className="link" onClick={() => go("health", "never")}>
+          <button
+            type="button"
+            className="link pointer-coarse:min-h-11"
+            onClick={() => go("health", "never")}
+          >
             Open it
           </button>
         </Setting>

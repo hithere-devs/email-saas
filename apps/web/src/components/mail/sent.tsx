@@ -258,7 +258,7 @@ function Detail({ mail }: { mail: SentMail }) {
       </p>
       <h2 className="mt-1 text-xl font-semibold text-balance">{mail.subject}</h2>
       {message && <History message={message} answeredAt={mail.answeredAt} className="mt-6" />}
-      <FollowUpLine threadId={mail.threadId} className="mt-6" />
+      <FollowUpLine threadId={mail.threadId} className="mt-6" history />
     </div>
   );
 }

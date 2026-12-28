@@ -86,7 +86,8 @@ export async function writeFollowUp(
       `The user wrote the last email in this conversation and has had no answer. Write follow-up ${number} of ${total}. ${step.subject ? "It starts a new conversation with a new subject, so it has to make sense without the earlier emails." : "It goes in the same conversation, so do not repeat what was said."}`,
       step.write === "guided"
         ? `The user wants this: ${step.text}`
-        : "Name what they are waiting for and make it easy to answer. Two or three friendly sentences plus greeting and sign-off.",
+        : "Name what they are waiting for and make it easy to answer. Two or three friendly sentences.",
+      "Always start with a greeting and end with a sign-off.",
       "Say it in other words than the emails before. Never blame them for not answering. Only the body, no subject line.",
       known,
       untrusted,

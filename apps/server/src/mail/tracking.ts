@@ -20,7 +20,7 @@ export function trackingBase(): TrackingBase {
     : { url: APP_URL };
 }
 const privateHost =
-  /^(localhost|127\.|\[?::1|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.local$/;
+  /^(localhost|127\.|\[?::1|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.local(host)?$/;
 export const isPublicAddress = (url: string) => !privateHost.test(new URL(url).hostname);
 /**
  * Whether other people's mail apps can reach the tracking address. Without that, mail is sent as it

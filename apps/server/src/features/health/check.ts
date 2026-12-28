@@ -131,7 +131,28 @@ async function part(name: Check["name"], look: () => Promise<Check>): Promise<Ch
   }
 }
 
-function spfCheck(records: string[], domain: string, sender: Sender | null): Check {
+/** Whether a list names a sender, also through the other lists it points to. Ten is the limit of SPF. */
+async function namesSender(dns: Dns, record: string, wanted: string) {
+  const waiting = [record];
+  const seen = new Set<string>();
+  while (waiting.length && seen.size < 10) {
+    const list = waiting.shift()?.toLowerCase() ?? "";
+    if (list.includes(wanted)) return true;
+    for (const [, name = ""] of list.matchAll(/(?:include:|redirect=)([^\s]+)/g)) {
+      if (seen.has(name) || /[%{]/.test(name)) continue;
+      seen.add(name);
+      waiting.push(...(await dns.txt(name)).filter((r) => /^v=spf1(\s|$)/i.test(r)));
+    }
+  }
+  return false;
+}
+
+async function spfCheck(
+  dns: Dns,
+  records: string[],
+  domain: string,
+  sender: Sender | null,
+): Promise<Check> {
   const name = "spf" as const;
   const found = records.filter((r) => /^v=spf1(\s|$)/i.test(r));
   const wanted = sender?.spf ?? "mx";
@@ -157,7 +178,7 @@ function spfCheck(records: string[], domain: string, sender: Sender | null): Che
       text: "The list lets anyone in the world send as you.",
       record: { type: "TXT", name: domain, value: record.replace(/\s\+?all\b/i, " ~all") },
     };
-  if (sender && !record.toLowerCase().includes(sender.spf) && !/\bredirect=/i.test(record))
+  if (sender && !(await namesSender(dns, record, sender.spf)))
     return {
       name,
       state: "bad",
@@ -283,6 +304,8 @@ async function dkimCheck(
   dns: Dns,
   domain: string,
   sender: Sender | null,
+  /** The domain itself says who handles its mail. Otherwise it is only a good guess. */
+  known: boolean,
   evidence: Evidence | null,
 ): Promise<Check> {
   const name = "dkim" as const;
@@ -306,11 +329,18 @@ async function dkimCheck(
     return { name, state: "good", text: "There is a key that your mail is signed with." };
   const todo =
     sender?.dkim ?? "Your mail service makes this record. Look for DKIM in its settings.";
-  if (evidence || sender)
+  if (evidence)
     return {
       name,
       state: "bad",
-      text: "Your mail does not seem to be signed, so nobody can tell whether it was changed or faked on the way.",
+      text: "Your mail is not signed, so nobody can tell whether it was changed or faked on the way.",
+      todo,
+    };
+  if (sender && known)
+    return {
+      name,
+      state: "bad",
+      text: `No key was found where ${sender.name} usually puts it, so your mail is probably not signed. Then nobody can tell whether it was faked on the way.`,
       todo,
     };
   return {
@@ -379,14 +409,15 @@ export async function checkDomain(
   const handledBy = serviceOf(domain);
   if (handledBy) return { domain, handledBy, checks: [] };
   const mx = await dns.mx(domain).catch(() => null);
+  const named = senders.find(([pattern]) => mx?.some((host) => pattern.test(host)))?.[1];
   const sender =
-    senders.find(([pattern]) => mx?.some((host) => pattern.test(host)))?.[1] ??
+    named ??
     // Mail can arrive elsewhere, but it leaves through the service the mailbox is connected with.
     (provider === "gmail" ? senders[0]?.[1] : provider === "outlook" ? senders[1]?.[1] : null) ??
     null;
   const checks = await Promise.all([
-    part("spf", async () => spfCheck(await dns.txt(domain), domain, sender)),
-    part("dkim", () => dkimCheck(dns, domain, sender, evidence)),
+    part("spf", async () => spfCheck(dns, await dns.txt(domain), domain, sender)),
+    part("dkim", () => dkimCheck(dns, domain, sender, Boolean(named), evidence)),
     part("dmarc", async () => {
       // A part of a domain follows the rule of the whole one.
       const parts = domain.split(".");

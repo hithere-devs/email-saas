@@ -153,7 +153,7 @@ export function PlanEditor({
               Subject
               <input
                 maxLength={200}
-                placeholder="Leave empty to stay in the same conversation"
+                placeholder="Empty: same conversation"
                 className="input mt-1.5 block font-normal"
                 value={step.subject}
                 onChange={(event) => change(step.key, { subject: event.target.value })}

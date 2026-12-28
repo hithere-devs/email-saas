@@ -12,7 +12,7 @@ import { withSignature } from "@/lib/signature";
 import { type Choice, type Person, type ThreadRow, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
 import { usePreferences } from "@/lib/use-preferences";
-import { FollowUpLine } from "../features/followups/line";
+import { FollowUpLine, useHasPlan } from "../features/followups/line";
 import { AnswerFollowUp, type FollowUpChoice } from "../features/followups/picker";
 import { AnswerText, type AnswerTextHandle } from "./answer-text";
 import { AttachButton, FileDrop, FileList, useAttachments } from "./attachments";
@@ -87,6 +87,7 @@ export function Answer({
   );
   const reading = Boolean(working?.preparing) && unread?.preparedAt === null && !choices.length;
   const days = working ? followUpDays : null;
+  const followed = useHasPlan(thread.id);
   const say = useOwnWords(thread.id);
   const options = [
     ...(texts[OWN] === undefined ? [] : [{ id: OWN, label: "In your words", text: "" }]),
@@ -360,7 +361,7 @@ export function Answer({
             <span className="wait h-4 w-4/5" />
           </div>
         )}
-        {!loading && !reading && !options.length && !unfinished && (
+        {!loading && !reading && !options.length && !unfinished && !(waiting && followed) && (
           <p className="px-4 py-1 text-soft">
             {waiting
               ? days && differenceInCalendarDays(new Date(), thread.lastMessageAt) < days
