@@ -296,7 +296,7 @@ function Card({
       </article>
 
       <Side>
-        <div className="flex min-h-0 flex-col max-wide:max-h-[58dvh] wide:flex-1">
+        <div className="flex min-h-0 flex-col max-wide:max-h-[72dvh] wide:flex-1">
           <Answer
             key={card.id}
             thread={card}

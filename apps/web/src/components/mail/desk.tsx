@@ -13,6 +13,8 @@ export type View =
   /** `edit` is a letter that something else will send, so it can only be changed here. */
   | { kind: "write"; draft: Draft; edit?: boolean }
   | { kind: "aside" }
+  /** Everything that has no place in the bar of a phone. */
+  | { kind: "more" }
   | { kind: "shortcuts" };
 
 export type How = "answered" | "nudged" | "done" | "snoozed" | "kept";

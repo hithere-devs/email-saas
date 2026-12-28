@@ -25,6 +25,7 @@
     "cmdk": "^1.1.1",
     "date-fns": "^4.4.0",
     "dompurify": "^3.5.2",
+    "idb-keyval": "^6.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sonner": "^2.0.8",

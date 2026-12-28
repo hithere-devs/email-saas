@@ -1,10 +1,26 @@
 import { createHash } from "node:crypto";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { eq } from "drizzle-orm";
-import { generateVAPIDKeys, sendNotification } from "web-push";
+// @ts-expect-error It comes without types. What is used of it is described below.
+import * as webPush from "web-push";
 import type { Db } from "../../db";
 import { type pushDevice, pushKey } from "../../db/schema";
 import { authSecret, env } from "../../env";
+
+const { generateVAPIDKeys, sendNotification } = webPush as {
+  generateVAPIDKeys: () => { publicKey: string; privateKey: string };
+  sendNotification: (
+    device: { endpoint: string; keys: { p256dh: string; auth: string } },
+    payload: string,
+    options: {
+      TTL: number;
+      urgency: "normal" | "high";
+      topic?: string;
+      timeout: number;
+      vapidDetails: { subject: string; publicKey: string; privateKey: string };
+    },
+  ) => Promise<unknown>;
+};
 
 export type Device = typeof pushDevice.$inferSelect;
 export type Payload = {

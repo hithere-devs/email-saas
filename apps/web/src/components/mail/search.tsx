@@ -99,8 +99,9 @@ export function Search({
     >
       <FileDrop
         add={(drop) => agent && open({ kind: "tell", text: term, drop })}
-        className={`flex h-14 shrink-0 items-center gap-1 pr-3 pl-4 max-wide:order-last wide:pr-5 wide:pl-6 ${
-          view.kind !== "context" && !active ? "max-wide:hidden" : ""
+        className={`flex h-14 shrink-0 items-center gap-1 pr-3 pl-4 wide:pr-5 wide:pl-6 ${
+          // On a phone it opens from the top of the screen, and then has all of it.
+          active ? "" : "max-wide:hidden"
         }`}
       >
         <MagnifyingGlass size={16} className="shrink-0 text-soft" aria-hidden="true" />
@@ -168,7 +169,7 @@ export function Search({
                 <Command.Item
                   key={action.name}
                   value={action.name}
-                  className="flex items-center rounded-md px-3 py-1.5 data-[selected=true]:bg-hover"
+                  className="flex items-center rounded-md px-3 py-1.5 max-wide:min-h-11 data-[selected=true]:bg-hover"
                   onSelect={() => {
                     close();
                     action.run();
@@ -176,7 +177,7 @@ export function Search({
                 >
                   {action.name}
                   {action.keys && (
-                    <span aria-hidden="true" className="key ml-auto text-soft">
+                    <span aria-hidden="true" className="key ml-auto text-soft max-wide:hidden">
                       {action.keys}
                     </span>
                   )}

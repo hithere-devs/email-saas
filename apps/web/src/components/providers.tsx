@@ -34,6 +34,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <Toaster
           position="bottom-left"
           offset={20}
+          mobileOffset={{ bottom: "calc(5rem + env(safe-area-inset-bottom))", left: 12, right: 12 }}
           style={{ "--width": "28rem" } as React.CSSProperties}
           toastOptions={{
             unstyled: true,

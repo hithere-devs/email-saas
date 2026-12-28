@@ -8,6 +8,7 @@ import type { Patch } from "@/lib/use-thread-actions";
 import { useDesk } from "./desk";
 import { MailboxTag } from "./mailbox";
 import { SnoozeMenu } from "./snooze-menu";
+import { Swipeable } from "./swipe";
 
 type Props = {
   place: Place;
@@ -90,8 +91,10 @@ function Row({
   const title = wants ? lead(thread) : thread.subject;
   const gist = thread.summary ?? thread.snippet;
   return (
-    <li
+    <Swipeable
       ref={row}
+      row={thread}
+      onAct={onAct}
       className={clsx(
         "group relative grid scroll-my-2 grid-cols-[1.75rem_minmax(0,1fr)_auto] items-start gap-x-1 rounded-l-lg pr-4 pl-1.5 wide:pr-6",
         current
@@ -255,7 +258,7 @@ function Row({
           </button>
         )}
       </span>
-    </li>
+    </Swipeable>
   );
 }
 

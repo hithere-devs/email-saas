@@ -190,10 +190,10 @@ async function certificateFor(domain) {
   const list = acm(
     "list-certificates",
     "--query",
-    `CertificateSummaryList[?DomainName=='${domain}'&&(Status=='ISSUED'||Status=='PENDING_VALIDATION')].CertificateArn`,
+    `CertificateSummaryList[?DomainName=='${domain}'&&(Status=='ISSUED'||Status=='PENDING_VALIDATION')].[Status,CertificateArn]`,
   );
   const arn =
-    JSON.parse(list)[0] ??
+    JSON.parse(list).sort()[0]?.[1] ??
     JSON.parse(acm("request-certificate", "--domain-name", domain, "--validation-method", "DNS"))
       .CertificateArn;
   for (;;) {

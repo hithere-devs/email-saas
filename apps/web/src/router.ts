@@ -6,6 +6,7 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import { authClient } from "@/lib/auth-client";
+import { lastUser, rememberUser } from "@/lib/keep-mail";
 import { NotFound, PageError, Root } from "@/pages/root";
 
 async function session() {
@@ -54,8 +55,14 @@ const mail = createRoute({
     call: word(search.call),
   }),
   loader: async () => {
-    const found = await session();
+    // Without a connection, mail that was kept on this device can still be read.
+    const found = await session().catch(async (error) => {
+      const user = await lastUser();
+      if (!user) throw error;
+      return { user };
+    });
     if (!found) throw redirect({ to: "/sign-in" });
+    rememberUser(found.user);
     return { user: found.user };
   },
   staleTime: Number.POSITIVE_INFINITY,

@@ -2,10 +2,11 @@ import { ArrowLeft, Eye, EyeSlash } from "@phosphor-icons/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { differenceInCalendarDays } from "date-fns";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { textToHtml } from "@/lib/clean-html";
 import { coming, personName } from "@/lib/format";
 import { findGap } from "@/lib/gaps";
+import { useBackCloses } from "@/lib/phone";
 import { readStream } from "@/lib/read-stream";
 import { go } from "@/lib/routes";
 import { withSignature } from "@/lib/signature";
@@ -64,6 +65,8 @@ export function Answer({
   const { files, busy: uploading } = attachments;
   const [composing, setComposing] = useState<Draft | null>(null);
   const [instruction, setInstruction] = useState("");
+  // On a phone the mail has the screen, and your side is a few buttons until one is pressed.
+  const [talking, setTalking] = useState(false);
   const editor = useRef<AnswerTextHandle>(null);
   const send = useRef<HTMLButtonElement>(null);
   const words = useRef<HTMLInputElement>(null);
@@ -178,9 +181,17 @@ export function Answer({
     2,
   );
 
+  const opened = picked !== null || talking || Boolean(composing);
+  const shut = useCallback(() => {
+    setComposing(null);
+    setTalking(false);
+    setPicked(null);
+  }, []);
+  useBackCloses(opened && active, shut);
+
   if (composing)
     return (
-      <div className="flex min-h-0 flex-1 flex-col gap-1 px-4 pb-4 wide:px-6">
+      <div data-answering="" className="flex min-h-0 flex-1 flex-col gap-1 px-4 pb-4 wide:px-6">
         <button
           type="button"
           className="btn btn-text -ml-2 self-start px-2"
@@ -200,7 +211,59 @@ export function Answer({
 
   return (
     <>
-      <div className="min-h-0 overflow-y-auto px-4 pb-3 max-wide:pt-3 wide:flex-1 wide:px-6 wide:pt-5">
+      {!opened && (
+        <div className="pt-2.5 wide:hidden">
+          {(planned?.sendAt || reading) && (
+            <p className="px-5 pb-1.5 text-soft">
+              {planned?.sendAt
+                ? `Your reply leaves ${coming(planned.sendAt)}.`
+                : "Autopilot is reading this."}
+            </p>
+          )}
+          <div className="flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+            {unfinished && (
+              <button type="button" className="btn btn-go" onClick={() => setComposing(unfinished)}>
+                Continue your draft
+              </button>
+            )}
+            {options.map((option, index) => (
+              <button
+                key={option.id}
+                type="button"
+                className={clsx("btn shrink-0", index || unfinished ? "btn-line" : "btn-go")}
+                onClick={() => pick(option.id)}
+              >
+                {option.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="btn btn-line shrink-0"
+              onClick={() =>
+                ai ? setTalking(true) : unfinished ? setComposing(unfinished) : compose("")
+              }
+            >
+              {ai ? "In your words" : options.length ? "Write it" : "Reply"}
+            </button>
+          </div>
+        </div>
+      )}
+      {opened && (
+        <button
+          type="button"
+          data-answering=""
+          className="btn btn-text mt-1 ml-4 self-start px-3 wide:hidden"
+          onClick={shut}
+        >
+          <ArrowLeft size={15} aria-hidden="true" /> Back to the mail
+        </button>
+      )}
+      <div
+        className={clsx(
+          "min-h-0 overflow-y-auto px-4 pb-3 wide:flex-1 wide:px-6 wide:pt-5",
+          !opened && "max-wide:hidden",
+        )}
+      >
         <p className="px-4 pb-2 text-sm text-soft">
           <Recipients to={to} cc={cc} />
         </p>
@@ -234,7 +297,7 @@ export function Answer({
             );
             if (option.id !== picked)
               return (
-                <li key={option.id}>
+                <li key={option.id} className={clsx(picked !== null && "max-wide:hidden")}>
                   <button
                     type="button"
                     onClick={() => pick(option.id)}
@@ -359,7 +422,12 @@ export function Answer({
         )}
       </div>
 
-      <div className="grid gap-1.5 px-4 pt-1 wide:px-6">
+      <div
+        className={clsx(
+          "grid gap-1.5 px-4 pt-1 max-wide:pb-3 wide:px-6",
+          !opened && "max-wide:hidden",
+        )}
+      >
         {ai ? (
           <form
             className="flex items-center gap-2 rounded-lg border border-soft pr-1 pl-4 focus-within:outline-2 focus-within:outline-ink"
@@ -372,6 +440,8 @@ export function Answer({
               ref={words}
               aria-label={picked === null ? "Say it in your own words" : "Change this answer"}
               className="h-11 min-w-0 flex-1 bg-transparent text-lg outline-none"
+              // biome-ignore lint/a11y/noAutofocus: pressed to write, so the keyboard is what is wanted
+              autoFocus={talking && picked === null}
               placeholder={
                 picked === null ? "Say it in your own words" : "Change it: shorter, or add a date"
               }
@@ -500,7 +570,7 @@ export function Act({
 }
 
 export const Acts = ({ children }: { children: React.ReactNode }) => (
-  <div className="flex min-h-12 flex-wrap items-center gap-0.5 px-4 py-1.5 wide:px-7">
+  <div className="acts flex min-h-12 flex-wrap items-center gap-0.5 px-4 py-1.5 wide:px-7">
     {children}
   </div>
 );

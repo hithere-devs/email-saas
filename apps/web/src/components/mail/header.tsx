@@ -1,5 +1,5 @@
 import { Menu } from "@base-ui/react/menu";
-import { CaretDown } from "@phosphor-icons/react";
+import { CaretDown, MagnifyingGlass } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useEffect, useRef } from "react";
@@ -7,6 +7,7 @@ import { folders, go, isFeaturePlace, lanes, type Place, places } from "@/lib/ro
 import { useTRPC } from "@/lib/trpc";
 import { useFeatures } from "@/lib/use-features";
 import { Mark } from "../logo";
+import { isMail } from "./bar";
 import { rowKey, useDesk, type View } from "./desk";
 import { Dot, Switcher } from "./mailbox";
 import { signOut } from "./settings";
@@ -23,21 +24,32 @@ export function useToday() {
   );
 }
 
-export function Header({ place, account }: { place: Place; account: React.ReactNode }) {
+/** How many decisions are left, without the ones dealt with a moment ago. */
+export function useTodayLeft() {
+  const { handled, leaving } = useDesk();
+  const { data } = useToday();
+  if (!data) return 0;
+  return [...data.decisions, ...data.followUps].filter(
+    (card) => !handled.has(rowKey(card)) && !leaving.has(card.id),
+  ).length;
+}
+
+export function Header({
+  place,
+  reading,
+}: {
+  place: Place /** A conversation is open. */;
+  reading: boolean;
+}) {
   const trpc = useTRPC();
-  const { handled, leaving, clear, scope, boxes, only } = useDesk();
+  const { clear, scope, boxes, only, open } = useDesk();
   const counts = useQuery(trpc.counts.queryOptions(scope, { refetchInterval: 30_000 })).data;
-  const today = useToday().data;
+  const left = useTodayLeft();
   const autopilot = useQuery(
     trpc.autopilot.queryOptions(scope, {
       refetchInterval: (query) => (query.state.data?.preparing ? 4000 : 30_000),
     }),
   ).data;
-  const left = today
-    ? [...today.decisions, ...today.followUps].filter(
-        (card) => !handled.has(rowKey(card)) && !leaving.has(card.id),
-      ).length
-    : 0;
   const features = useFeatures();
   const extra = places.filter((p) => isFeaturePlace(p.id) && features?.[p.id].on);
   const folder = [...folders, ...extra].find((f) => f.id === place);
@@ -47,7 +59,9 @@ export function Header({ place, account }: { place: Place; account: React.ReactN
   return (
     <header
       className={clsx(
-        "relative z-20 flex h-14 min-w-0 items-center gap-1 pr-2 pl-4 wide:pr-5 wide:pl-7",
+        "relative z-20 flex min-h-14 min-w-0 items-center gap-1 pr-2 pl-4 max-wide:flex-wrap wide:pr-5 wide:pl-7",
+        // On a phone an open conversation has the whole screen, with its own way back.
+        reading && "max-wide:hidden",
         clear && "field bg-transparent!",
       )}
     >
@@ -60,13 +74,30 @@ export function Header({ place, account }: { place: Place; account: React.ReactN
         <Mark />
       </button>
       <Switcher />
+      <p className="flare min-w-0 truncate pl-1.5 text-xl wide:hidden">
+        {isMail(place) ? "Mail" : places.find((p) => p.id === place)?.name}
+      </p>
+      <button
+        type="button"
+        className="btn-icon ml-auto wide:hidden"
+        aria-label="Search"
+        onClick={() => open({ kind: "search" })}
+      >
+        <MagnifyingGlass size={21} />
+      </button>
       <nav
         aria-label="Mail"
-        className="relative flex min-w-0 items-center gap-0.5 max-wide:overflow-x-auto max-wide:py-1 max-wide:pr-6 max-wide:[mask-image:linear-gradient(to_right,black_calc(100%-1.75rem),transparent)] max-wide:[scrollbar-width:none]"
+        className={clsx(
+          "relative flex min-w-0 items-center gap-0.5 max-wide:-mx-1.5 max-wide:w-[calc(100%+0.75rem)] max-wide:overflow-x-auto max-wide:pb-2 max-wide:[scrollbar-width:none]",
+          // Elsewhere on a phone the bar at the bottom is enough.
+          !isMail(place) && "max-wide:hidden",
+        )}
       >
-        <Tab place="today" active={place === "today"} count={left}>
-          Today
-        </Tab>
+        <span className="contents max-wide:hidden">
+          <Tab place="today" active={place === "today"} count={left}>
+            Today
+          </Tab>
+        </span>
         {lanes.map((lane) => (
           <Tab
             key={lane.id}
@@ -81,7 +112,7 @@ export function Header({ place, account }: { place: Place; account: React.ReactN
         <Menu.Root>
           <Menu.Trigger
             className={clsx(
-              "flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5",
+              "flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 max-wide:h-10 max-wide:px-3",
               folder ? "bg-field font-semibold" : "text-soft hover:bg-hover hover:text-ink",
               !folder && beyond && "max-roomy:bg-field max-roomy:font-semibold max-roomy:text-ink",
             )}
@@ -154,7 +185,6 @@ export function Header({ place, account }: { place: Place; account: React.ReactN
                   ? "Autopilot partly on"
                   : "Autopilot off"}
       </button>
-      <span className="ml-auto pl-1 wide:hidden">{account}</span>
     </header>
   );
 }
@@ -183,7 +213,7 @@ function Tab({
       aria-current={active ? "page" : undefined}
       onClick={() => go(place)}
       className={clsx(
-        "flex h-8 shrink-0 items-baseline gap-1.5 rounded-md px-2.5 leading-8",
+        "flex h-8 shrink-0 items-baseline gap-1.5 rounded-md px-2.5 leading-8 max-wide:h-10 max-wide:px-3 max-wide:leading-10",
         active
           ? "field font-semibold in-[.field]:bg-hover"
           : "text-soft hover:bg-hover hover:text-ink",

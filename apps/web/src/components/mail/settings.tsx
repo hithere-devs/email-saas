@@ -5,6 +5,8 @@ import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { featureList } from "@/lib/features";
 import { recently } from "@/lib/format";
+import { forgetMail } from "@/lib/keep-mail";
+import { stopPush } from "@/lib/phone";
 import { go } from "@/lib/routes";
 import { type Mailbox, useTRPC } from "@/lib/trpc";
 import { useFeatures } from "@/lib/use-features";
@@ -38,6 +40,7 @@ export function setTheme(theme: Theme) {
 }
 
 export async function signOut() {
+  await Promise.all([forgetMail(), stopPush().catch(() => {})]);
   await authClient.signOut();
   window.location.assign("/");
 }

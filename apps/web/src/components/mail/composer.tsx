@@ -228,7 +228,7 @@ export function Composer({
   return (
     <FileDrop
       add={attachments.add}
-      className="sheet flex min-h-0 flex-col rounded-lg shadow-sheet"
+      className="sheet flex min-h-0 flex-col rounded-lg shadow-sheet max-wide:flex-1"
       onKeyDown={(event) => {
         if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();
@@ -396,7 +396,8 @@ function FormatButton({
   return (
     <button
       type="button"
-      className="btn-icon"
+      // A phone has no room for these, and its keyboard has its own.
+      className="btn-icon max-wide:hidden"
       aria-label={label}
       aria-pressed={active}
       title={label}

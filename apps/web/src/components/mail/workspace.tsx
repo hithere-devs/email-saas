@@ -1,9 +1,10 @@
-import { PencilSimple } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { textToHtml } from "@/lib/clean-html";
 import { coming, personName } from "@/lib/format";
+import { takeArrived, useBackCloses } from "@/lib/phone";
 import {
   folders,
   go,
@@ -34,6 +35,7 @@ import { useSentNews } from "@/lib/use-sent-news";
 import { useAgent, useTaskActions, useTasksForYou } from "@/lib/use-tasks";
 import { FeaturePage } from "../features";
 import { Autopilot } from "./autopilot";
+import { BottomBar, More } from "./bar";
 import type { Draft } from "./composer";
 import { Countdown } from "./countdown";
 import { DeskProvider, type How, type Resumed, rowKey, type View } from "./desk";
@@ -112,6 +114,7 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
     if (latestView.current.over) setView(null);
     else if (latestView.current.task) openTask(null);
   }, []);
+  useBackCloses(Boolean(over), close);
   const showTask = useCallback((id: string) => {
     setView(null);
     openTask(id);
@@ -207,7 +210,7 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
     }),
   );
 
-  const write = () =>
+  const write = (first: Partial<Draft> = {}) =>
     setView({
       kind: "write",
       draft: {
@@ -221,8 +224,40 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
         html: withSignature("", sender.signature),
         track: preferences.trackByDefault,
         files: [],
+        ...first,
       },
     });
+  // Something another app handed over, or a shortcut on the icon.
+  const begin = useRef(write);
+  begin.current = write;
+  const signature = useRef(sender.signature);
+  signature.current = sender.signature;
+  useEffect(() => {
+    const what = takeArrived();
+    if (what?.do === "search") setView({ kind: "search" });
+    if (what?.do !== "write") return;
+    const { to, cc, subject, text } = what;
+    const html = withSignature(text ? textToHtml(text) : "", signature.current);
+    begin.current({ to, cc, subject, html });
+  }, []);
+  // A notification was pressed while the app was open.
+  useEffect(() => {
+    const heard = ({ data }: MessageEvent) => {
+      if (data?.type === "news") refreshMail();
+      if (data?.type !== "go" || typeof data.url !== "string") return;
+      const { pathname, searchParams } = new URL(data.url, window.location.origin);
+      const [, , to, part] = pathname.split("/");
+      const known = places.find((p) => p.id === to)?.id;
+      if (!known) return;
+      setView(null);
+      refreshMail();
+      go(known, part ? decodeURIComponent(part) : null);
+      const wanted = searchParams.get("task");
+      if (wanted) openTask(wanted);
+    };
+    navigator.serviceWorker?.addEventListener("message", heard);
+    return () => navigator.serviceWorker?.removeEventListener("message", heard);
+  }, [refreshMail]);
   const openThread = (id: string) => go(hasThreads(place) ? place : "today", id);
   // Leaving the settings goes back to what was on screen before.
   const before = useRef<Place>("today");
@@ -244,7 +279,7 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
   const pressing = elsewhere.asking[0] ?? elsewhere.news[0] ?? elsewhere.active[0];
   useKeys({
     q: pressing && (() => showTask(pressing.id)),
-    c: write,
+    c: () => write(),
     z: undo,
     t: () => go("today"),
     "/": () => setView({ kind: "search" }),
@@ -277,7 +312,7 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
   }, []);
 
   const actions: Action[] = [
-    { name: "Write a message", keys: "C", run: write },
+    { name: "Write a message", keys: "C", run: () => write() },
     ...(threadId || place === "today"
       ? [
           { name: "Mark done", keys: "E", run: () => press("e") },
@@ -386,9 +421,9 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
       }}
     >
       <div className="desk">
-        <Header place={place} account={account} />
+        <Header place={place} reading={Boolean(threadId)} />
         <main
-          className="relative flex min-h-0 flex-col overflow-hidden"
+          className="relative flex min-h-0 flex-col overflow-hidden max-wide:row-start-2"
           onPointerDown={() => view.kind === "search" && close()}
         >
           <SyncStatus />
@@ -419,7 +454,9 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
           aria-label="Your side"
           className={clsx(
             "field relative z-20 flex min-h-0 flex-col pb-[env(safe-area-inset-bottom)] wide:col-start-2 wide:row-span-2 wide:row-start-1",
-            view.kind !== "context" && "max-wide:fixed max-wide:inset-0 max-wide:z-30",
+            "max-wide:row-start-3",
+            view.kind !== "context" &&
+              "max-wide:fixed max-wide:inset-0 max-wide:z-30 max-wide:overscroll-contain max-wide:pt-[env(safe-area-inset-top)]",
             clear && view.kind === "context" && "bg-transparent!",
           )}
         >
@@ -432,14 +469,13 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
               start.mutate({ text, mailboxId: onlyId });
             }}
           >
-            <button type="button" className="btn btn-text px-2.5 text-ink" onClick={write}>
-              <PencilSimple size={16} className="wide:hidden" aria-hidden="true" />
+            <button type="button" className="btn btn-text px-2.5 text-ink" onClick={() => write()}>
               Write{" "}
-              <span aria-hidden="true" className="key max-wide:hidden">
+              <span aria-hidden="true" className="key">
                 C
               </span>
             </button>
-            <span className="max-wide:hidden">{account}</span>
+            {account}
           </Search>
           <div
             ref={setSlot}
@@ -461,7 +497,18 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
             <Write key={view.draft.id} draft={view.draft} edit={view.edit} />
           )}
           {view.kind === "aside" && <KeptAside />}
+          {view.kind === "more" && <More user={user} place={place} />}
           {view.kind === "shortcuts" && <Shortcuts />}
+          {view.kind === "context" && !threadId && !page && (
+            <BottomBar
+              place={place}
+              tasks={{
+                count: elsewhere.asking.length + elsewhere.news.length,
+                asks: elsewhere.asking.length > 0,
+              }}
+              onWrite={() => write()}
+            />
+          )}
         </aside>
       </div>
     </DeskProvider>

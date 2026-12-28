@@ -1,3 +1,4 @@
+import { useOnline } from "@/lib/phone";
 import { ConnectGmail } from "../connect-gmail";
 import { useDesk } from "./desk";
 import { Tag } from "./mailbox";
@@ -8,6 +9,14 @@ export function SyncStatus() {
   const shown = (only ? [only] : boxes).filter((box) => box.provider === "gmail");
   const name = (box: (typeof boxes)[number]) =>
     boxes.length > 1 && <Tag box={box} className="mr-2" />;
+  const online = useOnline();
+  if (!online)
+    return (
+      <p role="status" className="border-b px-5 py-2 text-soft wide:px-7">
+        <span className="font-semibold text-ink">No connection.</span> You see what was loaded
+        before. Changes are saved when it is back.
+      </p>
+    );
   return shown.map((box) => {
     if (box.syncState === "reconnect")
       return (

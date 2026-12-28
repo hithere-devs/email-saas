@@ -252,6 +252,9 @@
       width: 2.75rem;
       height: 2.75rem;
     }
+    .popup-item {
+      min-height: 2.75rem;
+    }
   }
   .link {
     font-weight: 600;
@@ -464,8 +467,17 @@
 .desk {
   display: grid;
   height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+  /* Pulling a list past its end must not reload the whole app halfway through a letter. */
+  overscroll-behavior: contain;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
+}
+/* While an answer is being written on a phone, it gets the room of everything else down there. */
+@media (width < 56rem) {
+  .desk > aside:has([data-answering]) :is(nav[aria-label="Main"], .acts) {
+    display: none;
+  }
 }
 @media (width >= 56rem) {
   .desk {
