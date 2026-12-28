@@ -485,7 +485,7 @@ export async function syncDue(
     const affordable = service.canImport();
     if (current.syncState === "importing" && affordable) await service.importNext(db, current);
     const importing = (await reload()).syncState === "importing";
-    const wait = !importing ? every : affordable ? 0 : 5;
+    const wait = !importing ? service.every : affordable ? 0 : 5;
     await db
       .update(mailbox)
       .set({

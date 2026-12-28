@@ -181,7 +181,7 @@ export async function toFetch(
   mailboxId: string,
   { backlog, limit }: { backlog: boolean; limit: number },
 ) {
-  return db
+  const next = await db
     .select({ place: mailPlace, folder: mailFolder })
     .from(mailPlace)
     .innerJoin(mailFolder, eq(mailFolder.id, mailPlace.folderId))
@@ -198,6 +198,12 @@ export async function toFetch(
       desc(mailPlace.receivedAt),
     )
     .limit(limit);
+  // Among these, sent mail first and then in the order it came: a report that something did not
+  // arrive then finds the mail it is about.
+  const mine = (row: (typeof next)[number]) => Number(row.folder.role === "sent");
+  return next.sort(
+    (a, b) => mine(b) - mine(a) || a.place.receivedAt.getTime() - b.place.receivedAt.getTime(),
+  );
 }
 
 /** One message can be known by several places. All of them are settled at once. */

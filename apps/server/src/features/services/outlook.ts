@@ -286,7 +286,7 @@ export function outlookService(
 
   async function bringIn(backlog: boolean, limit: number) {
     const todo = await toFetch(db, box.id, { backlog, limit });
-    await inTurns(todo, async ({ place, folder }) => {
+    const bring = async ({ place, folder }: (typeof todo)[number]) => {
       try {
         const mail = await readMail(place.key, labelsFor([{ ...place, role: folder.role }], false));
         if (mail) await saveMessages(db, box, [mail], { importing: backlog });
@@ -297,7 +297,15 @@ export function outlookService(
         console.error("A message could not be fetched from Outlook:", error.message);
         await noteFailure(db, place);
       }
-    });
+    };
+    await inTurns(
+      todo.filter((row) => row.folder.role === "sent"),
+      bring,
+    );
+    await inTurns(
+      todo.filter((row) => row.folder.role !== "sent"),
+      bring,
+    );
   }
 
   async function doneFolder() {
