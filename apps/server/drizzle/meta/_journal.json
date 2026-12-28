@@ -50,6 +50,20 @@
       "when": 1798460193345,
       "tag": "0006_today",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798460686944,
+      "tag": "0007_mailboxes",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798460687450,
+      "tag": "0008_drop_autopilot",
+      "breakpoints": true
     }
   ]
 }

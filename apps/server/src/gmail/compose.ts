@@ -11,9 +11,10 @@ export type RawMail = {
   text: string;
   inReplyTo?: string | null;
   references?: string | null;
+  files?: { name: string; mimeType: string; data: Buffer }[];
 };
 
-/** Writes a standard email. The library escapes names and subjects, so they cannot add headers. */
+/** Writes a standard email as bytes. The library escapes names and subjects, so they cannot add headers. */
 export async function composeRaw(mail: RawMail) {
   const composed = new MailComposer({
     from: mail.from,
@@ -23,6 +24,11 @@ export async function composeRaw(mail: RawMail) {
     subject: mail.subject,
     text: mail.text,
     html: mail.html,
+    attachments: mail.files?.map((f) => ({
+      filename: f.name,
+      contentType: f.mimeType,
+      content: f.data,
+    })),
     ...(mail.inReplyTo && {
       inReplyTo: mail.inReplyTo,
       references: [mail.references, mail.inReplyTo].filter(Boolean).join(" "),
@@ -30,5 +36,5 @@ export async function composeRaw(mail: RawMail) {
   }).compile();
   // Gmail reads the Bcc line to know who gets a copy, then removes it.
   composed.keepBcc = true;
-  return (await composed.build()).toString("base64url");
+  return composed.build();
 }

@@ -1,15 +1,7 @@
 import { and, desc, eq, gt, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
-import {
-  activity,
-  autopilot,
-  mailbox,
-  type RuleAction,
-  rule,
-  thread,
-  type Undo,
-} from "../db/schema";
-import { ownedBy } from "./access";
+import { activity, mailbox, type RuleAction, rule, thread, type Undo } from "../db/schema";
+import { inView, ownedBy } from "./access";
 import { withDone } from "./threads";
 
 type Thread = typeof thread.$inferSelect;
@@ -44,47 +36,17 @@ export function describeAction(action: RuleAction) {
   return parts.join(", ");
 }
 
-export async function getAutopilot(db: Db, userId: string) {
-  const [found] = await db.select().from(autopilot).where(eq(autopilot.userId, userId));
-  return (
-    found ?? {
-      userId,
-      enabled: true,
-      followUpDays: 3,
-      style: "",
-      styleBy: null,
-      styleAt: null,
-      about: "",
-      timeZone: "UTC",
-    }
-  );
-}
-
-export async function updateAutopilot(
-  db: Db,
-  userId: string,
-  patch: {
-    enabled?: boolean;
-    followUpDays?: number;
-    style?: string;
-    about?: string;
-    timeZone?: string;
-  },
-) {
-  // An emptied style goes back to being learned from sent mail.
-  const style =
-    patch.style === undefined
-      ? {}
-      : { styleBy: patch.style.trim() ? ("person" as const) : null, styleAt: null };
-  const values = { ...patch, ...style };
-  await db
-    .insert(autopilot)
-    .values({ userId, ...values })
-    .onConflictDoUpdate({ target: autopilot.userId, set: { userId, ...values } });
-}
-
-export const listRules = (db: Db, userId: string) =>
-  db.select().from(rule).where(eq(rule.userId, userId)).orderBy(desc(rule.createdAt));
+export const listRules = (db: Db, userId: string, mailboxId?: string) =>
+  db
+    .select()
+    .from(rule)
+    .where(
+      and(
+        eq(rule.userId, userId),
+        mailboxId ? or(isNull(rule.mailboxId), eq(rule.mailboxId, mailboxId)) : undefined,
+      ),
+    )
+    .orderBy(desc(rule.createdAt));
 
 /** Works out what a rule changes on a thread, and what it looked like before. */
 function changesFrom(before: Thread, action: RuleAction) {
@@ -130,13 +92,12 @@ export async function applySenderRules(db: Db, threadId: string, address: string
     .from(rule)
     .innerJoin(mailbox, eq(mailbox.userId, rule.userId))
     .innerJoin(thread, eq(thread.mailboxId, mailbox.id))
-    .leftJoin(autopilot, eq(autopilot.userId, rule.userId))
     .where(
       and(
         eq(thread.id, threadId),
         eq(rule.enabled, true),
-        // People who never opened the settings have autopilot on.
-        sql`coalesce(${autopilot.enabled}, true)`,
+        eq(mailbox.autopilotOn, true),
+        or(isNull(rule.mailboxId), eq(rule.mailboxId, mailbox.id)),
         sql`lower(${rule.fromAddress}) = ${address.toLowerCase()}`,
       ),
     );
@@ -150,7 +111,13 @@ export async function applySenderRules(db: Db, threadId: string, address: string
 export async function saveRule(
   db: Db,
   userId: string,
-  input: { text: string; fromAddress: string | null; action: RuleAction; applyTo: string[] },
+  input: {
+    text: string;
+    fromAddress: string | null;
+    action: RuleAction;
+    applyTo: string[];
+    mailboxId?: string | null;
+  },
 ) {
   const { applyTo, ...values } = input;
   const [saved] = await db
@@ -162,17 +129,24 @@ export async function saveRule(
     const mine = await db
       .select({ id: thread.id })
       .from(thread)
-      .where(and(inArray(thread.id, applyTo), ownedBy(db, userId, thread.mailboxId)));
+      .where(
+        and(
+          inArray(thread.id, applyTo),
+          ownedBy(db, userId, thread.mailboxId),
+          saved.mailboxId ? eq(thread.mailboxId, saved.mailboxId) : undefined,
+        ),
+      );
     for (const { id } of mine) await applyRules(db, id, [saved]);
   }
   return { id: saved.id };
 }
 
-export async function listActivity(db: Db, userId: string) {
+export async function listActivity(db: Db, userId: string, mailboxId?: string) {
   return db
     .select({
       id: activity.id,
       threadId: activity.threadId,
+      mailboxId: thread.mailboxId,
       subject: thread.subject,
       text: activity.text,
       createdAt: activity.createdAt,
@@ -180,7 +154,7 @@ export async function listActivity(db: Db, userId: string) {
     })
     .from(activity)
     .innerJoin(thread, eq(thread.id, activity.threadId))
-    .where(ownedBy(db, userId, thread.mailboxId))
+    .where(inView(db, userId, mailboxId, thread.mailboxId))
     .orderBy(desc(activity.createdAt))
     .limit(100);
 }

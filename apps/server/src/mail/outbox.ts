@@ -1,16 +1,24 @@
-import { and, desc, eq, inArray, lt, lte, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { Db } from "../db";
-import { mailbox, message, outgoing, type Person, thread, tracking } from "../db/schema";
+import {
+  attachment,
+  mailbox,
+  message,
+  outgoing,
+  type Person,
+  thread,
+  tracking,
+} from "../db/schema";
 import { env } from "../env";
 import { lockMailbox } from "../gmail/sync";
-import { ownedBy } from "./access";
+import { inView, ownedBy } from "./access";
+import { type FileInfo, listFiles, MAX_FILES_BYTES, readFile } from "./files";
 import { htmlToText, toSnippet } from "./html";
+import { getPreferences } from "./preferences";
 import { type MailProvider, providerFor, type Receipt } from "./providers";
 import { otherPeople, sortByRules } from "./rules";
 import { withDone } from "./threads";
 import { startTracking } from "./tracking";
-
-export const UNDO_SECONDS = 10;
 
 export type DraftInput = {
   id: string;
@@ -22,11 +30,19 @@ export type DraftInput = {
   subject: string;
   html: string;
   track: boolean;
+  fileIds?: string[];
 };
+
+export class TooLarge extends Error {}
 
 /** Creates or updates a draft. The browser picks the ID, so retries never make duplicates. */
 export async function saveDraft(db: Db, userId: string, input: DraftInput) {
-  const { id, mailboxId, threadId = null, ...content } = input;
+  const { id, mailboxId, threadId = null, ...rest } = input;
+  const files = await listFiles(db, userId, rest.fileIds ?? []);
+  if (files.reduce((sum, f) => sum + f.size, 0) > MAX_FILES_BYTES)
+    throw new TooLarge("Files can be 20 MB together. Remove one, or send a link instead.");
+  // Only files that are theirs and still exist go along.
+  const content = { ...rest, fileIds: files.map((f) => f.id) };
   const [box] = await db
     .select({ id: mailbox.id })
     .from(mailbox)
@@ -44,29 +60,41 @@ export async function saveDraft(db: Db, userId: string, input: DraftInput) {
     .values({ id, mailboxId, threadId, ...content })
     .onConflictDoUpdate({
       target: outgoing.id,
-      set: { ...content, status: "draft", error: null, updatedAt: new Date() },
+      // A new message may change its sender. A reply stays with the address that got the mail.
+      set: { ...content, mailboxId, status: "draft", error: null, updatedAt: new Date() },
       setWhere: and(
-        eq(outgoing.mailboxId, mailboxId),
+        ownedBy(db, userId, outgoing.mailboxId),
+        or(eq(outgoing.mailboxId, mailboxId), isNull(outgoing.threadId)),
+        sql`${outgoing.threadId} is not distinct from ${threadId}`,
         inArray(outgoing.status, ["draft", "failed"]),
       ),
     })
     .returning();
-  return saved ?? null;
+  return saved ? withFiles(db, userId, saved) : null;
 }
 
+/** Swaps the file IDs of a row for what the person needs to see. */
+export async function withFiles<R extends { fileIds: string[] }>(db: Db, userId: string, row: R) {
+  const { fileIds, ...rest } = row;
+  return { ...rest, files: await listFiles(db, userId, fileIds) };
+}
+
+/** Puts a draft on its way. Without a time it leaves after the undo time the person chose. */
 export async function queueDraft(db: Db, userId: string, id: string, sendAt?: Date) {
+  const { undoSeconds } = await getPreferences(db, userId);
   const [queued] = await db
     .update(outgoing)
     .set({
       status: "queued",
       error: null,
-      sendAt: sendAt ?? new Date(Date.now() + UNDO_SECONDS * 1000),
+      sendAt: sendAt ?? new Date(Date.now() + undoSeconds * 1000),
     })
     .where(
       and(
         eq(outgoing.id, id),
         ownedBy(db, userId, outgoing.mailboxId),
-        inArray(outgoing.status, ["draft", "failed"]),
+        // Mail that is already waiting can be given another time.
+        inArray(outgoing.status, ["draft", "failed", "queued"]),
       ),
     )
     .returning();
@@ -86,7 +114,7 @@ export async function cancelQueued(db: Db, userId: string, id: string) {
       ),
     )
     .returning();
-  return draft ?? null;
+  return draft ? withFiles(db, userId, draft) : null;
 }
 
 export async function discardDraft(db: Db, userId: string, id: string) {
@@ -103,18 +131,32 @@ export async function discardDraft(db: Db, userId: string, id: string) {
   return gone ?? null;
 }
 
-export async function listOutgoing(db: Db, userId: string) {
-  return db
+export async function listOutgoing(db: Db, userId: string, mailboxId?: string) {
+  const rows = await db
     .select()
     .from(outgoing)
     .where(
       and(
-        ownedBy(db, userId, outgoing.mailboxId),
+        inView(db, userId, mailboxId, outgoing.mailboxId),
         inArray(outgoing.status, ["draft", "queued", "sending", "failed"]),
       ),
     )
     .orderBy(desc(outgoing.updatedAt))
-    .limit(100);
+    .limit(200);
+  const files = await listFiles(db, userId, [...new Set(rows.flatMap((row) => row.fileIds))]);
+  return rows.map(({ fileIds, ...row }) => ({
+    ...row,
+    files: fileIds.flatMap((id) => files.find((f) => f.id === id) ?? []),
+  }));
+}
+
+/** One draft of theirs, whichever mailbox is in view. */
+export async function findDraft(db: Db, userId: string, id: string) {
+  const [found] = await db
+    .select()
+    .from(outgoing)
+    .where(and(eq(outgoing.id, id), ownedBy(db, userId, outgoing.mailboxId)));
+  return found ?? null;
 }
 
 type Row = typeof outgoing.$inferSelect;
@@ -124,6 +166,7 @@ async function recordSent(
   db: Db,
   row: Row,
   me: Person,
+  files: FileInfo[],
   trackingToken: string | null,
   receipt: Receipt | null,
 ) {
@@ -205,10 +248,18 @@ async function recordSent(
       })
       .onConflictDoUpdate({ target: [message.threadId, message.externalId], set: content })
       .returning({ id: message.id });
+    if (saved && files.length) {
+      // Syncing may have listed them first. These ones can be opened from here.
+      await tx.delete(attachment).where(eq(attachment.messageId, saved.id));
+      await tx
+        .insert(attachment)
+        .values(files.map(({ id, ...file }) => ({ ...file, messageId: saved.id, fileId: id })));
+    }
     await tx
       .update(thread)
       .set({
         ...withDone(next),
+        ...(files.length > 0 && { hasAttachments: true }),
         messageCount: sql`(select count(*)::int from message m where m.thread_id = ${threadId})`,
       })
       .where(eq(thread.id, threadId));
@@ -281,6 +332,8 @@ export async function sendDue(
     let receipt: Receipt | null = null;
     let tracked: Awaited<ReturnType<typeof startTracking>> | null = null;
     try {
+      const files = await Promise.all(row.fileIds.map((id) => readFile(db, box.userId, id)));
+      if (files.includes(null)) throw new Error("An attached file is missing. Add it again.");
       if (row.track) tracked = await startTracking(db, box.id, row.html, env().APP_URL);
       const sent = await providers(box).send({
         ...row,
@@ -288,6 +341,7 @@ export async function sendDue(
         html: tracked?.html ?? row.html,
         text: htmlToText(row.html),
         reply: await replyTo(db, row.threadId),
+        files: files.filter((f) => f !== null),
       });
       receipt = sent ?? null;
     } catch (error) {
@@ -301,7 +355,14 @@ export async function sendDue(
         .where(eq(outgoing.id, row.id));
       continue;
     }
-    await recordSent(db, row, me, tracked?.token ?? null, receipt);
+    try {
+      const files = await listFiles(db, box.userId, row.fileIds);
+      await recordSent(db, row, me, files, tracked?.token ?? null, receipt);
+    } catch (error) {
+      // It has left, so it must not go back to being sendable. Syncing files Gmail's own copy.
+      console.error("Sent mail could not be filed:", error);
+      await db.update(outgoing).set({ status: "sent" }).where(eq(outgoing.id, row.id));
+    }
   }
   return claimed.length;
 }

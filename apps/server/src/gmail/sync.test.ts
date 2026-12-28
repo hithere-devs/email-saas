@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { nudgeNext, prepareNext } from "../ai/autopilot";
 import { openEmbedded } from "../db";
 import { mailbox, message, outgoing, thread, user } from "../db/schema";
-import { setArchiveOnDone } from "../mail/access";
+import { updateMailbox } from "../mail/access";
 import { listActivity, saveRule, undoActivity } from "../mail/autopilot-rules";
 import { sendDue } from "../mail/outbox";
 import { gmailProvider } from "../mail/providers";
@@ -54,7 +54,7 @@ const find = async (externalId: string) =>
   )[0] as typeof thread.$inferSelect;
 const mails = (threadId: string) =>
   db.select().from(message).where(eq(message.threadId, threadId)).orderBy(asc(message.sentAt));
-const archiving = (on = true) => setArchiveOnDone(db, "sam", "box", on);
+const archiving = (on = true) => updateMailbox(db, "sam", "box", { archiveOnDone: on });
 /** Pretends Gmail has forgotten what changed, so everything is looked at again. */
 const checkEverything = async () => {
   gmail.oldestHistory = 999;
@@ -496,7 +496,7 @@ describe("sending", () => {
     await reply("All good.");
     await sync();
     await sync();
-    const raw = Buffer.from(gmail.sent[0]?.raw ?? "", "base64url").toString();
+    const raw = gmail.sent[0]?.raw ?? "";
     expect(gmail.sent[0]?.threadId).toBe("talk");
     expect(raw).toContain("In-Reply-To: <a@x.example>");
     expect(raw).toContain("References: <first@x> <a@x.example>");

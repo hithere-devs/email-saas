@@ -21,6 +21,9 @@ const prepared = z.object({
   choices: z.array(
     z.object({ label: z.string(), clash: z.string().nullable(), reply: z.string() }),
   ),
+  // Optional, so a model that leaves it out does not cost the whole answer.
+  notice: z.string().nullish(),
+  noticeUntil: z.string().nullish(),
   rules: z.array(judged),
 });
 
@@ -41,6 +44,8 @@ summary: one or two plain sentences with the key facts. Speak to the user as "yo
 dueSaid: the exact words that give the deadline or promised time, like "by Thursday 5pm", or null if there is none.
 dueAt: that time, as YYYY-MM-DDTHH:MM, or YYYY-MM-DD when no time is given. Look weekdays up in the calendar. Null if dueSaid is null.
 choices: only for "reply" when someone is waiting for an answer, otherwise []. Two or three different decisions the user could make, most likely first. "label" is the decision in at most 4 words, like "Approve it". "clash": compare it with each fact about the user first. If it goes against one, say which, like "away 3 to 9 May". Otherwise null. "reply" is the complete email that carries it out, with greeting and sign-off.
+notice: only for "read" mail that would cost the user money, safety or a plan if they missed it: a failed payment, a bill that is due, a sign-in they may not know about, a changed or cancelled booking, a trip that is coming up, a delivery that needs them at home. The key fact in at most 12 words, like "Card payment to Lumen failed, retry by Friday". Never for newsletters, offers, receipts or routine updates. Otherwise null.
+noticeUntil: the date it matters until, in the same form as dueAt, or null.
 rules: one entry for each of the user's rules that could be about this conversation, otherwise []. ${howToJudge}`;
 
 /** Reads a conversation the way an assistant would: what it wants, by when, and possible answers. */
@@ -83,6 +88,18 @@ const applying = (list: z.infer<typeof judged>[], count: number) =>
     (n) => Number.isInteger(n) && n > 0 && n <= count,
   );
 
+function tidyNotice(
+  { notice, noticeUntil }: Pick<z.infer<typeof prepared>, "notice" | "noticeUntil">,
+  timeZone: string,
+) {
+  const text = notice?.trim() ?? "";
+  if (!text || nothing.test(text)) return { notice: null, noticeUntil: null };
+  return {
+    notice: plainDashes(text).slice(0, 140),
+    noticeUntil: noticeUntil ? fromLocal(noticeUntil, timeZone) : null,
+  };
+}
+
 /** Models do not always follow the format to the letter. */
 export function tidyPrepared(
   raw: z.infer<typeof prepared>,
@@ -111,6 +128,7 @@ export function tidyPrepared(
     summary: raw.summary.trim(),
     dueAt: due && matchWeekday(due, raw.dueSaid ?? "", sentAt, timeZone),
     choices,
+    ...tidyNotice(raw, timeZone),
     rules: applying(raw.rules, ruleCount),
   };
 }

@@ -3,7 +3,7 @@ import type { Db } from "../db";
 import type { Person } from "../db/schema";
 
 /** Everyone in the user's conversations, most frequent first. */
-export async function listContacts(db: Db, userId: string): Promise<Person[]> {
+export async function listContacts(db: Db, userId: string, mailboxId?: string): Promise<Person[]> {
   const people = sql`(
     select p.value ->> 'name' as name, lower(p.value ->> 'address') as address
     from message m
@@ -11,6 +11,7 @@ export async function listContacts(db: Db, userId: string): Promise<Person[]> {
     inner join mailbox b on b.id = t.mailbox_id
     cross join lateral jsonb_array_elements(jsonb_build_array(m."from") || m."to" || m.cc) p(value)
     where b.user_id = ${userId}
+      and (${mailboxId ?? null}::text is null or b.id = ${mailboxId ?? null})
       and lower(p.value ->> 'address') not in (
         select lower(address) from mailbox where user_id = ${userId}
       )

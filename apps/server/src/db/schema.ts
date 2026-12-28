@@ -28,8 +28,20 @@ export type Person = { name: string; address: string };
 export type Lane = "reply" | "waiting" | "read" | "rest";
 /** A ready answer to an email. The label names the decision, the text is the full reply. */
 export type Choice = { label: string; text: string };
+export const mailboxColors = [
+  "plum",
+  "sea",
+  "sun",
+  "rose",
+  "sky",
+  "leaf",
+  "clay",
+  "stone",
+] as const;
+export type MailboxColor = (typeof mailboxColors)[number];
 /** What a rule may do. Nothing here can send or delete. */
 export type RuleAction = { status?: "done"; lane?: Lane; starred?: true; label?: string };
+export type NoticeState = "new" | "shelf" | "gone";
 export type ThreadStatus = "inbox" | "done" | "trash";
 
 /* Sign-in. Column names follow Better Auth's schema. */
@@ -107,6 +119,26 @@ export const mailbox = pgTable(
     name: text("name").notNull(),
     createdAt: createdAt(),
 
+    /** What the person calls it, and its colour next to mail from other mailboxes. */
+    label: text("label").notNull().default(""),
+    color: text("color").$type<MailboxColor>().notNull().default("plum"),
+    /** Shown together with the others when all mailboxes are in view. */
+    inCombined: boolean("in_combined").notNull().default(true),
+
+    /*
+     * How autopilot works here. Kept for each mailbox and never shared, so a work tone does not
+     * end up in family mail, nor personal facts in work mail.
+     */
+    autopilotOn: boolean("autopilot_on").notNull().default(true),
+    followUpDays: integer("follow_up_days").notNull().default(3),
+    /** How this person writes from here. Learned from sent mail until they edit it. */
+    style: text("style").notNull().default(""),
+    styleBy: text("style_by").$type<"model" | "person">(),
+    styleAt: at("style_at"),
+    /** Facts the person asked us to remember, such as "no calls before 11". */
+    about: text("about").notNull().default(""),
+    signature: text("signature").notNull().default(""),
+
     /** The sign-in that holds this mailbox's tokens. Empty for sample mail. */
     accountId: text("account_id").references(() => account.id, { onDelete: "set null" }),
     /**
@@ -167,6 +199,12 @@ export const thread = pgTable(
     preparedAt: at("prepared_at"),
     prepareClaimedAt: at("prepare_claimed_at"),
     prepareAttempts: integer("prepare_attempts").notNull().default(0),
+
+    /** One line about something that matters without needing an answer, like a failed payment. */
+    notice: text("notice"),
+    noticeUntil: at("notice_until"),
+    /** new: at the top of Today. shelf: put aside by the person. gone: removed. */
+    noticeState: text("notice_state").$type<NoticeState>(),
 
     /** The conversation's ID at the mail service. Empty for sample mail. */
     externalId: text("external_id"),
@@ -233,6 +271,29 @@ export const message = pgTable(
   ],
 );
 
+const bytes = customType<{ data: Buffer; driverData: Uint8Array | string }>({
+  dataType: () => "bytea",
+  fromDriver: (value) =>
+    typeof value === "string" ? Buffer.from(value.replace(/^\\x/, ""), "hex") : Buffer.from(value),
+});
+
+/** Files people add to mail they send. Ones that never left are removed after two days. */
+export const file = pgTable(
+  "file",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    size: integer("size").notNull(),
+    data: bytes("data").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("file_user_idx").on(t.userId, t.createdAt)],
+);
+
 export const attachment = pgTable(
   "attachment",
   {
@@ -245,6 +306,8 @@ export const attachment = pgTable(
     size: integer("size").notNull(),
     /** Where the file sits inside the message at the mail service. */
     partId: text("part_id"),
+    /** Set for files sent from here, which are kept in this database. */
+    fileId: text("file_id").references(() => file.id, { onDelete: "set null" }),
     /** Set for pictures placed inside the text. */
     contentId: text("content_id"),
   },
@@ -265,6 +328,7 @@ export const outgoing = pgTable(
     bcc: jsonb("bcc").$type<Person[]>().notNull().default([]),
     subject: text("subject").notNull().default(""),
     html: text("html").notNull().default(""),
+    fileIds: text("file_ids").array().notNull().default(sql`'{}'::text[]`),
     /** The sender chose to be told about opens and link clicks. */
     track: boolean("track").notNull().default(false),
     status: text("status")
@@ -311,23 +375,6 @@ export const tracking = pgTable(
   ],
 );
 
-/** How autopilot works for one person. No row means the defaults. */
-export const autopilot = pgTable("autopilot", {
-  userId: text("user_id")
-    .primaryKey()
-    .references(() => user.id, { onDelete: "cascade" }),
-  enabled: boolean("enabled").notNull().default(true),
-  followUpDays: integer("follow_up_days").notNull().default(3),
-  /** How this person writes. Learned from sent mail until they edit it. */
-  style: text("style").notNull().default(""),
-  styleBy: text("style_by").$type<"model" | "person">(),
-  styleAt: at("style_at"),
-  /** Facts the person asked us to remember, such as "no calls before 11". */
-  about: text("about").notNull().default(""),
-  /** Set by the browser, so "by 5pm" means 5pm where the person is. */
-  timeZone: text("time_zone").notNull().default("UTC"),
-});
-
 export const rule = pgTable(
   "rule",
   {
@@ -335,6 +382,8 @@ export const rule = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /** The one mailbox it is for. Empty means all of them. */
+    mailboxId: text("mailbox_id").references(() => mailbox.id, { onDelete: "cascade" }),
     text: text("text").notNull(),
     /** Set when the rule is only about a sender. Such rules need no AI model. */
     fromAddress: text("from_address"),
@@ -365,3 +414,20 @@ export const activity = pgTable(
   },
   (t) => [index("activity_thread_idx").on(t.threadId, t.createdAt.desc())],
 );
+
+/** Choices that hold for the whole account. No row means the defaults. */
+export const preferences = pgTable("preferences", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  /** How long mail waits before it leaves, so it can be taken back. */
+  undoSeconds: integer("undo_seconds").$type<0 | 10 | 30 | 60>().notNull().default(10),
+  defaultMailboxId: text("default_mailbox_id").references(() => mailbox.id, {
+    onDelete: "set null",
+  }),
+  trackByDefault: boolean("track_by_default").notNull().default(false),
+  remoteImages: text("remote_images").$type<"ask" | "always">().notNull().default("ask"),
+  afterFinish: text("after_finish").$type<"next" | "list">().notNull().default("next"),
+  /** Set by the browser, so "by 5pm" means 5pm where the person is. */
+  timeZone: text("time_zone").notNull().default("UTC"),
+});

@@ -1,7 +1,7 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
-  "files": { "includes": ["**", "!**/drizzle", "!.github"] },
+  "files": { "includes": ["**", "!**/drizzle", "!.github", "!.claude"] },
   "formatter": { "indentStyle": "space", "lineWidth": 100 },
   "css": { "parser": { "tailwindDirectives": true } },
   "linter": { "rules": { "recommended": true, "complexity": { "noImportantStyles": "off" } } }

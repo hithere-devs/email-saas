@@ -2,7 +2,7 @@ import { and, desc, eq, gte, ilike, isNotNull, isNull, lt, type SQL, sql } from 
 import type { Embedder } from "../ai/model";
 import type { Db } from "../db";
 import { message, thread } from "../db/schema";
-import { ownedBy } from "./access";
+import { inView } from "./access";
 import { type MailQuery, parseQuery } from "./query";
 
 const CANDIDATES = 50;
@@ -14,6 +14,7 @@ const MAX_DISTANCE = 0.55;
 export type SearchHit = {
   messageId: string;
   threadId: string;
+  mailboxId: string;
   subject: string;
   from: { name: string; address: string };
   sentAt: Date;
@@ -68,6 +69,7 @@ export async function searchMail(
     limit = 20,
     anyWord = false,
     meaning,
+    mailboxId,
   }: {
     embed?: Embedder | null;
     limit?: number;
@@ -75,16 +77,18 @@ export async function searchMail(
     anyWord?: boolean;
     /** The full sentence to compare by meaning, when it differs from the words. */
     meaning?: string;
+    mailboxId?: string;
   } = {},
 ): Promise<SearchHit[]> {
   const query = parseQuery(input);
   const hasFilters = Object.keys(query).length > 1;
   if (!query.text && !hasFilters) return [];
 
-  const scope = and(ownedBy(db, userId, thread.mailboxId), ...filters(query));
+  const scope = and(inView(db, userId, mailboxId, thread.mailboxId), ...filters(query));
   const columns = {
     messageId: message.id,
     threadId: message.threadId,
+    mailboxId: thread.mailboxId,
     subject: message.subject,
     from: message.from,
     sentAt: message.sentAt,

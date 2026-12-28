@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { csrf } from "hono/csrf";
@@ -16,11 +16,13 @@ import { appRouter } from "./api/router";
 import { createContext } from "./api/trpc";
 import { currentUser, getAuth } from "./auth";
 import { getDb } from "./db";
+import { mailbox } from "./db/schema";
 import { env, webDir } from "./env";
 import { gmailFor } from "./gmail/connect";
 import { findPart } from "./gmail/parse";
 import { findAttachment, findMailbox } from "./mail/access";
 import { listContacts } from "./mail/contacts";
+import { MAX_FILES_BYTES, readFile, saveFile } from "./mail/files";
 import { getThread } from "./mail/threads";
 import { recordClick, recordOpen } from "./mail/tracking";
 
@@ -43,7 +45,12 @@ app.use(
   }),
 );
 app.use("/api/*", csrf({ origin: (origin) => origin === new URL(env().APP_URL).origin }));
-app.use("/api/*", bodyLimit({ maxSize: 1024 * 1024 }));
+const smallBody = bodyLimit({ maxSize: 1024 * 1024 });
+const fileBody = bodyLimit({
+  maxSize: MAX_FILES_BYTES + 100_000,
+  onError: (c) => c.text("Files can be 20 MB together. Send a link instead.", 413),
+});
+app.use("/api/*", (c, next) => (c.req.path === "/api/files" ? fileBody : smallBody)(c, next));
 
 app.get("/api/health", async (c) => {
   try {
@@ -78,6 +85,7 @@ app.all("/api/trpc/*", (c) =>
 );
 
 const assistantInput = z.object({
+  mailboxId: z.string().optional(),
   messages: z
     .array(
       z.object({
@@ -96,18 +104,25 @@ app.post("/api/assistant", async (c) => {
   if (!input.success) return c.text("Ask a question first.", 400);
   const model = chatModel();
   if (!model) return c.text("No AI model is connected.", 412);
-  const box = await findMailbox(getDb(), user.id);
+  const { mailboxId } = input.data;
+  const box = await findMailbox(getDb(), user.id, mailboxId);
   if (!box) return c.text("Add a mailbox first.", 404);
 
   const db = getDb();
-  const [me, contacts] = await Promise.all([writerFor(db, box), listContacts(db, user.id)]);
+  const [me, contacts, boxes] = await Promise.all([
+    writerFor(db, box),
+    listContacts(db, user.id, mailboxId),
+    db.select().from(mailbox).where(eq(mailbox.userId, user.id)),
+  ]);
   return streamEvents<AssistantEvent>((emit) =>
     runAssistant({
       db,
       model,
       embed: embedder(),
       userId: user.id,
-      me,
+      mailboxId,
+      me: { ...me, mailboxId: box.id },
+      addresses: new Map(boxes.map((b) => [b.id, b.address])),
       contacts,
       turns: input.data.messages,
       emit,
@@ -143,6 +158,35 @@ app.post("/api/draft", async (c) => {
   });
 });
 
+app.post("/api/files", async (c) => {
+  const user = await currentUser(c.req.raw);
+  if (!user) return c.text("Sign in to continue.", 401);
+  const upload = (await c.req.parseBody().catch(() => null))?.file;
+  if (!(upload instanceof File)) return c.text("Choose a file first.", 400);
+  if (!upload.size) return c.text("That file is empty.", 400);
+  if (upload.size > MAX_FILES_BYTES)
+    return c.text("Files can be 20 MB together. Send a link instead.", 413);
+  const data = Buffer.from(await upload.arrayBuffer());
+  return c.json(
+    await saveFile(getDb(), user.id, { name: upload.name, mimeType: upload.type, data }),
+  );
+});
+
+/** Files from people and from strangers are only ever downloaded, never opened as a page here. */
+const download = (name: string) => ({
+  "Content-Type": "application/octet-stream",
+  "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+  "Content-Security-Policy": "default-src 'none'; sandbox",
+  "Cache-Control": "private, no-store",
+});
+app.get("/api/files/:id", async (c) => {
+  const user = await currentUser(c.req.raw);
+  if (!user) return c.text("Sign in to continue.", 401);
+  const found = await readFile(getDb(), user.id, c.req.param("id"));
+  if (!found) return c.text("That file no longer exists.", 404);
+  return c.body(new Uint8Array(found.data), 200, download(found.name));
+});
+
 /** Pictures that are safe to show in the page. Anything else is only ever downloaded. */
 const viewable = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
@@ -152,6 +196,10 @@ app.get("/api/attachments/:id", async (c) => {
   const file = await findAttachment(getDb(), user.id, c.req.param("id"));
   if (!file) return c.text("That file no longer exists.", 404);
   const { partId, externalId, box } = file;
+  if (file.fileId) {
+    const own = await readFile(getDb(), user.id, file.fileId);
+    if (own) return c.body(new Uint8Array(own.data), 200, download(own.name));
+  }
   if (!partId || !externalId) return c.text("Sample mail has no real files.", 404);
   try {
     const client = gmailFor(box);

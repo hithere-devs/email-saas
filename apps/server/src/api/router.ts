@@ -6,23 +6,31 @@ import { isTimeZone } from "../ai/clock";
 import { aiStatus, chatModel, embedder } from "../ai/model";
 import { compileRule, composeMessage, matchRule, RuleProblem } from "../ai/prepare";
 import { forPerson } from "../ai/priority";
-import type { Db } from "../db";
-import { mailbox, rule, thread } from "../db/schema";
+import { mailbox, mailboxColors, rule, thread } from "../db/schema";
 import { env, googleEnabled, sampleMailboxEnabled } from "../env";
 import { GmailError } from "../gmail/client";
 import { ConnectProblem, connectGmail, revokeGoogle } from "../gmail/connect";
-import { findMailbox, ownedBy, setArchiveOnDone } from "../mail/access";
+import { findMailbox, ownedBy, updateMailbox } from "../mail/access";
 import {
   describeAction,
-  getAutopilot,
   listActivity,
   listRules,
   saveRule,
   undoActivity,
-  updateAutopilot,
 } from "../mail/autopilot-rules";
 import { listContacts } from "../mail/contacts";
-import { cancelQueued, discardDraft, listOutgoing, queueDraft, saveDraft } from "../mail/outbox";
+import { removeFile } from "../mail/files";
+import { setNotice } from "../mail/notices";
+import {
+  cancelQueued,
+  discardDraft,
+  findDraft,
+  listOutgoing,
+  queueDraft,
+  saveDraft,
+  TooLarge,
+} from "../mail/outbox";
+import { getPreferences, updatePreferences } from "../mail/preferences";
 import { createSampleMailbox } from "../mail/sample";
 import { receiveSample } from "../mail/sample-new";
 import { searchMail } from "../mail/search";
@@ -41,17 +49,23 @@ const person = z.object({ name: z.string().max(200), address: z.email() });
 const missing = (what: string) =>
   new TRPCError({ code: "NOT_FOUND", message: `That ${what} no longer exists.` });
 
+const sendTime = z
+  .date()
+  .refine((at) => at.getTime() < Date.now() + 366 * 86_400_000, "Pick a time within a year.");
+function tooLarge(error: unknown): never {
+  if (error instanceof TooLarge)
+    throw new TRPCError({ code: "PAYLOAD_TOO_LARGE", message: error.message });
+  throw error;
+}
 function needsModel() {
   const model = chatModel();
   if (!model)
     throw new TRPCError({ code: "PRECONDITION_FAILED", message: "No AI model is connected." });
   return model;
 }
-const isReading = async (db: Db, userId: string) =>
-  Boolean(chatModel()) && (await getAutopilot(db, userId)).enabled;
-/** How many conversations autopilot is still going to read. */
-const preparingCount = async (db: Db, userId: string) =>
-  (await isReading(db, userId)) ? countUnprepared(db, userId) : 0;
+/** The mailbox in view. Left out, it means all of them together. */
+const view = z.object({ mailboxId: z.string().optional() });
+
 function modelFailed(cause: unknown) {
   console.error("AI request failed:", cause);
   return new TRPCError({
@@ -77,7 +91,16 @@ export const appRouter = router({
         syncState: mailbox.syncState,
         syncedAt: mailbox.syncedAt,
         importedThreads: mailbox.importedThreads,
+        label: mailbox.label,
+        color: mailbox.color,
+        inCombined: mailbox.inCombined,
         archiveOnDone: mailbox.archiveOnDone,
+        autopilotOn: mailbox.autopilotOn,
+        followUpDays: mailbox.followUpDays,
+        style: mailbox.style,
+        styleBy: mailbox.styleBy,
+        about: mailbox.about,
+        signature: mailbox.signature,
         failing: sql<boolean>`${mailbox.syncFailures} >= 3`,
       })
       .from(mailbox)
@@ -85,12 +108,22 @@ export const appRouter = router({
       .orderBy(mailbox.createdAt),
   ),
 
-  addSampleMailbox: userProcedure.mutation(async ({ ctx }) => {
-    if (!sampleMailboxEnabled())
-      throw new TRPCError({ code: "FORBIDDEN", message: "Sample mail is turned off here." });
-    const existing = await findMailbox(ctx.db, ctx.user.id);
-    return { id: existing?.id ?? (await createSampleMailbox(ctx.db, ctx.user.id)) };
-  }),
+  addSampleMailbox: userProcedure
+    .input(z.object({ another: z.boolean().optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      if (!sampleMailboxEnabled())
+        throw new TRPCError({ code: "FORBIDDEN", message: "Sample mail is turned off here." });
+      const samples = await ctx.db
+        .select({ id: mailbox.id })
+        .from(mailbox)
+        .where(and(eq(mailbox.userId, ctx.user.id), eq(mailbox.provider, "sample")))
+        .orderBy(mailbox.createdAt);
+      const have = input?.another ? samples[1] : samples[0];
+      const id =
+        have?.id ??
+        (await createSampleMailbox(ctx.db, ctx.user.id, { another: samples.length > 0 }));
+      return { id };
+    }),
 
   /** Called after Google sends the person back. */
   connectGmail: userProcedure.mutation(async ({ ctx }) => {
@@ -111,11 +144,47 @@ export const appRouter = router({
   }),
 
   updateMailbox: userProcedure
-    .input(z.object({ id: z.string(), archiveOnDone: z.boolean() }))
-    .mutation(async ({ ctx, input }) => {
-      if (!(await setArchiveOnDone(ctx.db, ctx.user.id, input.id, input.archiveOnDone)))
+    .input(
+      z
+        .object({
+          label: z.string().trim().min(1).max(24),
+          color: z.enum(mailboxColors),
+          inCombined: z.boolean(),
+          archiveOnDone: z.boolean(),
+          autopilotOn: z.boolean(),
+          followUpDays: z.number().int().min(1).max(10),
+          style: z.string().max(2000),
+          about: z.string().max(2000),
+          signature: z.string().max(1000),
+        })
+        .partial()
+        .extend({ id: z.string() }),
+    )
+    .mutation(async ({ ctx, input: { id, ...patch } }) => {
+      if (!Object.keys(patch).length || !(await updateMailbox(ctx.db, ctx.user.id, id, patch)))
         throw missing("mailbox");
-      return { id: input.id };
+      return { id };
+    }),
+
+  preferences: userProcedure.query(({ ctx }) => getPreferences(ctx.db, ctx.user.id)),
+
+  updatePreferences: userProcedure
+    .input(
+      z
+        .object({
+          undoSeconds: z.union([z.literal(0), z.literal(10), z.literal(30), z.literal(60)]),
+          defaultMailboxId: z.string().nullable(),
+          trackByDefault: z.boolean(),
+          remoteImages: z.enum(["ask", "always"]),
+          afterFinish: z.enum(["next", "list"]),
+          timeZone: z.string().max(60).refine(isTimeZone),
+        })
+        .partial()
+        .refine((patch) => Object.keys(patch).length > 0),
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (!(await updatePreferences(ctx.db, ctx.user.id, input))) throw missing("mailbox");
+      return { ok: true };
     }),
 
   removeMailbox: userProcedure
@@ -129,11 +198,13 @@ export const appRouter = router({
       return { id: box.id };
     }),
 
-  counts: userProcedure.query(({ ctx }) => countThreads(ctx.db, ctx.user.id)),
+  counts: userProcedure
+    .input(view.optional())
+    .query(({ ctx, input }) => countThreads(ctx.db, ctx.user.id, input?.mailboxId)),
 
   threads: userProcedure
     .input(
-      z.object({
+      view.extend({
         view: z.enum(threadViews),
         cursor: z.object({ at: z.date(), id: z.string() }).nullish(),
       }),
@@ -178,14 +249,24 @@ export const appRouter = router({
       return found;
     }),
 
-  today: userProcedure.query(async ({ ctx }) => {
-    const reading = await isReading(ctx.db, ctx.user.id);
+  today: userProcedure.input(view.optional()).query(async ({ ctx, input }) => {
+    const reading = Boolean(chatModel());
+    const mailboxId = input?.mailboxId;
     const [mail, preparing] = await Promise.all([
-      getToday(ctx.db, ctx.user.id, { reading }),
-      reading ? countUnprepared(ctx.db, ctx.user.id) : 0,
+      getToday(ctx.db, ctx.user.id, { reading, mailboxId }),
+      reading ? countUnprepared(ctx.db, ctx.user.id, mailboxId) : 0,
     ]);
     return { ...mail, preparing };
   }),
+
+  /** Puts an important notice on the shelf, removes it, or brings it back. */
+  setNotice: userProcedure
+    .input(z.object({ threadId: z.string(), state: z.enum(["new", "shelf", "gone"]) }))
+    .mutation(async ({ ctx, input }) => {
+      if (!(await setNotice(ctx.db, ctx.user.id, input.threadId, input.state)))
+        throw missing("notice");
+      return { threadId: input.threadId };
+    }),
 
   answer: userProcedure
     .input(
@@ -193,34 +274,31 @@ export const appRouter = router({
         threadId: z.string(),
         text: z.string().trim().min(1).max(50_000),
         track: z.boolean().optional(),
+        fileIds: z.array(z.string()).max(20).optional(),
+        sendAt: sendTime.optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const queued = await answerThread(ctx.db, ctx.user.id, input);
+      const queued = await answerThread(ctx.db, ctx.user.id, input).catch(tooLarge);
       if (!queued) throw missing("conversation");
       return queued;
     }),
 
-  autopilot: userProcedure.query(async ({ ctx }) => {
-    const [settings, rules, activity, preparing] = await Promise.all([
-      getAutopilot(ctx.db, ctx.user.id),
-      listRules(ctx.db, ctx.user.id),
-      listActivity(ctx.db, ctx.user.id),
-      preparingCount(ctx.db, ctx.user.id),
+  autopilot: userProcedure.input(view.optional()).query(async ({ ctx, input }) => {
+    const mailboxId = input?.mailboxId;
+    const model = aiStatus().chat;
+    const [rules, activity, preparing] = await Promise.all([
+      listRules(ctx.db, ctx.user.id, mailboxId),
+      listActivity(ctx.db, ctx.user.id, mailboxId),
+      model ? countUnprepared(ctx.db, ctx.user.id, mailboxId) : 0,
     ]);
-    const { enabled, followUpDays, style, styleBy, about, timeZone } = settings;
     return {
-      enabled,
-      followUpDays,
-      style,
-      styleBy,
-      about,
-      timeZone,
-      model: aiStatus().chat,
+      model,
       preparing,
       activity,
       rules: rules.map((r) => ({
         id: r.id,
+        mailboxId: r.mailboxId,
         text: r.text,
         fromAddress: r.fromAddress,
         action: r.action,
@@ -231,29 +309,11 @@ export const appRouter = router({
     };
   }),
 
-  updateAutopilot: userProcedure
-    .input(
-      z
-        .object({
-          enabled: z.boolean(),
-          followUpDays: z.number().int().min(1).max(30),
-          style: z.string().max(2000),
-          about: z.string().max(2000),
-          timeZone: z.string().max(60).refine(isTimeZone),
-        })
-        .partial()
-        .refine((patch) => Object.keys(patch).length > 0),
-    )
-    .mutation(async ({ ctx, input }) => {
-      await updateAutopilot(ctx.db, ctx.user.id, input);
-      return { ok: true };
-    }),
-
   previewRule: userProcedure
-    .input(z.object({ text: z.string().trim().min(3).max(300) }))
+    .input(view.extend({ text: z.string().trim().min(3).max(300) }))
     .mutation(async ({ ctx, input }) => {
       const model = needsModel();
-      const contacts = await listContacts(ctx.db, ctx.user.id);
+      const contacts = await listContacts(ctx.db, ctx.user.id, input.mailboxId);
       const rule = await forPerson(() =>
         compileRule(model, input.text, contacts.slice(0, 100)),
       ).catch((error) => {
@@ -261,7 +321,7 @@ export const appRouter = router({
           throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
         throw modelFailed(error);
       });
-      const recent = await recentInbox(ctx.db, ctx.user.id);
+      const recent = await recentInbox(ctx.db, ctx.user.id, input.mailboxId);
       const matches = rule.fromAddress
         ? recent.filter((t) => t.people.some((p) => p.address === rule.fromAddress))
         : (
@@ -305,9 +365,14 @@ export const appRouter = router({
           .partial()
           .refine((action) => Object.keys(action).length > 0),
         applyTo: z.array(z.string()).max(200),
+        mailboxId: z.string().nullish(),
       }),
     )
-    .mutation(({ ctx, input }) => saveRule(ctx.db, ctx.user.id, input)),
+    .mutation(async ({ ctx, input }) => {
+      if (input.mailboxId && !(await findMailbox(ctx.db, ctx.user.id, input.mailboxId)))
+        throw missing("mailbox");
+      return saveRule(ctx.db, ctx.user.id, input);
+    }),
 
   updateRule: userProcedure
     .input(z.object({ id: z.string(), enabled: z.boolean() }))
@@ -337,17 +402,17 @@ export const appRouter = router({
       return { id: input.id };
     }),
 
-  receiveSample: userProcedure.mutation(async ({ ctx }) => {
-    const received = await receiveSample(ctx.db, ctx.user.id);
+  receiveSample: userProcedure.input(view.optional()).mutation(async ({ ctx, input }) => {
+    const received = await receiveSample(ctx.db, ctx.user.id, { mailboxId: input?.mailboxId });
     if (!received) throw missing("sample mailbox");
     return received;
   }),
 
   composeWithAi: userProcedure
-    .input(z.object({ instruction: z.string().trim().min(3).max(1000) }))
+    .input(view.extend({ instruction: z.string().trim().min(3).max(1000) }))
     .mutation(async ({ ctx, input }) => {
       const model = needsModel();
-      const box = await findMailbox(ctx.db, ctx.user.id);
+      const box = await findMailbox(ctx.db, ctx.user.id, input.mailboxId);
       if (!box) throw missing("mailbox");
       const contacts = await listContacts(ctx.db, ctx.user.id);
       const me = await writerFor(ctx.db, box);
@@ -359,15 +424,25 @@ export const appRouter = router({
     }),
 
   search: userProcedure
-    .input(z.object({ query: z.string().max(300) }))
+    .input(view.extend({ query: z.string().max(300) }))
     .query(async ({ ctx, input }) => {
-      const hits = await searchMail(ctx.db, ctx.user.id, input.query, { embed: embedder() });
+      const hits = await searchMail(ctx.db, ctx.user.id, input.query, {
+        embed: embedder(),
+        mailboxId: input.mailboxId,
+      });
       return hits.map(({ text: _, ...hit }) => hit);
     }),
 
   contacts: userProcedure.query(({ ctx }) => listContacts(ctx.db, ctx.user.id)),
 
-  outgoing: userProcedure.query(({ ctx }) => listOutgoing(ctx.db, ctx.user.id)),
+  outgoing: userProcedure
+    .input(view.optional())
+    .query(({ ctx, input }) => listOutgoing(ctx.db, ctx.user.id, input?.mailboxId)),
+
+  removeFile: userProcedure.input(z.object({ id: z.string() })).mutation(async ({ ctx, input }) => {
+    if (!(await removeFile(ctx.db, ctx.user.id, input.id))) throw missing("file");
+    return { id: input.id };
+  }),
 
   saveDraft: userProcedure
     .input(
@@ -381,24 +456,25 @@ export const appRouter = router({
         subject: z.string().max(500),
         html: z.string().max(500_000),
         track: z.boolean(),
+        fileIds: z.array(z.string()).max(20).default([]),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const saved = await saveDraft(ctx.db, ctx.user.id, input);
+      const saved = await saveDraft(ctx.db, ctx.user.id, input).catch(tooLarge);
       if (!saved) throw missing("draft");
       return saved;
     }),
 
   send: userProcedure
-    .input(z.object({ id: z.uuid(), sendAt: z.date().optional() }))
+    .input(z.object({ id: z.uuid(), sendAt: sendTime.optional() }))
     .mutation(async ({ ctx, input }) => {
-      const draft = (await listOutgoing(ctx.db, ctx.user.id)).find((d) => d.id === input.id);
+      const draft = await findDraft(ctx.db, ctx.user.id, input.id);
       if (!draft) throw missing("draft");
       if (!draft.to.length)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Add someone to send this to." });
       const queued = await queueDraft(ctx.db, ctx.user.id, input.id, input.sendAt);
-      if (!queued) throw missing("draft");
-      return queued;
+      if (!queued?.sendAt) throw missing("draft");
+      return { id: queued.id, sendAt: queued.sendAt };
     }),
 
   unsend: userProcedure.input(z.object({ id: z.uuid() })).mutation(async ({ ctx, input }) => {

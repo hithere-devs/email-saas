@@ -28,6 +28,7 @@ export class FakeGmail {
   requests: string[] = [];
   sent: { raw: string; threadId?: string }[] = [];
   oldestHistory = 0;
+  address = "Sam@gmail.example";
   /** Runs before a request is answered. Return a response to answer differently. */
   before: (request: string) => Response | undefined = () => undefined;
   private counter = 100;
@@ -99,17 +100,18 @@ export class FakeGmail {
     });
 
   answer(url: URL, init?: RequestInit): Response {
-    const path = url.pathname.replace("/gmail/v1/users/me/", "");
+    const path = url.pathname.replace(/^\/(upload\/)?gmail\/v1\/users\/me\//, "");
     const request = `${init?.method ?? "GET"} ${path}${url.search}`;
     this.requests.push(request);
     const other = this.before(request);
     if (other) return other;
     const notFound = Response.json({ error: { message: "Not found" } }, { status: 404 });
-    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    const uploaded = path === "messages/send" ? Buffer.from(init?.body as Uint8Array) : null;
+    const body = init?.body && !uploaded ? JSON.parse(String(init.body)) : null;
     const byThread = (id: string) => [...this.messages.values()].filter((m) => m.threadId === id);
 
     if (path === "profile")
-      return Response.json({ emailAddress: "Sam@gmail.example", historyId: this.historyId });
+      return Response.json({ emailAddress: this.address, historyId: this.historyId });
     if (path === "threads") {
       const q = url.searchParams.get("q") ?? "";
       const days = Number(q.match(/newer_than:(\d+)d/)?.[1] ?? 9999);
@@ -148,9 +150,13 @@ export class FakeGmail {
       return new Response(null, { status: 204 });
     }
     if (path === "messages/send") {
-      this.sent.push(body);
+      const [, meta = "{}", ...rest] = (uploaded?.toString("latin1") ?? "").split(
+        /\r\n\r\n(?=\{)|(?<=\})\r\n--[^\r]+\r\nContent-Type: message\/rfc822\r\n\r\n/,
+      );
+      const { threadId } = JSON.parse(meta) as { threadId?: string };
+      this.sent.push({ raw: rest.join(""), threadId });
       const message = this.deliver({
-        threadId: body.threadId,
+        threadId,
         labels: ["SENT"],
         from: "Sam <sam@gmail.example>",
         to: "Maya Chen <maya@x.example>",

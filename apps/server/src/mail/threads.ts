@@ -1,7 +1,16 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
-import { attachment, type Lane, message, outgoing, type ThreadStatus, thread } from "../db/schema";
-import { ownedBy } from "./access";
+import {
+  attachment,
+  type Lane,
+  message,
+  type NoticeState,
+  outgoing,
+  type ThreadStatus,
+  thread,
+} from "../db/schema";
+import { inView, ownedBy } from "./access";
+import { listFiles } from "./files";
 import { trackingFor } from "./tracking";
 
 export const laneViews = ["reply", "waiting", "read", "rest"] as const;
@@ -12,7 +21,7 @@ const PAGE = 50;
 const isLane = (view: ThreadView): view is Lane => (laneViews as readonly string[]).includes(view);
 const awake = () => or(isNull(thread.snoozedUntil), lte(thread.snoozedUntil, new Date())) as SQL;
 
-function inView(view: ThreadView): SQL | undefined {
+function inPlace(view: ThreadView): SQL | undefined {
   if (isLane(view)) return and(eq(thread.status, "inbox"), eq(thread.lane, view), awake());
   if (view === "snoozed")
     return and(eq(thread.status, "inbox"), gt(thread.snoozedUntil, new Date()));
@@ -63,9 +72,8 @@ export async function listThreads(
     .from(thread)
     .where(
       and(
-        ownedBy(db, userId, thread.mailboxId),
-        mailboxId ? eq(thread.mailboxId, mailboxId) : undefined,
-        inView(view),
+        inView(db, userId, mailboxId, thread.mailboxId),
+        inPlace(view),
         cursor
           ? sql`(${thread.lastMessageAt}, ${thread.id}) < (${cursor.at.toISOString()}::timestamptz, ${cursor.id})`
           : undefined,
@@ -82,15 +90,15 @@ export async function listThreads(
 }
 
 /** The latest mail in the inbox, for trying a rule out on. */
-export const recentInbox = (db: Db, userId: string) =>
+export const recentInbox = (db: Db, userId: string, mailboxId?: string) =>
   db
     .select(threadRow)
     .from(thread)
-    .where(and(ownedBy(db, userId, thread.mailboxId), eq(thread.status, "inbox")))
+    .where(and(inView(db, userId, mailboxId, thread.mailboxId), eq(thread.status, "inbox")))
     .orderBy(desc(thread.lastMessageAt))
     .limit(40);
 
-export async function countThreads(db: Db, userId: string) {
+export async function countThreads(db: Db, userId: string, mailboxId?: string) {
   const rows = await db
     .select({
       lane: thread.lane,
@@ -98,7 +106,9 @@ export async function countThreads(db: Db, userId: string) {
       unread: sql<number>`(count(*) filter (where ${thread.unread}))::int`,
     })
     .from(thread)
-    .where(and(ownedBy(db, userId, thread.mailboxId), eq(thread.status, "inbox"), awake()))
+    .where(
+      and(inView(db, userId, mailboxId, thread.mailboxId), eq(thread.status, "inbox"), awake()),
+    )
     .groupBy(thread.lane);
   const counts = Object.fromEntries(
     laneViews.map((lane) => [lane, { total: 0, unread: 0 }]),
@@ -119,6 +129,8 @@ function showInlinePictures(html: string, files: { id: string; contentId: string
     return file ? `/api/attachments/${file.id}` : whole;
   });
 }
+
+const omitFiles = ({ fileIds: _, ...rest }: typeof outgoing.$inferSelect) => rest;
 
 export async function getThread(db: Db, userId: string, id: string) {
   const [found] = await db
@@ -166,7 +178,9 @@ export async function getThread(db: Db, userId: string, id: string) {
   const { prepareClaimedAt: _claimed, prepareAttempts: _attempts, ...visible } = found;
   return {
     ...visible,
-    draft: draft ?? null,
+    draft: draft
+      ? { ...omitFiles(draft), files: await listFiles(db, userId, draft.fileIds) }
+      : null,
     messages: messages.map((m) => ({
       ...m,
       html: showInlinePictures(
@@ -175,13 +189,13 @@ export async function getThread(db: Db, userId: string, id: string) {
       ),
       attachments: files
         .filter((file) => file.messageId === m.id && !file.contentId)
-        .map(({ id, name, mimeType, size, partId }) => ({
+        .map(({ id, name, mimeType, size, partId, fileId }) => ({
           id,
           name,
           mimeType,
           size,
           // Sample mail lists files that do not exist.
-          downloadable: partId !== null,
+          downloadable: partId !== null || fileId !== null,
         })),
       tracking: tracked.find((t) => t.messageId === m.id) ?? null,
     })),
@@ -202,7 +216,9 @@ export type ThreadPatch = Partial<
 export function withDone<P extends { status?: ThreadStatus; unread?: boolean }>(patch: P) {
   if (patch.status !== "done") return patch;
   const toArchive = sql<boolean>`(select b.archive_on_done from mailbox b where b.id = "thread"."mailbox_id")`;
-  return { unread: false, ...patch, toArchive };
+  // A notice that was still showing goes to the shelf, so finishing the mail does not lose it.
+  const noticeState = sql<NoticeState | null>`case when "thread"."notice_state" = 'new' then 'shelf' else "thread"."notice_state" end`;
+  return { unread: false, ...patch, toArchive, noticeState };
 }
 
 /** Applies a change and returns the earlier values, which is what Undo sends back. */

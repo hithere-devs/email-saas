@@ -195,6 +195,34 @@ describe("connecting Gmail", () => {
     expect(await db.select().from(user)).toHaveLength(1);
   });
 
+  it("adds a second address next to the first, whichever was renewed last", async () => {
+    const browser = new Browser();
+    await browser.google();
+    await browser.call("connectGmail", "POST");
+    const first = google;
+    google = { ...google, email: "sam.home@gmail.example", sub: "g2" };
+    gmail.address = "sam.home@gmail.example";
+    await browser.google(true);
+    // Syncing renewed the first one in the meantime.
+    await db
+      .update(account)
+      .set({ updatedAt: new Date(Date.now() + 60_000) })
+      .where(eq(account.accountId, first.sub));
+    const added = (await browser.call("connectGmail", "POST")).data.id;
+    const { data } = await browser.call("mailboxes");
+    expect(data).toMatchObject([
+      { address: "sam@gmail.example", label: "sam", color: "plum" },
+      { id: added, address: "sam.home@gmail.example", label: "sam.home", color: "sea" },
+    ]);
+    expect(await db.select().from(user)).toHaveLength(1);
+
+    // Taking one away and adding it again works, and leaves the other alone.
+    await browser.call("removeMailbox", "POST", { id: added });
+    await browser.google(true);
+    expect((await browser.call("connectGmail", "POST")).data.id).not.toBe(added);
+    expect((await browser.call("mailboxes")).data).toHaveLength(2);
+  });
+
   it("explains when the Gmail box was not ticked", async () => {
     google.scope = "openid email";
     const browser = new Browser();

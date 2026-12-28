@@ -10,6 +10,7 @@ export type OutgoingMail = {
   subject: string;
   html: string;
   text: string;
+  files?: { name: string; mimeType: string; data: Buffer }[];
   /** Set for replies, so every mail program keeps the conversation together. */
   reply?: { rfcId: string | null; references: string | null; externalThreadId: string | null };
 };

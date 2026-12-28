@@ -8,13 +8,16 @@ Most inboxes list subject lines. Hithere Mail leads with the request ("Approve t
 
 ## What works
 
+- **Several mailboxes** in one app: see them together or one at a time, each with its own name, color, writing style, signature and rules
 - **Today**, a queue of decisions, newest first. Each email comes with finished answers, so clearing one takes two keys
 - **Autopilot** reads new mail as it arrives: it sorts, summarizes, finds deadlines and prepares replies in the way you write
+- **Important notices**, such as a failed payment or a changed flight, at the top of Today. Put one aside and it stays on a shelf until you remove it or its date has passed
 - **Follow-ups** for people who haven't answered, and reminders of things you promised in your own replies
 - **Rules in plain words**, tried out on your real mail before you save them, with a log and undo
 - **An assistant** you can tell what to do ("clear the newsletters and tell Jonas 60 days"). It lines up the actions and you approve them
 - Four lanes, plus snooze, star, done, trash and undo
-- Replies and new messages, saved as you type, with ten seconds to take back a send
+- Replies and new messages, saved as you type, with up to a minute to take back a send
+- Send later, and attach files up to 20 MB for each message
 - Search across all mail, with filters like `from:maya has:attachment after:2026-12-01`
 - Open and link tracking, off unless you turn it on for a message
 - Any AI model, including one on your own computer
@@ -70,7 +73,7 @@ How it behaves:
 - **Done keeps mail in your Gmail inbox and marks it read.** To have it archived instead, choose that in Settings. It then applies to what you finish from that moment on. Archiving in Gmail always marks the conversation done here.
 - Lanes, snoozing and Waiting exist only here and change nothing in Gmail.
 - Disconnecting removes the mail from here and hands the access back to Google. Your mail in Gmail stays.
-- Attachments can be downloaded, but not sent yet.
+- To add another address, open **Settings** and choose **Add another mailbox**. While your Google app is in testing, add that address under **Audience** first.
 
 ## Run it yourself
 
@@ -93,6 +96,7 @@ database      Postgres with pgvector (embedded PGlite in development)
 - **One address in production.** The server also serves the built frontend, so there is one container to run and no cross-site cookies.
 - **Search** runs in Postgres. It merges word matches with matches by meaning, when an embedding model is set.
 - **Sending** goes through a queue in the database. Rows are locked before sending, so mail is never sent twice, and a failed message goes back to Drafts with the reason.
+- **Files** you attach are kept in the database, so a backup of it is a backup of everything.
 - **Autopilot** runs in the API server, apart from sending, so a slow model never holds up mail. New mail is sorted by simple rules at once and improved when the model has read it. Today waits for that reading before it shows a decision.
 - **Dates** are worked out in code (`apps/server/src/ai/clock.ts`), because models are poor at weekdays and time zones.
 - **Mail services** each implement `MailProvider` in `apps/server/src/mail/providers.ts`.

@@ -6,6 +6,7 @@ import { getDb } from "./db";
 import { user } from "./db/schema";
 import { gmailFor } from "./gmail/connect";
 import { syncNext } from "./gmail/sync";
+import { removeLeftoverFiles } from "./mail/files";
 import { sendDue } from "./mail/outbox";
 import { embedPending } from "./mail/search";
 
@@ -15,6 +16,7 @@ const DAY = 24 * 60 * 60 * 1000;
 async function deliver() {
   const db = getDb();
   await sendDue(db);
+  await removeLeftoverFiles(db);
   await db
     .delete(user)
     .where(and(eq(user.isAnonymous, true), lt(user.createdAt, new Date(Date.now() - DAY))));

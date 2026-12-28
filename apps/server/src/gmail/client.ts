@@ -82,7 +82,7 @@ export class GmailClient {
   private async call<T>(
     cost: number,
     path: string,
-    init: { method?: string; body?: unknown } = {},
+    init: { method?: string; body?: unknown; raw?: { type: string; data: Uint8Array } } = {},
     /** Sending is never repeated by itself, because the first try may have worked. */
     tries = 4,
   ): Promise<T> {
@@ -91,15 +91,23 @@ export class GmailClient {
       this.budget.spend(cost);
       let response: Response;
       try {
-        response = await request(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, {
-          method: init.method ?? "GET",
-          headers: {
-            Authorization: `Bearer ${await this.options.token()}`,
-            ...(init.body !== undefined && { "Content-Type": "application/json" }),
+        response = await request(
+          `https://gmail.googleapis.com/${init.raw ? "upload/" : ""}gmail/v1/users/me/${path}`,
+          {
+            method: init.method ?? "GET",
+            headers: {
+              Authorization: `Bearer ${await this.options.token()}`,
+              ...(init.body !== undefined && { "Content-Type": "application/json" }),
+              ...(init.raw && { "Content-Type": init.raw.type }),
+            },
+            body: init.raw
+              ? (init.raw.data as Uint8Array<ArrayBuffer>)
+              : init.body === undefined
+                ? undefined
+                : JSON.stringify(init.body),
+            signal: AbortSignal.timeout(init.raw ? 180_000 : 30_000),
           },
-          body: init.body === undefined ? undefined : JSON.stringify(init.body),
-          signal: AbortSignal.timeout(30_000),
-        });
+        );
       } catch (error) {
         if (error instanceof AccessLost || attempt >= tries) throw error;
         await this.rest(attempt);
@@ -169,11 +177,20 @@ export class GmailClient {
       body: { ids, addLabelIds: add, removeLabelIds: remove },
     });
   }
-  send(raw: string, threadId?: string | null) {
+  /** Uploaded as one request with two parts, which is how Gmail takes mail with large files. */
+  send(mail: Uint8Array, threadId?: string | null) {
+    const boundary = `hithere-${crypto.randomUUID()}`;
+    const data = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(threadId ? { threadId } : {})}\r\n--${boundary}\r\nContent-Type: message/rfc822\r\n\r\n`,
+      ),
+      mail,
+      Buffer.from(`\r\n--${boundary}--`),
+    ]);
     return this.call<{ id: string; threadId: string; labelIds?: string[] }>(
       COST.send,
-      "messages/send",
-      { method: "POST", body: { raw, ...(threadId && { threadId }) } },
+      "messages/send?uploadType=multipart",
+      { method: "POST", raw: { type: `multipart/related; boundary=${boundary}`, data } },
       1,
     );
   }

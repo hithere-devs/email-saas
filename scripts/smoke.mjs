@@ -6,8 +6,9 @@ const base = process.argv[2] ?? "http://localhost:3000";
 let cookie = "";
 
 async function call(path, input, method = "GET") {
-  const meta =
-    input && Object.keys(input).includes("sendAt") ? { values: { sendAt: ["Date"] } } : undefined;
+  // Written the way superjson does it, so this script needs no packages.
+  const values = !input ? ["undefined"] : "sendAt" in input ? { sendAt: ["Date"] } : undefined;
+  const meta = values && { values };
   const body = JSON.stringify({ json: input ?? null, meta });
   const response = await fetch(
     `${base}/api/trpc/${path}${method === "GET" && input ? `?input=${encodeURIComponent(body)}` : ""}`,
@@ -116,6 +117,63 @@ assert.equal((await call("thread", { id: threadId })).status, "inbox");
 const queued = await call("answer", { threadId, text: "The first one, please." }, "POST");
 assert.equal((await call("unsend", { id: queued.id }, "POST")).status, "draft");
 
+// Undo time, planned mail and files.
+await call("updatePreferences", { undoSeconds: 60 }, "POST");
+const slow = await call("answer", { threadId, text: "The second one." }, "POST");
+const seconds = (new Date(slow.sendAt) - Date.now()) / 1000;
+assert.ok(seconds > 50 && seconds < 61, `waits a minute, not ${seconds}`);
+await call("unsend", { id: slow.id }, "POST");
+
+const form = new FormData();
+form.append("file", new File(["Hello"], "notes.txt", { type: "text/plain" }));
+const uploaded = await fetch(`${base}/api/files`, {
+  method: "POST",
+  headers: { cookie, origin: base },
+  body: form,
+});
+assert.equal(uploaded.status, 200, "takes a file");
+const file = await uploaded.json();
+const planned = crypto.randomUUID();
+const to = [{ name: "Maya", address: "maya@northwind.example" }];
+await call(
+  "saveDraft",
+  {
+    id: planned,
+    mailboxId,
+    to,
+    cc: [],
+    bcc: [],
+    subject: "Notes",
+    html: "<p>Attached.</p>",
+    track: false,
+    fileIds: [file.id],
+  },
+  "POST",
+);
+const inHours = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
+await call("send", { id: planned, sendAt: inHours(5) }, "POST");
+const later = inHours(9);
+assert.equal((await call("send", { id: planned, sendAt: later }, "POST")).sendAt, later);
+assert.equal((await call("outgoing")).find((mail) => mail.id === planned).status, "queued");
+const download = (headers) => fetch(`${base}/api/files/${file.id}`, { headers });
+assert.equal(await (await download({ cookie })).text(), "Hello");
+assert.equal((await download({})).status, 401, "files are private");
+
+// A second mailbox, seen apart and together, with an important notice.
+const { id: homeId } = await call("addSampleMailbox", { another: true }, "POST");
+assert.notEqual(homeId, mailboxId);
+const total = async (input) => (await call("counts", input)).reply.total;
+const [work, home] = [await total({ mailboxId }), await total({ mailboxId: homeId })];
+assert.equal(await total(), work + home);
+await call("updateMailbox", { id: homeId, inCombined: false }, "POST");
+assert.equal(await total(), work);
+await call("updateMailbox", { id: homeId, inCombined: true }, "POST");
+const { notices } = await call("today");
+assert.ok(notices.length, "shows an important notice");
+await call("setNotice", { threadId: notices[0].threadId, state: "shelf" }, "POST");
+assert.ok((await call("today")).shelf.some((n) => n.threadId === notices[0].threadId));
+
+await call("removeMailbox", { id: homeId }, "POST");
 await call("removeMailbox", { id: mailboxId }, "POST");
 assert.deepEqual(await call("mailboxes"), []);
 console.log("Everything works.");

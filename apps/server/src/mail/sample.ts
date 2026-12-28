@@ -51,6 +51,8 @@ type Conversation = {
   starred?: boolean;
   labels?: string[];
   status?: "inbox" | "done";
+  notice?: string;
+  noticeUntil?: Date;
   snoozedUntil?: Date;
   mails: Mail[];
 };
@@ -281,6 +283,8 @@ function conversations(now: Date): Conversation[] {
     },
     {
       subject: "Your trip to Lisbon is booked",
+      notice: "Your flight to Lisbon leaves at 08:40 from Terminal 2",
+      noticeUntil: flight,
       lane: "read",
       unread: true,
       starred: true,
@@ -447,12 +451,23 @@ function conversations(now: Date): Conversation[] {
 }
 
 /** Creates the sample mailbox for a user and returns its ID. */
-export async function createSampleMailbox(db: Db, userId: string, now = new Date()) {
-  const me = p("Sam Rivera", "sam@rivera.example");
+export async function createSampleMailbox(
+  db: Db,
+  userId: string,
+  { now = new Date(), another = false }: { now?: Date; another?: boolean } = {},
+) {
+  const me = p("Sam Rivera", another ? "sam.home@rivera.example" : "sam@rivera.example");
   return db.transaction(async (tx) => {
     const [box] = await tx
       .insert(mailbox)
-      .values({ userId, provider: "sample", address: me.address, name: me.name })
+      .values({
+        userId,
+        provider: "sample",
+        address: me.address,
+        name: me.name,
+        label: another ? "Home" : "Work",
+        color: another ? "sea" : "plum",
+      })
       .returning({ id: mailbox.id });
     if (!box) throw new Error("Could not create the sample mailbox.");
 
@@ -490,6 +505,9 @@ export async function createSampleMailbox(db: Db, userId: string, now = new Date
           summary: talk.summary ?? null,
           choices: talk.choices ?? [],
           preparedAt: now,
+          notice: talk.notice ?? null,
+          noticeUntil: talk.noticeUntil ?? null,
+          noticeState: talk.notice ? ("new" as const) : null,
           sortedBy: "model",
         })
         .returning({ id: thread.id });

@@ -170,7 +170,7 @@ describe("quoted history", () => {
 
 describe("writing mail", () => {
   const write = async (extra = {}) =>
-    Buffer.from(
+    (
       await composeRaw({
         from: { name: "Sam", address: "sam@x.example" },
         to: [{ name: "Maya", address: "maya@x.example" }],
@@ -180,8 +180,7 @@ describe("writing mail", () => {
         html: "<p>Hi</p>",
         text: "Hi",
         ...extra,
-      }),
-      "base64url",
+      })
     ).toString();
 
   it("keeps Bcc for Gmail, and links replies to the conversation", async () => {

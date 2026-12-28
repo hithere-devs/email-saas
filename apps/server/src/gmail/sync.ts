@@ -144,6 +144,9 @@ async function refreshThread(
         dueAt: null,
         summary: null,
         choices: [],
+        notice: null,
+        noticeUntil: null,
+        noticeState: null,
         ...(newInbound && { snoozedUntil: null }),
         // Autopilot reads what is open now, not years of filed mail. Old mail only when it seems
         // to want something.

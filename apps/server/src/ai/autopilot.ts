@@ -1,14 +1,9 @@
 import type { LanguageModel } from "ai";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, not, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
-import { activity, autopilot, mailbox, message, rule, thread } from "../db/schema";
-import {
-  applyRules,
-  getAutopilot,
-  lookBack,
-  toRead,
-  wantsSomething,
-} from "../mail/autopilot-rules";
+import { activity, mailbox, message, rule, thread } from "../db/schema";
+import { applyRules, lookBack, toRead, wantsSomething } from "../mail/autopilot-rules";
+import { getPreferences } from "../mail/preferences";
 import { otherPeople } from "../mail/rules";
 import { learnStyle, prepareConversation, writeNudge } from "./prepare";
 import type { Writer } from "./prompt";
@@ -35,7 +30,6 @@ async function orRelease<T>(db: Db, id: string, signal: AbortSignal | undefined,
   }
 }
 
-const on = sql`coalesce(${autopilot.enabled}, true)`;
 const unclaimed = () =>
   and(
     lt(thread.prepareAttempts, MAX_ATTEMPTS),
@@ -51,8 +45,7 @@ async function claim(db: Db, where: SQL | undefined, order: SQL[]) {
     .select({ id: thread.id })
     .from(thread)
     .innerJoin(mailbox, eq(mailbox.id, thread.mailboxId))
-    .leftJoin(autopilot, eq(autopilot.userId, mailbox.userId))
-    .where(and(where, unclaimed(), on))
+    .where(and(where, unclaimed(), eq(mailbox.autopilotOn, true)))
     .orderBy(...order)
     .limit(1)
     .for("update", { of: thread, skipLocked: true });
@@ -84,10 +77,10 @@ async function claim(db: Db, where: SQL | undefined, order: SQL[]) {
 
 export async function writerFor(
   db: Db,
-  box: { userId: string; name: string; address: string },
+  box: Pick<typeof mailbox.$inferSelect, "userId" | "name" | "address" | "style" | "about">,
 ): Promise<Writer> {
-  const { style, about, timeZone } = await getAutopilot(db, box.userId);
-  return { name: box.name, address: box.address, style, about, timeZone };
+  const { timeZone } = await getPreferences(db, box.userId);
+  return { name: box.name, address: box.address, style: box.style, about: box.about, timeZone };
 }
 
 /** Nothing new arrived while the model was reading, so its answer still fits. */
@@ -121,7 +114,14 @@ export async function prepareNext(
     : await db
         .select()
         .from(rule)
-        .where(and(eq(rule.userId, box.userId), eq(rule.enabled, true), isNull(rule.fromAddress)))
+        .where(
+          and(
+            eq(rule.userId, box.userId),
+            eq(rule.enabled, true),
+            isNull(rule.fromAddress),
+            or(isNull(rule.mailboxId), eq(rule.mailboxId, box.id)),
+          ),
+        )
         .orderBy(asc(rule.createdAt));
   const answer = await orRelease(
     db,
@@ -164,6 +164,7 @@ export async function prepareNext(
       preparedAt: now,
       prepareClaimedAt: null,
       prepareAttempts: 0,
+      ...noticeFrom(result, latest, now),
       ...(!movedByPerson && { lane: result.lane, sortedBy: "model" as const }),
       ...(promised && { status: "inbox" as const }),
       ...(!movedByPerson && settled && { status: "done" as const }),
@@ -189,6 +190,21 @@ export async function prepareNext(
   return true;
 }
 
+const NOTICE_DAYS = 3;
+/** Keeps a notice only while it is news, or while its date is still ahead. */
+function noticeFrom(
+  { lane, notice, noticeUntil }: Awaited<ReturnType<typeof prepareConversation>>,
+  latest: { outgoing: boolean; sentAt: Date },
+  now: Date,
+) {
+  const fresh = latest.sentAt.getTime() > now.getTime() - NOTICE_DAYS * DAY;
+  const ahead = Boolean(noticeUntil && noticeUntil > now);
+  const matters = notice && !latest.outgoing && lane !== "reply" && (fresh || ahead);
+  return matters && !(noticeUntil && !ahead)
+    ? { notice, noticeUntil, noticeState: "new" as const }
+    : { notice: null, noticeUntil: null, noticeState: null };
+}
+
 const plainNudge = (to: string, me: string) =>
   `Hi ${to},\n\nJust checking in on this. Is there anything you need from me?\n\n${me}`;
 
@@ -209,7 +225,7 @@ export async function nudgeNext(
       eq(thread.lane, "waiting"),
       eq(thread.status, "inbox"),
       sql`jsonb_array_length(${thread.choices}) = 0`,
-      sql`${thread.lastMessageAt} < ${now.toISOString()}::timestamptz - make_interval(days => coalesce(${autopilot.followUpDays}, 3))`,
+      sql`${thread.lastMessageAt} < ${now.toISOString()}::timestamptz - make_interval(days => ${mailbox.followUpDays})`,
       // After that it is too late to ask.
       gt(thread.lastMessageAt, lookBack(now)),
       someoneElse,
@@ -240,33 +256,33 @@ export async function nudgeNext(
   return true;
 }
 
-/** Learns how one person writes, once they have sent enough, and again every week. */
+/** Learns how someone writes from one mailbox, once they have sent enough, and again every week. */
 export async function learnNext(
   db: Db,
   model: LanguageModel,
   { now = new Date(), signal }: Options = {},
 ) {
+  const byPerson = sql`${mailbox.styleBy} is not distinct from 'person'`;
   const [due] = await db
-    .select({ userId: mailbox.userId, name: mailbox.name })
+    .select({ id: mailbox.id, name: mailbox.name })
     .from(message)
     .innerJoin(thread, eq(thread.id, message.threadId))
     .innerJoin(mailbox, eq(mailbox.id, thread.mailboxId))
-    .leftJoin(autopilot, eq(autopilot.userId, mailbox.userId))
     .where(
       and(
         eq(message.outgoing, true),
-        on,
-        sql`${autopilot.styleBy} is distinct from 'person'`,
+        eq(mailbox.autopilotOn, true),
+        not(byPerson),
         or(
-          isNull(autopilot.styleAt),
+          isNull(mailbox.styleAt),
           and(
-            lt(autopilot.styleAt, new Date(now.getTime() - 7 * DAY)),
-            gt(message.sentAt, autopilot.styleAt),
+            lt(mailbox.styleAt, new Date(now.getTime() - 7 * DAY)),
+            gt(message.sentAt, mailbox.styleAt),
           ),
         ),
       ),
     )
-    .groupBy(mailbox.userId, mailbox.name)
+    .groupBy(mailbox.id, mailbox.name)
     .having(sql`count(*) >= 5`)
     .limit(1);
   if (!due) return false;
@@ -274,16 +290,11 @@ export async function learnNext(
     .select({ text: message.text })
     .from(message)
     .innerJoin(thread, eq(thread.id, message.threadId))
-    .innerJoin(mailbox, eq(mailbox.id, thread.mailboxId))
-    .where(and(eq(mailbox.userId, due.userId), eq(message.outgoing, true)))
+    .where(and(eq(thread.mailboxId, due.id), eq(message.outgoing, true)))
     .orderBy(desc(message.sentAt))
     .limit(15);
   // Marked before asking, so a model that fails is not asked again every second.
-  const mark = { styleAt: now };
-  await db
-    .insert(autopilot)
-    .values({ userId: due.userId, ...mark })
-    .onConflictDoUpdate({ target: autopilot.userId, set: mark });
+  await db.update(mailbox).set({ styleAt: now }).where(eq(mailbox.id, due.id));
   const style = await learnStyle(
     model,
     due.name,
@@ -292,11 +303,9 @@ export async function learnNext(
   );
   if (style)
     await db
-      .update(autopilot)
+      .update(mailbox)
       .set({ style, styleBy: "model" })
       // The person may have written their own while the model was busy.
-      .where(
-        and(eq(autopilot.userId, due.userId), sql`${autopilot.styleBy} is distinct from 'person'`),
-      );
+      .where(and(eq(mailbox.id, due.id), not(byPerson)));
   return true;
 }

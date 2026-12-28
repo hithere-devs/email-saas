@@ -1,9 +1,10 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { mailbox, message, type Person, thread } from "../db/schema";
-import { ownedBy } from "./access";
+import { inView } from "./access";
 import { toRead } from "./autopilot-rules";
-import { textToHtml } from "./html";
+import { signatureHtml, textToHtml } from "./html";
+import { getNotices } from "./notices";
 import { queueDraft, saveDraft } from "./outbox";
 import { threadRow } from "./threads";
 
@@ -67,19 +68,28 @@ const hadItsChance = () =>
 export async function getToday(
   db: Db,
   userId: string,
-  { reading = false }: { /** A model is connected and autopilot is on. */ reading?: boolean } = {},
+  {
+    reading = false,
+    mailboxId,
+  }: { /** A model is connected. */ reading?: boolean; mailboxId?: string } = {},
 ) {
   const here = and(
-    ownedBy(db, userId, thread.mailboxId),
+    inView(db, userId, mailboxId, thread.mailboxId),
     eq(thread.status, "inbox"),
     or(isNull(thread.snoozedUntil), lte(thread.snoozedUntil, new Date())),
   );
+  // Where autopilot is off, nothing will read the mail, so there is nothing to wait for.
+  const notRead = inArray(
+    thread.mailboxId,
+    db.select({ id: mailbox.id }).from(mailbox).where(eq(mailbox.autopilotOn, false)),
+  );
   const columns = { ...threadRow, choices: thread.choices };
-  const [decisions, followUps, skim, boxes] = await Promise.all([
+  const [notices, decisions, followUps, skim, boxes] = await Promise.all([
+    getNotices(db, userId, mailboxId),
     db
       .select(columns)
       .from(thread)
-      .where(and(here, eq(thread.lane, "reply"), reading ? hadItsChance() : undefined))
+      .where(and(here, eq(thread.lane, "reply"), reading ? or(hadItsChance(), notRead) : undefined))
       .orderBy(desc(thread.lastMessageAt))
       .limit(50),
     db
@@ -116,6 +126,7 @@ export async function getToday(
       ];
     });
   return {
+    ...notices,
     decisions: withLatest(decisions),
     followUps: withLatest(followUps),
     skim,
@@ -123,13 +134,15 @@ export async function getToday(
 }
 
 /** Conversations autopilot still has to read. Ones it gave up on are not counted. */
-export async function countUnprepared(db: Db, userId: string) {
+export async function countUnprepared(db: Db, userId: string, mailboxId?: string) {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(thread)
+    .innerJoin(mailbox, eq(mailbox.id, thread.mailboxId))
     .where(
       and(
-        ownedBy(db, userId, thread.mailboxId),
+        inView(db, userId, mailboxId, thread.mailboxId),
+        eq(mailbox.autopilotOn, true),
         toRead(),
         sql`${thread.prepareAttempts} < 3`,
         eq(thread.status, "inbox"),
@@ -138,14 +151,25 @@ export async function countUnprepared(db: Db, userId: string) {
   return row?.n ?? 0;
 }
 
-/** Queues a reply to everyone in the conversation. It can be taken back for ten seconds. */
+/** Queues a reply to everyone in the conversation, signed the way that mailbox signs. */
 export async function answerThread(
   db: Db,
   userId: string,
-  { threadId, text, track = false }: { threadId: string; text: string; track?: boolean },
+  {
+    threadId,
+    text,
+    track = false,
+    fileIds = [],
+    sendAt,
+  }: { threadId: string; text: string; track?: boolean; fileIds?: string[]; sendAt?: Date },
 ) {
   const [found] = await db
-    .select({ subject: thread.subject, mailboxId: thread.mailboxId, address: mailbox.address })
+    .select({
+      subject: thread.subject,
+      mailboxId: thread.mailboxId,
+      address: mailbox.address,
+      signature: mailbox.signature,
+    })
     .from(thread)
     .innerJoin(mailbox, eq(mailbox.id, thread.mailboxId))
     .where(and(eq(thread.id, threadId), eq(mailbox.userId, userId)));
@@ -154,7 +178,7 @@ export async function answerThread(
   const { to, cc } = replyRecipients(last, found.address);
   if (!to.length) return null;
   const id = crypto.randomUUID();
-  await saveDraft(db, userId, {
+  const saved = await saveDraft(db, userId, {
     id,
     mailboxId: found.mailboxId,
     threadId,
@@ -162,9 +186,11 @@ export async function answerThread(
     cc,
     bcc: [],
     subject: /^re:/i.test(found.subject) ? found.subject : `Re: ${found.subject}`,
-    html: textToHtml(text),
+    html: textToHtml(text) + signatureHtml(found.signature),
     track,
+    fileIds,
   });
-  const queued = await queueDraft(db, userId, id);
+  if (!saved) return null;
+  const queued = await queueDraft(db, userId, id, sendAt);
   return queued?.sendAt ? { id, sendAt: queued.sendAt } : null;
 }

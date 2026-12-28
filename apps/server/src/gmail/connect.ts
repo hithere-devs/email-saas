@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, like } from "drizzle-orm";
 import { GMAIL_SCOPE, getAuth } from "../auth";
 import type { Db } from "../db";
-import { account, mailbox, user } from "../db/schema";
+import { account, mailbox, mailboxColors, user } from "../db/schema";
 import { AccessLost, Budget, GmailClient } from "./client";
 import type { Mailbox } from "./sync";
 
@@ -44,7 +44,7 @@ export async function connectGmail(
   userId: string,
   clientFor: typeof gmailFor = gmailFor,
 ): Promise<{ id: string }> {
-  const [signIn] = await db
+  const signIns = await db
     .select({ id: account.id })
     .from(account)
     .where(
@@ -54,14 +54,20 @@ export async function connectGmail(
         like(account.scope, `%${GMAIL_SCOPE}%`),
       ),
     )
-    .orderBy(desc(account.updatedAt))
-    .limit(1);
+    .orderBy(desc(account.updatedAt));
+  const boxes = await db.select().from(mailbox).where(eq(mailbox.userId, userId));
+  // The one that has no mailbox yet is what they just added. Otherwise they renewed one. Going by
+  // time alone is not enough, because syncing renews the others in the background.
+  const boxOf = (id: string) => boxes.find((b) => b.accountId === id);
+  const signIn =
+    signIns.find((s) => !boxOf(s.id)) ??
+    signIns.find((s) => boxOf(s.id)?.syncState === "reconnect") ??
+    signIns[0];
   if (!signIn)
     throw new ConnectProblem(
       "Google didn't give access to your mail. Try again, and tick the box for Gmail when Google asks.",
     );
   const [person] = await db.select().from(user).where(eq(user.id, userId));
-  const boxes = await db.select().from(mailbox).where(eq(mailbox.userId, userId));
   const { emailAddress, historyId } = await clientFor({
     id: signIn.id,
     userId,
@@ -84,11 +90,7 @@ export async function connectGmail(
       .where(eq(mailbox.id, known.id));
     return { id: known.id };
   }
-  const other = boxes.find((b) => b.provider === "gmail");
-  if (other)
-    throw new ConnectProblem(
-      `${other.address} is already connected. This version handles one Gmail address at a time, so disconnect it first.`,
-    );
+  const real = boxes.filter((b) => b.provider !== "sample");
   return db.transaction(async (tx) => {
     const samples = boxes.filter((b) => b.provider === "sample").map((b) => b.id);
     if (samples.length) await tx.delete(mailbox).where(inArray(mailbox.id, samples));
@@ -99,6 +101,8 @@ export async function connectGmail(
         provider: "gmail",
         address,
         name: person?.name || address,
+        label: address.split("@")[0]?.slice(0, 24) || address,
+        color: mailboxColors[real.length % mailboxColors.length],
         accountId: signIn.id,
         historyId,
         syncState: "importing",

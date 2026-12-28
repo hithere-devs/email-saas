@@ -1,15 +1,11 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { openEmbedded } from "../db";
-import { autopilot, mailbox, message, thread, user } from "../db/schema";
-import {
-  getAutopilot,
-  listActivity,
-  saveRule,
-  undoActivity,
-  updateAutopilot,
-} from "../mail/autopilot-rules";
+import { mailbox, message, thread, user } from "../db/schema";
+import { updateMailbox } from "../mail/access";
+import { listActivity, saveRule, undoActivity } from "../mail/autopilot-rules";
 import { sendDue } from "../mail/outbox";
+import { updatePreferences } from "../mail/preferences";
 import { type IncomingMail, receiveMail } from "../mail/receive";
 import { updateThreads } from "../mail/threads";
 import { answerThread, countUnprepared, getToday } from "../mail/today";
@@ -27,8 +23,10 @@ afterAll(() => handle.close());
 const sam = { name: "Sam Rivera", address: "sam@x.example" };
 const maya = { name: "Maya Chen", address: "maya@x.example" };
 const omar = { name: "Omar Haddad", address: "omar@x.example" };
-const me = { ...sam, style: "", about: "", timeZone: "UTC" };
+const me = { ...sam, style: "", about: "", timeZone: "UTC", mailboxId: "box" };
 const DAY = 86_400_000;
+const settings = async () =>
+  (await db.select().from(mailbox).where(eq(mailbox.id, "box")))[0] as typeof mailbox.$inferSelect;
 
 beforeEach(async () => {
   await db.delete(user);
@@ -58,6 +56,8 @@ const answer = (extra = {}) => ({
   summary: "Maya wants $400.",
   dueSaid: null,
   dueAt: null,
+  notice: null,
+  noticeUntil: null,
   choices: [
     { label: "Approve it", clash: null, reply: "Yes.\n\nSam" },
     { label: "Decline", clash: null, reply: "No.\n\nSam" },
@@ -125,7 +125,7 @@ describe("new mail", () => {
   });
 
   it("reads deadlines on the user's own clock", async () => {
-    await updateAutopilot(db, "sam", { timeZone: "Asia/Kolkata" });
+    await updatePreferences(db, "sam", { timeZone: "Asia/Kolkata" });
     const id = await receive();
     await prepareNext(db, fakeModel([answer({ dueAt: "2027-01-04T17:00" })]).model);
     expect((await read(id)).dueAt?.toISOString()).toBe("2027-01-04T11:30:00.000Z");
@@ -133,7 +133,7 @@ describe("new mail", () => {
 
   it("is left alone when autopilot is off", async () => {
     await receive();
-    await updateAutopilot(db, "sam", { enabled: false });
+    await updateMailbox(db, "sam", "box", { autopilotOn: false });
     expect(await prepareNext(db, fakeModel([answer()]).model)).toBe(false);
   });
 
@@ -432,7 +432,7 @@ describe("follow-ups", () => {
 
   it("follow the number of days the user set", async () => {
     await ask(4);
-    await updateAutopilot(db, "sam", { followUpDays: 7 });
+    await updateMailbox(db, "sam", "box", { followUpDays: 7 });
     expect(await nudgeNext(db, null)).toBe(false);
   });
 });
@@ -458,7 +458,7 @@ describe("writing style", () => {
     await sendFive();
     const { model } = fakeModel(["You keep it short."]);
     expect(await learnNext(db, model)).toBe(true);
-    expect(await getAutopilot(db, "sam")).toMatchObject({
+    expect(await settings()).toMatchObject({
       style: "You keep it short.",
       styleBy: "model",
     });
@@ -467,10 +467,9 @@ describe("writing style", () => {
 
   it("never replaces what the user wrote", async () => {
     await sendFive();
-    await updateAutopilot(db, "sam", { style: "Always formal." });
+    await updateMailbox(db, "sam", "box", { style: "Always formal." });
     expect(await learnNext(db, fakeModel(["Casual."]).model)).toBe(false);
-    const [row] = await db.select().from(autopilot).where(eq(autopilot.userId, "sam"));
-    expect(row?.style).toBe("Always formal.");
+    expect((await settings()).style).toBe("Always formal.");
   });
 });
 
@@ -484,6 +483,7 @@ describe("the assistant", () => {
       embed: null,
       userId: "sam",
       me,
+      addresses: new Map([["box", sam.address]]),
       contacts: [maya],
       turns: [{ role: "user", text }],
       emit: (event) => events.push(event),
@@ -582,6 +582,8 @@ it("cleans up loose model answers", () => {
     summary: " Hi. ",
     dueSaid: null,
     dueAt: null,
+    notice: null,
+    noticeUntil: null,
     choices: [],
     rules: [],
   };

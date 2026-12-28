@@ -12,6 +12,7 @@ import { asEmails, clip, quote, untrusted, type Writer, writingGuide } from "./p
 export type Source = {
   number: number;
   threadId: string;
+  mailboxId: string;
   subject: string;
   from: Person;
   sentAt: string;
@@ -22,7 +23,7 @@ export type Proposal = { id: string } & (
       kind: "change";
       label: string;
       reason: string;
-      threads: { id: string; subject: string; from: string }[];
+      threads: { id: string; mailboxId: string; subject: string; from: string }[];
       patch: {
         status?: "done" | "trash";
         lane?: Lane;
@@ -33,12 +34,20 @@ export type Proposal = { id: string } & (
   | {
       kind: "reply";
       threadId: string;
+      mailboxId: string;
       subject: string;
       to: Person[];
       cc: Person[];
       text: string;
     }
-  | { kind: "message"; to: Person[]; subject: string; text: string; known: boolean }
+  | {
+      kind: "message";
+      mailboxId: string;
+      to: Person[];
+      subject: string;
+      text: string;
+      known: boolean;
+    }
   | { kind: "rule"; text: string }
 );
 export type AssistantEvent =
@@ -69,7 +78,9 @@ export async function runAssistant({
   model,
   embed,
   userId,
+  mailboxId,
   me,
+  addresses,
   contacts,
   turns,
   emit,
@@ -80,7 +91,12 @@ export async function runAssistant({
   model: LanguageModel;
   embed: Embedder | null;
   userId: string;
-  me: Writer;
+  /** The mailbox in view. Empty means all of them. */
+  mailboxId?: string;
+  /** Who new mail is written as, and from which mailbox. */
+  me: Writer & { mailboxId: string };
+  /** The address of each mailbox, so a reply never goes back to its own sender. */
+  addresses: Map<string, string>;
   contacts: Person[];
   turns: Turn[];
   emit: (event: AssistantEvent) => void;
@@ -114,10 +130,11 @@ export async function runAssistant({
     `<email number="${s.number}" from="${quote(s.from.name || s.from.address)}" sent="${localTime(new Date(s.sentAt), me.timeZone)}" subject="${quote(s.subject)}">${quote(gist)}</email>`;
 
   const find = async (query: string, anyWord = false) => {
-    const hits = await searchMail(db, userId, query, { embed, limit: 8, anyWord });
+    const hits = await searchMail(db, userId, query, { embed, limit: 8, anyWord, mailboxId });
     const sources = show(
       hits.map((hit) => ({
         threadId: hit.threadId,
+        mailboxId: hit.mailboxId,
         subject: hit.subject,
         from: hit.from,
         sentAt: hit.sentAt.toISOString(),
@@ -128,6 +145,7 @@ export async function runAssistant({
   };
   const fromRow = (t: Awaited<ReturnType<typeof listThreads>>["threads"][number]) => ({
     threadId: t.id,
+    mailboxId: t.mailboxId,
     subject: t.subject,
     from: t.people[0] ?? { name: "", address: "" },
     sentAt: t.lastMessageAt.toISOString(),
@@ -154,7 +172,7 @@ export async function runAssistant({
       inputSchema: z.object({ place: z.enum(threadViews) }),
       execute: async ({ place }) => {
         emit({ type: "step", text: `Looking through ${laneNames[place as Lane] ?? place}` });
-        const { threads } = await listThreads(db, userId, { view: place });
+        const { threads } = await listThreads(db, userId, { view: place, mailboxId });
         const sources = show(threads.map(fromRow));
         return (
           sources
@@ -215,6 +233,7 @@ export async function runAssistant({
           reason,
           threads: chosen.map((s) => ({
             id: s.threadId,
+            mailboxId: s.mailboxId,
             subject: s.subject,
             from: s.from.name || s.from.address,
           })),
@@ -234,8 +253,9 @@ export async function runAssistant({
         propose({
           kind: "reply",
           threadId: found.id,
+          mailboxId: found.mailboxId,
           subject: found.subject,
-          ...replyRecipients(last, me.address),
+          ...replyRecipients(last, addresses.get(found.mailboxId) ?? me.address),
           text: text.trim(),
         });
         return waitForApproval;
@@ -257,6 +277,7 @@ export async function runAssistant({
         if (!people.length) return "Give at least one full email address.";
         propose({
           kind: "message",
+          mailboxId: me.mailboxId,
           to: people,
           subject: subject.trim(),
           text: text.trim(),
@@ -280,7 +301,9 @@ export async function runAssistant({
   const overview = async () => {
     const caps = { reply: 40, waiting: 20, read: 20, rest: 40 };
     const lanes = ["reply", "waiting", "read", "rest"] as const;
-    const pages = await Promise.all(lanes.map((view) => listThreads(db, userId, { view })));
+    const pages = await Promise.all(
+      lanes.map((view) => listThreads(db, userId, { view, mailboxId })),
+    );
     return lanes
       .map((lane, i) => {
         const all = pages[i]?.threads ?? [];

@@ -70,3 +70,50 @@ it("lets autopilot read old open mail again, and stops waiting for the user them
   expect(boxes.rows).toEqual([{ archive_on_done: false }]);
   await client.close();
 });
+
+it("moves the autopilot settings of a person to each of their mailboxes", async () => {
+  const client = new PGlite({ extensions: { vector } });
+  const at = files.findIndex((name) => name.startsWith("0007"));
+  for (const name of files.slice(0, at))
+    await client.exec(readFileSync(join(folder, name), "utf8"));
+  await client.exec(`
+    insert into "user" (id, name, email) values ('u', 'Sam', 'sam@x.example'), ('v', 'Eve', 'eve@x.example');
+    insert into mailbox (id, user_id, provider, address, name) values
+      ('a', 'u', 'gmail', 'sam@x.example', 'Sam'),
+      ('b', 'u', 'sample', 'sam.home@x.example', 'Sam'),
+      ('c', 'v', 'gmail', 'eve@x.example', 'Eve');
+    insert into autopilot (user_id, enabled, follow_up_days, style, style_by, about, time_zone)
+      values ('u', false, 5, 'Short.', 'person', 'Lives in Pune', 'Asia/Kolkata');
+    insert into rule (id, user_id, text, action) values ('r', 'u', 'Star it', '{"starred":true}');
+  `);
+  for (const name of files.slice(at)) await client.exec(readFileSync(join(folder, name), "utf8"));
+  const boxes = await client.query(
+    "select id, label, autopilot_on, follow_up_days, style, style_by, about from mailbox order by id",
+  );
+  const settings = {
+    autopilot_on: false,
+    follow_up_days: 5,
+    style: "Short.",
+    style_by: "person",
+    about: "Lives in Pune",
+  };
+  expect(boxes.rows).toEqual([
+    { id: "a", label: "sam", ...settings },
+    { id: "b", label: "sam.home", ...settings },
+    // Someone who never opened the settings keeps the usual ones.
+    {
+      id: "c",
+      label: "eve",
+      autopilot_on: true,
+      follow_up_days: 3,
+      style: "",
+      style_by: null,
+      about: "",
+    },
+  ]);
+  const saved = await client.query("select user_id, time_zone, undo_seconds from preferences");
+  expect(saved.rows).toEqual([{ user_id: "u", time_zone: "Asia/Kolkata", undo_seconds: 10 }]);
+  // Old rules keep working for every mailbox.
+  expect((await client.query("select mailbox_id from rule")).rows).toEqual([{ mailbox_id: null }]);
+  await client.close();
+});

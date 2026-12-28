@@ -114,3 +114,6 @@ export function withoutQuotes(text: string) {
   // A bare forward has nothing above the quote, so the quote is the message.
   return kept || text.trim();
 }
+
+export const signatureHtml = (signature: string) =>
+  signature.trim() ? `<div data-signature>${textToHtml(signature)}</div>` : "";

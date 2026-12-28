@@ -74,9 +74,13 @@ function bank(now: Date): Omit<IncomingMail, "to">[] {
 }
 
 /** Delivers the next made-up email that has not arrived yet, starting over once all have. */
-export async function receiveSample(db: Db, userId: string, now = new Date()) {
+export async function receiveSample(
+  db: Db,
+  userId: string,
+  { now = new Date(), mailboxId }: { now?: Date; mailboxId?: string } = {},
+) {
   const [box] = (await db.select().from(mailbox).where(eq(mailbox.userId, userId))).filter(
-    (found) => found.provider === "sample",
+    (found) => found.provider === "sample" && (!mailboxId || found.id === mailboxId),
   );
   if (!box) return null;
   const have = await db
