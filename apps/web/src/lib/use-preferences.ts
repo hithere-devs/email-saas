@@ -7,6 +7,7 @@ const start: Preferences = {
   undoSeconds: 10,
   defaultMailboxId: null,
   trackByDefault: false,
+  tellOpens: true,
   remoteImages: "ask",
   afterFinish: "next",
   timeZone: "",
