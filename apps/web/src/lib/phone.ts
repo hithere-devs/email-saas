@@ -181,18 +181,24 @@ export function useIsPhone() {
 export function useBackCloses(open: boolean, close: () => void) {
   useEffect(() => {
     if (!open || !window.matchMedia(narrow).matches) return;
-    window.history.pushState({ ...window.history.state, over: true }, "");
+    let pushed = false;
     let byBack = false;
+    // A moment later, so something that opens and closes at once leaves no trace.
+    const timer = setTimeout(() => {
+      pushed = true;
+      window.history.pushState({ ...window.history.state, over: true }, "");
+    });
     const back = () => {
       byBack = true;
       close();
     };
     window.addEventListener("popstate", back);
     return () => {
+      clearTimeout(timer);
       window.removeEventListener("popstate", back);
       // Closed another way, so the step that was added for it goes too. After moving on to another
       // page it is not the current one any more, and stays.
-      if (!byBack && window.history.state?.over) window.history.back();
+      if (pushed && !byBack && window.history.state?.over) window.history.back();
     };
   }, [open, close]);
 }

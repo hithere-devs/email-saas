@@ -60,7 +60,7 @@ export function Tasks({ open, news }: { open: string | null; news: TaskRow[] }) 
     <div className="h-full overflow-y-auto">
       <div className="flex flex-wrap items-end gap-x-6 gap-y-2 px-5 pt-6 pb-3 wide:pr-8 wide:pl-12">
         <div className="min-w-0 flex-1 basis-[20rem]">
-          <h1 className="flare text-3xl">Tasks</h1>
+          <h1 className="flare text-3xl max-wide:sr-only">Tasks</h1>
           <p className="mt-2 max-w-[58ch] text-pretty text-soft">
             Work you gave to the agent. It goes on when you close this page, and waits for you when
             it needs a decision.{" "}

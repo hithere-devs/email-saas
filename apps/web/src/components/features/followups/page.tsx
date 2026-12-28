@@ -100,7 +100,7 @@ export function FollowupsPage({ part }: { part: string | null }) {
       )}
       <div className={clsx("pt-4 pb-10 pl-2 wide:pl-4", open && "max-wide:hidden")}>
         <div className="flex items-center gap-2 pr-4 pl-3 wide:pl-8">
-          <h1 className="flare text-2xl">Follow-ups</h1>
+          <h1 className="flare text-2xl max-wide:sr-only">Follow-ups</h1>
           <button
             type="button"
             className="btn btn-text ml-auto"

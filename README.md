@@ -4,7 +4,7 @@ Open source email that shows what each message wants from you.
 
 Most inboxes list subject lines. Hithere Mail leads with the request ("Approve the $10,500 budget"), its deadline, and a reply that's ready to edit. Mail is sorted into four lanes: **Reply**, **Waiting**, **Read** and **Rest**.
 
-> **Early development.** Gmail support is new, and Outlook isn't built yet. Keep using Gmail alongside it for now: both stay in step.
+> **Early development.** Gmail and IMAP work. Outlook is built, but not yet tried with a real account. Keep using your mail app alongside it for now: both stay in step.
 
 ## What works
 
@@ -15,13 +15,29 @@ Most inboxes list subject lines. Hithere Mail leads with the request ("Approve t
 - **Follow-ups** for people who haven't answered, and reminders of things you promised in your own replies
 - **Rules in plain words**, tried out on your real mail before you save them, with a log and undo
 - **An agent** you give a goal in your own words, from "tell Jonas 60 days is fine" to "write to these 100 people, each one after reading their website". It plans, works in the background, and asks before it sends
+- **Made for a phone too:** put it on your home screen, with a bar under your thumb, swipes, notifications and mail you can read without a connection
 - Four lanes, plus snooze, star, done, trash and undo
 - Replies and new messages, saved as you type, with up to a minute to take back a send
 - Send later, and attach files up to 20 MB for each message
 - Search across all mail, with filters like `from:maya has:attachment after:2026-12-01`
 - **What became of sent mail:** delivered or not and why, opened, clicked, answered, for each email and in one overview. Tracking is off until you turn it on, for one message or for all
 - Any AI model, including one on your own computer
-- Keyboard control for everything (press `?`), a phone layout, light and dark themes
+- Keyboard control for everything (press `?`), light and dark themes
+
+### Features you turn on
+
+Each has its own switch and settings under **Settings, Features**. All of them start off, and do nothing until you say so.
+
+| Feature                                          | What it does                                                                                                          |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| [Follow-ups](docs/features/followups.md)         | Writes again when nobody answers: plans with steps, asked first, as drafts, or by itself. An answer always stops them |
+| [Calendar](docs/features/calendar.md)            | Your day beside your mail, free times in replies, and invitations you can answer                                      |
+| [People](docs/features/people.md)                | A page for each person: every email, files, notes, tags, and reminders to keep in touch                               |
+| [Sender health](docs/features/health.md)         | Checks SPF, DKIM and DMARC, builds up slowly, stops when mail bounces, and keeps a never write to list                |
+| [Reading files](docs/features/documents.md)      | Looks inside PDF, Excel, Word and PowerPoint files, for you, search and the AI                                        |
+| [Phone](docs/features/phone.md)                  | Notifications you choose, quiet hours, and what swipes do                                                             |
+| [Other mail services](docs/features/services.md) | Outlook, Microsoft 365 and any mailbox with IMAP                                                                      |
+| [Shared mailboxes](docs/features/team.md)        | Work on one mailbox with others: who answers what, notes, and a second yes before mail leaves                         |
 
 ## Start developing
 

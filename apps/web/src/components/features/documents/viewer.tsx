@@ -2,9 +2,10 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Copy, DownloadSimple, MagnifyingGlass, X } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { plural } from "@/lib/format";
+import { useBackCloses } from "@/lib/phone";
 import { useTRPCClient } from "@/lib/trpc";
 import { useTaskActions } from "@/lib/use-tasks";
 import { useDesk } from "../../mail/desk";
@@ -27,6 +28,11 @@ export function Viewer({
   name: string;
   onClose: () => void;
 }) {
+  // The same function every time, so Back on a phone is only listened for once.
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  const close = useCallback(() => latest.current(), []);
+
   const client = useTRPCClient();
   const [again, setAgain] = useState(0);
   const { data, isPending, error } = useQuery({
@@ -37,6 +43,7 @@ export function Viewer({
   });
   const problem = error?.message ?? data?.problem;
   const retry = () => setAgain((n) => n + 1);
+  useBackCloses(true, close);
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>

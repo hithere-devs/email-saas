@@ -34,7 +34,7 @@ export function HealthPage({ part }: { part: string | null }) {
   return (
     <div className="h-full overflow-y-auto">
       <div className="column pt-6 pb-24">
-        <h1 className="flare text-3xl">Sender health</h1>
+        <h1 className="flare text-3xl max-wide:sr-only">Sender health</h1>
         <p className="mt-2 max-w-[62ch] text-lg text-pretty text-soft">
           Whether your mail arrives, and how much automatic mail may leave.
         </p>
