@@ -15,16 +15,6 @@ export function stateName(mail: Pick<SentMail, "state" | "opens">) {
   };
   return names[mail.state];
 }
-/** When that happened. */
-export const stateTime = (mail: SentMail) =>
-  (mail.state === "answered"
-    ? mail.answeredAt
-    : mail.state === "clicked"
-      ? mail.lastClickedAt
-      : mail.state === "opened"
-        ? mail.lastOpenedAt
-        : null) ?? mail.sentAt;
-
 type Step = { text: string; at?: Date; trouble?: boolean; note?: boolean };
 type Followed = Pick<FullMessage, "sentAt" | "to" | "cc" | "delivery" | "tracking">;
 const SETTLED = 3 * 60_000;

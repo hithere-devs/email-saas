@@ -92,6 +92,11 @@ const sent = await until("the reply to be sent", async () => {
   return thread.status === "done" && thread;
 });
 assert.equal(sent.messages.at(-1).tracking.opens, 0);
+const { mails } = await call("sent", { filter: "all" });
+const smoke = mails.find((mail) => mail.threadId === threads[0].id);
+assert.deepEqual([smoke.state, smoke.tracked], ["sent", true]);
+assert.ok((await call("sentCounts")).opened > 0, "counts opened mail");
+assert.deepEqual((await call("sentNews", { since: null })).news, []);
 
 // Autopilot, without an AI model: a sender rule files new mail and can be undone.
 const today = await call("today");
@@ -172,6 +177,14 @@ const { notices } = await call("today");
 assert.ok(notices.length, "shows an important notice");
 await call("setNotice", { threadId: notices[0].threadId, state: "shelf" }, "POST");
 assert.ok((await call("today")).shelf.some((n) => n.threadId === notices[0].threadId));
+
+// The agent's settings, and its memory. Tasks need a model, which this script does not have.
+assert.deepEqual((await call("agent")).tasks, []);
+await call("addMemory", { text: "Is vegetarian" }, "POST");
+const [memory] = (await call("agentKnows")).memories;
+await call("forget", { kind: "memory", id: memory.id }, "POST");
+await call("updatePreferences", { agentAsks: "always", sendFromHour: 8, sendToHour: 17 }, "POST");
+assert.equal((await call("preferences")).agentAsks, "always");
 
 await call("removeMailbox", { id: homeId }, "POST");
 await call("removeMailbox", { id: mailboxId }, "POST");

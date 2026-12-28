@@ -34,7 +34,9 @@ export function Lane({
   const [cursor, setCursor] = useState(0);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [snoozing, setSnoozing] = useState(false);
-  const isList = hasThreads(place) && place !== "drafts" && place !== "today";
+  // Sent has a list of its own, with one row for each email. Here it only pages through conversations.
+  const ownList = place === "drafts" || place === "today" || (place === "sent" && !threadId);
+  const isList = hasThreads(place) && !ownList;
 
   const list = useInfiniteQuery(
     trpc.threads.infiniteQueryOptions(
@@ -112,24 +114,29 @@ export function Lane({
     [],
   );
 
+  // A page with a list of its own answers to these keys itself.
   useKeys(
-    {
-      j: () => step(1),
-      ArrowDown: () => step(1),
-      k: () => step(-1),
-      ArrowUp: () => step(-1),
-      Enter: !threadId && current && (() => go(place, current.id)),
-      o: !threadId && current && (() => go(place, current.id)),
-      Escape: threadId ? () => go(place) : selected.size > 0 && (() => setSelected(new Set())),
-      e: () => finish({ status: "done" }, "Marked done"),
-      // The times open on your side, so they can't be behind something else that is there.
-      h:
-        view.kind === "context" && Boolean(threadId || targets.length) && (() => setSnoozing(true)),
-      s: star,
-      u: () => finish({ unread: true }, "Marked unread"),
-      "#": () => finish({ status: "trash" }, "Moved to trash"),
-      x: !threadId && current && (() => toggle(current.id)),
-    },
+    !isList
+      ? {}
+      : {
+          j: () => step(1),
+          ArrowDown: () => step(1),
+          k: () => step(-1),
+          ArrowUp: () => step(-1),
+          Enter: !threadId && current && (() => go(place, current.id)),
+          o: !threadId && current && (() => go(place, current.id)),
+          Escape: threadId ? () => go(place) : selected.size > 0 && (() => setSelected(new Set())),
+          e: () => finish({ status: "done" }, "Marked done"),
+          // The times open on your side, so they can't be behind something else that is there.
+          h:
+            view.kind === "context" &&
+            Boolean(threadId || targets.length) &&
+            (() => setSnoozing(true)),
+          s: star,
+          u: () => finish({ unread: true }, "Marked unread"),
+          "#": () => finish({ status: "trash" }, "Moved to trash"),
+          x: !threadId && current && (() => toggle(current.id)),
+        },
     1,
   );
 

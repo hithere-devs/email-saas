@@ -19,7 +19,7 @@ Most inboxes list subject lines. Hithere Mail leads with the request ("Approve t
 - Replies and new messages, saved as you type, with up to a minute to take back a send
 - Send later, and attach files up to 20 MB for each message
 - Search across all mail, with filters like `from:maya has:attachment after:2026-12-01`
-- Open and link tracking, off unless you turn it on for a message
+- **What became of sent mail:** delivered or not and why, opened, clicked, answered, for each email and in one overview. Tracking is off until you turn it on, for one message or for all
 - Any AI model, including one on your own computer
 - Keyboard control for everything (press `?`), a phone layout, light and dark themes
 
@@ -71,6 +71,33 @@ docker compose --profile search up search --detach
 
 Then set `SEARCH_URL=http://localhost:8888`, or `http://search:8080` when the app itself runs in Docker.
 
+## Tracking sent mail
+
+The **Sent** page shows what became of every email, and the open conversation shows its history.
+
+| It says       | Because                                                                                             |
+| ------------- | --------------------------------------------------------------------------------------------------- |
+| Delivered     | No mail server reported a problem within a few minutes. Nothing in email confirms more than that    |
+| Not delivered | A mail server sent a failure report. The reason is shown, and it comes up at the top of Today       |
+| Opened        | The invisible picture was loaded. Loads by Apple Mail, Gmail and scanners in advance aren't counted |
+| Clicked       | A link was followed through the tracking address                                                    |
+| Answered      | A person wrote back                                                                                 |
+
+Failures and answers work for all mail. Opens and clicks need tracking, which you turn on under **Settings**, **Sending**, and an address that other people's mail apps can reach:
+
+- **Your install has a public address** (`APP_URL`): nothing to do.
+- **It runs on your own computer:** add the relay in `apps/relay`. It answers the picture and link requests, and your install fetches the hits every half minute. It also counts while your computer is off. It sees only random codes and signed link targets: no mail, names or addresses.
+
+To put the relay on AWS, with the [AWS CLI](https://aws.amazon.com/cli/) signed in:
+
+```bash
+node apps/relay/deploy.mjs --profile <your profile> --region ap-south-1
+```
+
+It creates one Lambda function, one small table and one public address, and writes `TRACKING_URL` and `TRACKING_SECRET` to `.env`. At a few hundred emails a day it stays within a few cents a month. Not every region offers these addresses (Hyderabad doesn't). To remove everything, run it again with `--remove`.
+
+Worth knowing: opens are estimates. In an email to several people nobody can say who opened it. Opening your own copy in Gmail counts as well. Some places require you to tell people about tracking.
+
 ## Connect Gmail
 
 Google asks everyone who runs their own copy to register it once. It's free.
@@ -109,6 +136,7 @@ Put a reverse proxy with HTTPS, such as Caddy, in front of it before you open it
 
 ```
 apps/web      React 19, Vite, TanStack Router and Query, Tailwind 4, Base UI, TipTap
+apps/relay    Optional: counts opens for an install without a public address
 apps/server   Hono on Node, tRPC, Better Auth, Drizzle, AI SDK
 database      Postgres with pgvector (embedded PGlite in development)
 ```
@@ -132,4 +160,4 @@ database      Postgres with pgvector (embedded PGlite in development)
 - **Keys for connected services are encrypted.** Neither the model nor the browser ever gets them.
 - **Rules are reversible.** Autopilot may mark done, move, star or label mail under rules you turned on. Every change is logged and can be undone.
 - **Email is treated as hostile.** Designed mail opens in a frame that can't run scripts, and remote images stay hidden until you ask for them.
-- **Tracking keeps little.** It stores how often and when a message was opened and which links were clicked. It never stores IP addresses, devices or locations. Opens are estimates, because some mail apps hide them. Laws in some places require you to tell people about tracking.
+- **Tracking keeps little.** It stores when a message was opened and which links were clicked. It never stores IP addresses, devices or locations. Opens are estimates, because some mail apps hide them. Laws in some places require you to tell people about tracking.

@@ -13,7 +13,7 @@ import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { fullTime, peopleNames, personName, plural, recently, shortTime } from "@/lib/format";
 import { go } from "@/lib/routes";
-import { history, stateName, stateTime } from "@/lib/sent";
+import { history, stateName } from "@/lib/sent";
 import { type FullMessage, type SentMail, useTRPC } from "@/lib/trpc";
 import { useKeys } from "@/lib/use-keys";
 import { Act, Acts } from "./answer";
@@ -199,7 +199,10 @@ function Row({ mail, current, onOpen }: { mail: SentMail; current: boolean; onOp
         type="button"
         onClick={onOpen}
         aria-current={current || undefined}
-        className="flex w-full items-baseline gap-2.5 rounded-md py-2.5 pr-4 pl-3 text-left -outline-offset-2 max-wide:flex-wrap max-wide:gap-y-0.5 wide:pr-6 wide:pl-8"
+        className={clsx(
+          "flex w-full items-baseline gap-2.5 rounded-md py-2.5 pr-4 pl-3 text-left -outline-offset-2 max-wide:flex-wrap max-wide:gap-y-0.5 wide:pl-8",
+          current ? "wide:pr-8" : "wide:pr-6",
+        )}
       >
         <span className="w-36 shrink-0 truncate text-soft max-wide:w-auto max-wide:flex-1">
           {peopleNames([...mail.to, ...mail.cc])}
@@ -214,7 +217,7 @@ function Row({ mail, current, onOpen }: { mail: SentMail; current: boolean; onOp
         </span>
         <span
           className={clsx(
-            "flex shrink-0 items-center gap-1.5 text-sm wide:w-40",
+            "flex shrink-0 items-baseline gap-1.5 text-sm wide:w-36",
             mail.state === "failed"
               ? "font-semibold text-ember"
               : known
@@ -222,11 +225,16 @@ function Row({ mail, current, onOpen }: { mail: SentMail; current: boolean; onOp
                 : "text-soft",
           )}
         >
-          <StateIcon size={15} weight={known ? "bold" : "regular"} aria-hidden="true" />
+          <StateIcon
+            size={15}
+            weight={known ? "bold" : "regular"}
+            className="translate-y-[3px]"
+            aria-hidden="true"
+          />
           {stateName(mail)}
         </span>
         <span className="w-20 shrink-0 text-right text-sm text-soft max-wide:w-auto">
-          {shortTime(stateTime(mail))}
+          {shortTime(mail.sentAt)}
         </span>
       </button>
     </li>
