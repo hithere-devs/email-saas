@@ -21,8 +21,15 @@ export function trackingBase(): TrackingBase {
 }
 const privateHost =
   /^(localhost|127\.|\[?::1|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.local$/;
-/** Mail apps of other people cannot reach an address that only exists on this computer. */
-export const canTrack = () => !privateHost.test(new URL(trackingBase().url).hostname);
+/**
+ * Whether other people's mail apps can reach the tracking address. Without that, mail is sent as it
+ * is: links through an address that only exists on this computer would be broken for everyone else.
+ */
+export function canTrack() {
+  const { url, secret } = trackingBase();
+  // Whoever sets up a relay has put it somewhere public.
+  return Boolean(secret) || !privateHost.test(new URL(url).hostname);
+}
 
 export const signLink = (secret: string, token: string, index: number, target: string) =>
   createHmac("sha256", secret)

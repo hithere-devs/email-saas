@@ -17,7 +17,7 @@ import { getPreferences } from "./preferences";
 import { type MailProvider, providerFor, type Receipt } from "./providers";
 import { otherPeople, sortByRules } from "./rules";
 import { withDone } from "./threads";
-import { startTracking } from "./tracking";
+import { canTrack, startTracking } from "./tracking";
 
 export type DraftInput = {
   id: string;
@@ -333,7 +333,7 @@ export async function sendDue(
     try {
       const files = await Promise.all(row.fileIds.map((id) => readFile(db, box.userId, id)));
       if (files.includes(null)) throw new Error("An attached file is missing. Add it again.");
-      if (row.track) tracked = await startTracking(db, box.id, row.html);
+      if (row.track && canTrack()) tracked = await startTracking(db, box.id, row.html);
       const sent = await providers(box).send({
         ...row,
         from: me,

@@ -91,10 +91,12 @@ const sent = await until("the reply to be sent", async () => {
   const thread = await call("thread", { id: threads[0].id });
   return thread.status === "done" && thread;
 });
-assert.equal(sent.messages.at(-1).tracking.opens, 0);
+// An address like localhost would break the links in the mail, so then it is sent as it is.
+const { canTrack } = await call("server");
+assert.equal(sent.messages.at(-1).tracking?.opens, canTrack ? 0 : undefined);
 const { mails } = await call("sent", { filter: "all" });
 const smoke = mails.find((mail) => mail.threadId === threads[0].id);
-assert.deepEqual([smoke.state, smoke.tracked], ["sent", true]);
+assert.deepEqual([smoke.state, smoke.tracked], ["sent", canTrack]);
 assert.ok((await call("sentCounts")).opened > 0, "counts opened mail");
 assert.deepEqual((await call("sentNews", { since: null })).news, []);
 

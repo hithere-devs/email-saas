@@ -2,11 +2,13 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openEmbedded } from "../db";
 import { mailbox, tracking, user } from "../db/schema";
+import { env } from "../env";
 import { queueDraft, saveDraft, sendDue } from "./outbox";
 import type { OutgoingMail } from "./providers";
 import { getThread, listThreads } from "./threads";
 import {
   addTracking,
+  canTrack,
   latestNews,
   newToken,
   recordClick,
@@ -159,6 +161,29 @@ describe("tracked mail", () => {
     expect(await recordClick(db, token, 0, visit)).toBe("https://a.example/?x=1&y=2");
     expect(await recordClick(db, token, 9, visit)).toBeNull();
     expect(await recordClick(db, "guess", 0, visit)).toBeNull();
+  });
+
+  it("sends mail as it is while this server has no public address, so no link breaks", async () => {
+    const settings = env();
+    const before = settings.APP_URL;
+    try {
+      for (const address of ["http://localhost:3000", "http://192.168.1.5:3000"]) {
+        settings.APP_URL = address;
+        expect(canTrack()).toBe(false);
+        expect((await send(true)).mail?.html).toBe(html);
+      }
+      Object.assign(settings, {
+        TRACKING_URL: "https://relay.example/",
+        TRACKING_SECRET: "s".repeat(40),
+      });
+      expect((await send(true)).mail?.html).toContain("https://relay.example/t/");
+    } finally {
+      Object.assign(settings, {
+        APP_URL: before,
+        TRACKING_URL: undefined,
+        TRACKING_SECRET: undefined,
+      });
+    }
   });
 
   it("keeps nothing when sending fails", async () => {
