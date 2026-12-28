@@ -1,27 +1,24 @@
 import { existsSync } from "node:fs";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { csrf } from "hono/csrf";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
-import { type AssistantEvent, runAssistant } from "./ai/assistant";
 import { writerFor } from "./ai/autopilot";
-import { chatModel, embedder } from "./ai/model";
+import { chatModel } from "./ai/model";
 import { streamEvents } from "./ai/stream";
 import { draftReply } from "./ai/write";
 import { appRouter } from "./api/router";
 import { createContext } from "./api/trpc";
 import { currentUser, getAuth } from "./auth";
 import { getDb } from "./db";
-import { mailbox } from "./db/schema";
 import { env, webDir } from "./env";
 import { gmailFor } from "./gmail/connect";
 import { findPart } from "./gmail/parse";
 import { findAttachment, findMailbox } from "./mail/access";
-import { listContacts } from "./mail/contacts";
 import { MAX_FILES_BYTES, readFile, saveFile } from "./mail/files";
 import { getThread } from "./mail/threads";
 import { recordClick, recordOpen } from "./mail/tracking";
@@ -83,53 +80,6 @@ app.all("/api/trpc/*", (c) =>
     },
   }),
 );
-
-const assistantInput = z.object({
-  mailboxId: z.string().optional(),
-  messages: z
-    .array(
-      z.object({
-        role: z.enum(["user", "assistant"]),
-        text: z.string().trim().min(1).max(8000),
-      }),
-    )
-    .min(1)
-    .max(30)
-    .refine((turns) => turns.at(-1)?.role === "user"),
-});
-app.post("/api/assistant", async (c) => {
-  const user = await currentUser(c.req.raw);
-  if (!user) return c.text("Sign in to continue.", 401);
-  const input = assistantInput.safeParse(await c.req.json().catch(() => null));
-  if (!input.success) return c.text("Ask a question first.", 400);
-  const model = chatModel();
-  if (!model) return c.text("No AI model is connected.", 412);
-  const { mailboxId } = input.data;
-  const box = await findMailbox(getDb(), user.id, mailboxId);
-  if (!box) return c.text("Add a mailbox first.", 404);
-
-  const db = getDb();
-  const [me, contacts, boxes] = await Promise.all([
-    writerFor(db, box),
-    listContacts(db, user.id, mailboxId),
-    db.select().from(mailbox).where(eq(mailbox.userId, user.id)),
-  ]);
-  return streamEvents<AssistantEvent>((emit) =>
-    runAssistant({
-      db,
-      model,
-      embed: embedder(),
-      userId: user.id,
-      mailboxId,
-      me: { ...me, mailboxId: box.id },
-      addresses: new Map(boxes.map((b) => [b.id, b.address])),
-      contacts,
-      turns: input.data.messages,
-      emit,
-      signal: c.req.raw.signal,
-    }),
-  );
-});
 
 const draftInput = z.object({
   threadId: z.string(),

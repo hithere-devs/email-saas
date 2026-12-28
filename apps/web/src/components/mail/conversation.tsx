@@ -8,11 +8,11 @@ import {
   isPressing,
   lead,
   personName,
-  recently,
   shortTime,
 } from "@/lib/format";
 import type { FullMessage } from "@/lib/trpc";
 import { EmailBody } from "./email-body";
+import { History } from "./sent";
 
 /** What a conversation wants, in the words you would use yourself. The subject comes second. */
 export function Wanted({
@@ -110,7 +110,9 @@ export function Messages({ messages, all }: { messages: FullMessage[]; all?: boo
               <div className="pt-2">
                 <EmailBody html={message.html} />
                 <Files files={message.attachments} />
-                {message.tracking && <Receipt tracking={message.tracking} />}
+                {message.outgoing && (message.tracking || message.delivery.length > 0) && (
+                  <History message={message} className="mt-6 border-t pt-4" />
+                )}
               </div>
             )}
           </li>
@@ -145,32 +147,6 @@ function Files({ files }: { files: FullMessage["attachments"] }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-/** What is known about a tracked message, worded no more strongly than the evidence allows. */
-function Receipt({ tracking }: { tracking: NonNullable<FullMessage["tracking"]> }) {
-  const { opens, lastOpenedAt, autoLoadedAt, links } = tracking;
-  const clicked = links.filter((link) => link.clicks > 0);
-  const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
-  return (
-    <div className="mt-5 grid gap-1 text-soft">
-      {opens && lastOpenedAt ? (
-        <p>
-          <span className="font-semibold text-ink">Opened {times(opens)}</span>, last{" "}
-          {recently(lastOpenedAt)}
-        </p>
-      ) : autoLoadedAt ? (
-        <p>Their mail app loads images by itself, so opens can't be seen.</p>
-      ) : (
-        <p>No opens seen yet</p>
-      )}
-      {clicked.map((link) => (
-        <p key={link.url} className="break-all">
-          Clicked {times(link.clicks)}: {link.url.replace(/^https?:\/\//, "")}
-        </p>
-      ))}
-    </div>
   );
 }
 

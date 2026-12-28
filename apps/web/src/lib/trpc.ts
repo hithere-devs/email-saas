@@ -10,6 +10,7 @@ export type ThreadPage = Outputs["threads"];
 export type FullThread = Outputs["thread"];
 export type FullMessage = FullThread["messages"][number];
 export type Outgoing = Outputs["outgoing"][number];
+export type SentMail = Outputs["sent"]["mails"][number];
 export type Person = ThreadRow["people"][number];
 export type Choice = FullThread["choices"][number];
 export type TodayCard = Outputs["today"]["decisions"][number];

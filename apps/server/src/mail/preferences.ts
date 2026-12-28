@@ -11,6 +11,7 @@ export async function getPreferences(db: Db, userId: string): Promise<Preference
       undoSeconds: 10,
       defaultMailboxId: null,
       trackByDefault: false,
+      tellOpens: true,
       remoteImages: "ask",
       afterFinish: "next",
       timeZone: "UTC",

@@ -12,6 +12,7 @@ import { rowKey, Side, useDesk } from "./desk";
 import { Drafts } from "./drafts";
 import { WithRail } from "./rail";
 import { recipients } from "./recipients";
+import { Sent } from "./sent";
 import { SnoozeMenu } from "./snooze-menu";
 import { ListSkeleton, ThreadList } from "./thread-list";
 import { ThreadView } from "./thread-view";
@@ -159,6 +160,8 @@ export function Lane({
     <div className="h-full overflow-y-auto">
       {place === "drafts" ? (
         <Drafts onOpen={onOpenDraft} />
+      ) : place === "sent" ? (
+        <Sent />
       ) : list.isPending ? (
         <ListSkeleton />
       ) : list.isError ? (

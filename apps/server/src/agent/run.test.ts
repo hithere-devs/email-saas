@@ -8,12 +8,14 @@ import {
   agentTask,
   agentTool,
   mailbox,
+  message,
   outgoing,
   rule,
   thread,
   user,
 } from "../db/schema";
 import { saveFile } from "../mail/files";
+import { saveDraft } from "../mail/outbox";
 import { updatePreferences } from "../mail/preferences";
 import { receiveMail } from "../mail/receive";
 import { fakeAgent } from "../test-model";
@@ -440,6 +442,43 @@ describe("many at once", () => {
     expect(await getTable(db, "eve", id, "people_list")).toBeNull();
   }, 20_000);
 
+  it("corrects its drafts instead of leaving old ones, and leaves the person's own alone", async () => {
+    const id = await start("x");
+    const own = await saveDraft(db, "sam", {
+      id: crypto.randomUUID(),
+      mailboxId: "work",
+      to: [maya],
+      cc: [],
+      bcc: [],
+      subject: "Mine",
+      html: "<p>Mine</p>",
+      track: false,
+    });
+    const two = {
+      emails: [
+        { to: maya.address, subject: "A", text: "One" },
+        { to: maya.address, subject: "B", text: "Two" },
+        { to: maya.address, text: "No subject" },
+      ],
+    };
+    const first = model([{ tool: "write_drafts", input: two }]);
+    await workNext(db, { model: first.model, web });
+    expect(first.asked[1]).toContain("it needs a subject");
+    const [a, b] = (await drafts())
+      .filter((d) => d.taskId === id)
+      .sort((x, y) => x.subject.localeCompare(y.subject));
+    await sayToTask(db, "sam", id, { text: "Change A, drop the rest" });
+    const change = {
+      changes: [{ id: short(a?.id ?? ""), text: "Better" }],
+      discard: [short(b?.id ?? ""), short(own?.id ?? "")],
+    };
+    await workNext(db, { model: model([{ tool: "change_drafts", input: change }]).model, web });
+    expect((await drafts()).map((d) => `${d.subject} ${d.html}`).sort()).toEqual([
+      "A <p>Better</p>",
+      "Mine <p>Mine</p>",
+    ]);
+  });
+
   it("never writes to the same person twice in one task", async () => {
     const id = await start("x");
     await workNext(db, { model: model([draftStep(maya.address)]).model, web });
@@ -463,11 +502,16 @@ describe("many at once", () => {
     const batch = { mailboxId: "work", taskId: id, to: [maya] };
     for (let i = 0; i < 3; i++) {
       const threadId = await receiveMail(db, "work", {
-        subject: "Undelivered",
-        from: { name: "Mail", address: "mailer-daemon@googlemail.com" },
+        subject: "x",
+        from: maya,
         to: [],
-        html: "No such address",
+        html: "x",
       });
+      const failed = { address: maya.address, state: "failed" as const, reason: "Gone", at: "" };
+      await db
+        .update(message)
+        .set({ outgoing: true, delivery: [failed], sentAt: new Date(Date.now() + 1000) })
+        .where(eq(message.threadId, threadId));
       await db.insert(outgoing).values({ ...batch, status: "sent", threadId });
     }
     await db
@@ -475,7 +519,7 @@ describe("many at once", () => {
       .values({ ...batch, status: "queued", sendAt: new Date(Date.now() + 1e6) });
     await stopBouncing(db);
     expect((await drafts()).map((d) => d.status).sort()).toEqual(["draft", "sent", "sent", "sent"]);
-    expect((await show(id)).events.at(-1)?.text).toContain("3 addresses do not exist");
+    expect((await show(id)).events.at(-1)?.text).toContain("3 emails could not be delivered");
   });
 });
 

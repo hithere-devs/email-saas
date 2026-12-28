@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { attachment, mailbox, message, thread } from "../db/schema";
 import { env } from "../env";
@@ -162,6 +162,47 @@ async function refreshThread(
   return { id: before.id, newInbound, from: latest.from.address };
 }
 
+/**
+ * Notes on the sent mail who did not get it. Gmail puts the report in the same conversation. Other
+ * servers name the original in the headers. Returns the address to tell the person about.
+ */
+async function noteReport(tx: Tx, box: Mailbox, threadId: string, mail: ParsedMessage) {
+  let told: { address: string; reason: string } | null = null;
+  for (const { address, state, reason } of mail.report) {
+    const ids = mail.references?.split(" ") ?? [];
+    const [sent] = await tx
+      .select({ id: message.id, delivery: message.delivery })
+      .from(message)
+      .innerJoin(thread, eq(thread.id, message.threadId))
+      .where(
+        and(
+          eq(thread.mailboxId, box.id),
+          eq(message.outgoing, true),
+          lte(message.sentAt, mail.sentAt),
+          or(eq(message.threadId, threadId), ids.length ? inArray(message.rfcId, ids) : undefined),
+          // Blind copies are not in the message, so anyone in the same conversation is believed.
+          or(
+            eq(message.threadId, threadId),
+            sql`lower((${message.to} || ${message.cc})::text) like ${`%"${address.replace(/[%_\\]/g, "\\$&")}"%`}`,
+          ),
+        ),
+      )
+      .orderBy(desc(message.sentAt))
+      .limit(1);
+    if (!sent) continue;
+    const others = sent.delivery.filter((d) => d.address !== address);
+    const before = sent.delivery.find((d) => d.address === address);
+    // A late "still trying" does not undo a failure.
+    if (before?.state === "failed" && state === "delayed") continue;
+    await tx
+      .update(message)
+      .set({ delivery: [...others, { address, state, reason, at: mail.sentAt.toISOString() }] })
+      .where(eq(message.id, sent.id));
+    if (state === "failed") told ??= { address, reason };
+  }
+  return told;
+}
+
 /** Saves messages of one conversation. Safe to repeat: known messages only get their labels updated. */
 export async function saveMessages(
   db: Db,
@@ -192,6 +233,7 @@ export async function saveMessages(
     if (!row) throw new Error("The conversation was not saved.");
 
     let added = false;
+    let failure: Awaited<ReturnType<typeof noteReport>> = null;
     for (const mail of usable) {
       const [known] = await tx
         .update(message)
@@ -226,8 +268,25 @@ export async function saveMessages(
         await tx
           .insert(attachment)
           .values(mail.files.map((file) => ({ ...file, messageId: created.id })));
+      if (mail.report.length) failure = (await noteReport(tx, box, row.id, mail)) ?? failure;
     }
-    return refreshThread(tx, box, row, { added, importing, now });
+    const refreshed = await refreshThread(tx, box, row, { added, importing, now });
+    // This needs no reading by a model, and it has to be seen.
+    if (refreshed && failure && !importing)
+      await tx
+        .update(thread)
+        .set({
+          lane: "read",
+          ask: null,
+          notice: `Not delivered to ${failure.address}: ${failure.reason.charAt(0).toLowerCase()}${failure.reason.slice(1)}`,
+          noticeUntil: null,
+          noticeState: "new",
+          summary: `Your email did not reach ${failure.address}. ${failure.reason}.`,
+          sortedBy: "model",
+          preparedAt: now,
+        })
+        .where(eq(thread.id, row.id));
+    return refreshed;
   });
   if (saved?.newInbound && !importing) await applySenderRules(db, saved.id, saved.from);
   return saved?.id ?? null;

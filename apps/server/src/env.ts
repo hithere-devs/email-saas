@@ -12,6 +12,9 @@ const schema = z.object({
   BETTER_AUTH_SECRET: optional,
   PORT: z.preprocess(blank, z.coerce.number().int().default(4000)),
   APP_URL: z.preprocess(blank, z.url().default("http://localhost:3000")),
+  /** Where tracked mail reports back, when this server has no public address: see apps/relay. */
+  TRACKING_URL: optionalUrl,
+  TRACKING_SECRET: optional,
   GOOGLE_CLIENT_ID: optional,
   GOOGLE_CLIENT_SECRET: optional,
   GOOGLE_REDIRECT_URI: optionalUrl,

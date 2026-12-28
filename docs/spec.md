@@ -48,6 +48,22 @@ Agreed 28 December 2026. Two releases, so there is something to test early.
 - Swiping it away, or pressing its button, moves it to a shelf at the side. It stays there until it is removed, or the day after its date has passed.
 - It never pops up again by itself. At most three show at a time.
 
+### Knowing what happened to sent mail
+
+Every email sent from here can be followed: did it arrive, was it opened, was a link clicked, was it answered.
+
+- **Arrived.** No mail system confirms delivery, but servers report failures. A failure report is read, matched to the email and the person it is about, and shown with the reason in plain words. It also comes up as an important notice. Without a report after a few minutes, mail counts as delivered. This works for all sent mail, also without tracking.
+- **Opened.** An invisible picture is asked for when mail is opened. Each time is kept, so the history can be read. Loads by scanners, by Apple Mail and by Gmail in advance are recognized and never counted as opened.
+- **Clicked.** Links lead through the tracking address. A link whose text is itself an address stays as it is, because a mismatch looks like fraud to mail services.
+- **Answered.** The strongest proof, taken from the conversation.
+- **Sent** lists every email with its state, newest first, with filters: not opened, opened, clicked, answered, not delivered. The open conversation shows the whole history.
+- **Being told.** A short message when someone opens or clicks, several at once in one line. It can be turned off.
+- **On or off** in Settings for all new mail, and for each email.
+- **Limits, said openly.** An open is an estimate. In an email to several people it is unknown who opened it. Opening your own copy in Gmail counts too.
+- **What is kept.** Times and counts. Never IP addresses, devices or places.
+
+Mail apps have to reach the tracking address from the internet. An install with a public address uses its own. One on a private computer uses a relay: a tiny service that answers the picture and link requests, keeps the hits for up to 30 days, and is asked for them every half minute. It only ever sees random codes and link targets that this install has signed, so nobody can use it to send people elsewhere.
+
 ## Release 2: the agent
 
 A general agent, not a set of features. Personal bulk email is a test of it, never a special case in the code.

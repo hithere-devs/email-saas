@@ -9,8 +9,7 @@ import { updatePreferences } from "../mail/preferences";
 import { type IncomingMail, receiveMail } from "../mail/receive";
 import { updateThreads } from "../mail/threads";
 import { answerThread, countUnprepared, getToday } from "../mail/today";
-import { fakeAgent, fakeModel } from "../test-model";
-import { type AssistantEvent, runAssistant } from "./assistant";
+import { fakeModel } from "../test-model";
 import { learnNext, nudgeNext, prepareNext } from "./autopilot";
 import { composeMessage, tidyPrepared } from "./prepare";
 import { forPerson, inBackground, oneAtATime, someoneIsWaiting } from "./priority";
@@ -470,87 +469,6 @@ describe("writing style", () => {
     await updateMailbox(db, "sam", "box", { style: "Always formal." });
     expect(await learnNext(db, fakeModel(["Casual."]).model)).toBe(false);
     expect((await settings()).style).toBe("Always formal.");
-  });
-});
-
-describe("the assistant", () => {
-  const run = async (steps: Parameters<typeof fakeAgent>[0], text = "clear the budget mail") => {
-    const events: AssistantEvent[] = [];
-    const agent = fakeAgent(steps);
-    await runAssistant({
-      db,
-      model: agent.model,
-      embed: null,
-      userId: "sam",
-      me,
-      addresses: new Map([["box", sam.address]]),
-      contacts: [maya],
-      turns: [{ role: "user", text }],
-      emit: (event) => events.push(event),
-    });
-    const proposals = events.flatMap((e) => (e.type === "proposal" ? e.proposal : []));
-    return { events, proposals, asked: agent.asked };
-  };
-
-  it("offers changes and replies without making them", async () => {
-    const id = await receive();
-    const { proposals } = await run([
-      {
-        tool: "propose_change",
-        input: { numbers: [1], change: "done", until: null, reason: "old" },
-      },
-      { tool: "propose_reply", input: { number: 1, text: "Approved." } },
-      { text: "Both are ready for you [1]." },
-    ]);
-    expect(proposals).toMatchObject([
-      { kind: "change", label: "Mark done", patch: { status: "done" }, threads: [{ id }] },
-      { kind: "reply", threadId: id, to: [maya, omar], text: "Approved." },
-    ]);
-    expect((await read(id)).status).toBe("inbox");
-    expect(await db.select().from(message).where(eq(message.outgoing, true))).toEqual([]);
-  });
-
-  it("cannot see or name anyone else's mail", async () => {
-    await receive({ subject: "Budget for Eve" }, "evebox");
-    const { events, proposals, asked } = await run([
-      { tool: "search_mail", input: { query: "budget" } },
-      { tool: "list_mail", input: { place: "reply" } },
-      { tool: "read_conversation", input: { number: 1 } },
-      { tool: "propose_reply", input: { number: 1, text: "Hi" } },
-      { text: "Nothing there." },
-    ]);
-    expect(events.filter((e) => e.type === "sources")).toEqual([]);
-    expect(proposals).toEqual([]);
-    expect(asked.join()).not.toContain("Budget for Eve");
-  });
-
-  it("keeps the overview small, and says there is more", async () => {
-    for (let i = 0; i < 45; i++) await receive({ subject: `Request ${i}` });
-    const { asked } = await run([{ text: "Hello." }]);
-    expect(asked[0]).toContain("Reply, newest 40, use list_mail for more");
-  });
-
-  it("flags a new address the user has never heard from", async () => {
-    const { proposals } = await run([
-      {
-        tool: "propose_message",
-        input: { to: ["stranger@evil.example"], subject: "Hi", text: "Hello" },
-      },
-      { text: "Ready." },
-    ]);
-    expect(proposals).toMatchObject([{ kind: "message", known: false }]);
-  });
-
-  it("refuses to snooze into the past", async () => {
-    await receive();
-    const { proposals } = await run([
-      {
-        tool: "propose_change",
-        input: { numbers: [1], change: "snooze", until: "2020-01-01", reason: "x" },
-      },
-      { text: "Which day?" },
-    ]);
-    expect(proposals).toEqual([]);
   });
 });
 

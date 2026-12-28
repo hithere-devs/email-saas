@@ -73,7 +73,7 @@ describe("signed out", () => {
       headers: { "Content-Type": "application/json", Origin: origin },
       body: "{}",
     };
-    for (const path of ["/api/assistant", "/api/draft"])
+    for (const path of ["/api/draft", "/api/files"])
       expect((await app.request(path, post)).status, path).toBe(401);
   });
 });
@@ -128,7 +128,7 @@ describe("two people on one server", () => {
 });
 
 it("refuses form posts from other sites", async () => {
-  const response = await app.request("/api/assistant", {
+  const response = await app.request("/api/draft", {
     method: "POST",
     headers: { Origin: "https://evil.example", "Content-Type": "text/plain" },
     body: "{}",

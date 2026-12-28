@@ -19,6 +19,7 @@ import {
 import { dropUndo, pushUndo, undo } from "@/lib/undo";
 import { press, useKeys } from "@/lib/use-keys";
 import { usePreferences, useUpdatePreferences } from "@/lib/use-preferences";
+import { useSentNews } from "@/lib/use-sent-news";
 import { useAgent, useTaskActions, useTasksForYou } from "@/lib/use-tasks";
 import { Autopilot } from "./autopilot";
 import type { Draft } from "./composer";
@@ -57,6 +58,7 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
   const queryClient = useQueryClient();
   const { place, threadId, section, task, page } = useRoute();
   const preferences = usePreferences();
+  useSentNews();
   const { data: server } = useQuery(
     trpc.server.queryOptions(undefined, { staleTime: Number.POSITIVE_INFINITY }),
   );

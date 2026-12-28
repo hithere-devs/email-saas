@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { fromLocal } from "../ai/clock";
 import type { Db } from "../db";
-import { agentTask, message, outgoing, thread } from "../db/schema";
+import { agentTask, message, outgoing } from "../db/schema";
 import { ownedBy } from "../mail/access";
 import { holdMail, note } from "./tasks";
 import type { Context } from "./tool";
@@ -80,28 +80,25 @@ export async function paceTimes({ db, userId, prefs }: Context, count: number, s
 }
 
 const BOUNCES = 3;
-/** Stops a batch when several addresses do not exist, because that harms the sender's name. */
+/** Stops a batch when several emails could not be delivered, because that harms the sender's name. */
 export async function stopBouncing(db: Db) {
   const batches = await db
-    .selectDistinct({ id: agentTask.id, userId: agentTask.userId, since: agentTask.createdAt })
+    .selectDistinct({ id: agentTask.id, since: agentTask.createdAt })
     .from(outgoing)
     .innerJoin(agentTask, eq(agentTask.id, outgoing.taskId))
     .where(eq(outgoing.status, "queued"));
-  for (const { id, userId, since } of batches) {
-    const sent = db
-      .select({ threadId: outgoing.threadId })
-      .from(outgoing)
-      .where(and(eq(outgoing.taskId, id), eq(outgoing.status, "sent")));
+  for (const { id, since } of batches) {
     const [found] = await db
-      .select({ count: sql<number>`count(distinct ${thread.id})::int` })
+      .select({ count: sql<number>`count(distinct ${message.id})::int` })
       .from(message)
-      .innerJoin(thread, eq(thread.id, message.threadId))
+      .innerJoin(outgoing, eq(outgoing.threadId, message.threadId))
       .where(
         and(
-          ownedBy(db, userId, thread.mailboxId),
-          inArray(thread.id, sent),
+          eq(outgoing.taskId, id),
+          eq(outgoing.status, "sent"),
+          eq(message.outgoing, true),
           gte(message.sentAt, since),
-          sql`${message.from}->>'address' ~* '^(mailer-daemon|postmaster)@'`,
+          sql`"message"."delivery" @> '[{"state":"failed"}]'::jsonb`,
         ),
       );
     if ((found?.count ?? 0) < BOUNCES) continue;
@@ -110,7 +107,7 @@ export async function stopBouncing(db: Db) {
       await note(
         db,
         id,
-        `Sending stopped, because ${found?.count} addresses do not exist. ${held} emails are back in Drafts. Check the list before you go on.`,
+        `Sending stopped, because ${found?.count} emails could not be delivered. ${held} emails are back in Drafts. Check the list before you go on.`,
       );
   }
 }

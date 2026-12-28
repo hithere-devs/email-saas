@@ -11,6 +11,7 @@ import { gmailFor } from "./gmail/connect";
 import { syncNext } from "./gmail/sync";
 import { removeLeftoverFiles } from "./mail/files";
 import { sendDue } from "./mail/outbox";
+import { readRelay } from "./mail/relay";
 import { embedPending } from "./mail/search";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -95,11 +96,17 @@ export function startWorker() {
   const stopTasks = Array.from({ length: tasks }, () =>
     repeat("The agent", () => workNext(getDb()), 1000, 5000),
   );
+  const stopReading = repeat(
+    "Reading the tracking relay",
+    () => readRelay(getDb()),
+    30_000,
+    60_000,
+  );
   return async () => {
     const working = Promise.all(stopTasks.map((stop) => stop()));
     await letGo(getDb());
     await Promise.race([working, new Promise((resolve) => setTimeout(resolve, 2000))]);
-    await Promise.all([stopDelivery(), stopSyncing(), stopWatching()]);
+    await Promise.all([stopDelivery(), stopSyncing(), stopWatching(), stopReading()]);
     // An AI answer can take a minute. Its claim runs out by itself, so there is no need to wait.
     await Promise.race([stopThinking(), new Promise((resolve) => setTimeout(resolve, 2000))]);
   };

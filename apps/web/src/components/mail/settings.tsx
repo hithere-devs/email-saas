@@ -297,11 +297,18 @@ function Sending() {
         </Setting>
       )}
       <SwitchSetting
-        title="Track opens in new messages"
-        text="Shows when a message is opened and which links are clicked. You can still turn it off for a single message. In some countries you have to tell people about it."
+        title="Follow what happens to new messages"
+        text="Shows whether they are opened and which links are clicked. You can still turn it off for a single message. In some countries you have to tell people about it."
         on={preferences.trackByDefault}
         onChange={(trackByDefault) => mutate({ trackByDefault })}
       />
+      <SwitchSetting
+        title="Tell me when someone opens or clicks"
+        text="A short message at the bottom of the screen. The Sent page shows everything either way."
+        on={preferences.tellOpens}
+        onChange={(tellOpens) => mutate({ tellOpens })}
+      />
+      <TrackingWay />
       <Setting
         title="Signatures"
         text="Each mailbox has its own. Open a mailbox to write or change it."
@@ -311,6 +318,30 @@ function Sending() {
         </button>
       </Setting>
     </>
+  );
+}
+
+/** Whether other people's mail apps can report back to this server, and how. */
+function TrackingWay() {
+  const trpc = useTRPC();
+  const { data } = useQuery(trpc.server.queryOptions(undefined, { refetchInterval: 30_000 }));
+  if (!data) return null;
+  const { canTrack, tracking } = data;
+  return (
+    <Setting
+      title="Connection for opens and clicks"
+      text={
+        !canTrack
+          ? "Not connected. This app runs on your own computer, where other people's mail apps can't reach it, so opens and clicks stay unknown. The README explains how to add the small relay that solves this. Failed deliveries and answers are seen without it."
+          : !tracking.relay
+            ? "Connected. This server has a public address."
+            : tracking.problem
+              ? "The relay does not answer right now. It keeps what it sees for 30 days, so nothing is lost."
+              : `Connected through your relay${tracking.readAt ? `, last checked ${recently(tracking.readAt)}` : ""}.`
+      }
+    >
+      {null}
+    </Setting>
   );
 }
 

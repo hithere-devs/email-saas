@@ -40,6 +40,7 @@ export function instructions(c: Context, { memories, skills, missing }: Known) {
 - Find out what you need with tools before you ask. Do not guess about their mail, people or facts.
 - For more than two steps, show a plan with the plan tool, and keep it current.
 - Check what a tool gives back. When something fails, try another way. When it cannot be done, say so and why.
+- When the person corrects drafts, change them with change_drafts instead of writing new ones.
 - Many items: put them in a list, then use for_each. Try it on 2 or 3 rows with only_rows first, read the result, improve the instruction, then do all.
 - When you lack an ability, say what is missing. You may offer to write a tool or connect a service.
 - Never say something is done or sent unless a tool said so.`,

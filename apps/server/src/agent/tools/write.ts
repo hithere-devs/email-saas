@@ -1,11 +1,13 @@
 import { and, eq, inArray, like, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { fromLocal, localTime } from "../../ai/clock";
+import { quote } from "../../ai/prompt";
 import { agentEvent, outgoing, type Person } from "../../db/schema";
 import { ownedBy } from "../../mail/access";
 import { listContacts } from "../../mail/contacts";
 import { htmlToText, signatureHtml, textToHtml } from "../../mail/html";
-import { queueDraft, saveDraft } from "../../mail/outbox";
+import { discardDraft, queueDraft, saveDraft } from "../../mail/outbox";
+import { listSent, sentFilters } from "../../mail/sent";
 import { getThread } from "../../mail/threads";
 import { replyRecipients } from "../../mail/today";
 import { columnName } from "../csv";
@@ -172,6 +174,98 @@ export const writeTools: Toolbox = {
     repeatable: true,
   }),
 
+  change_drafts: agentTool({
+    description:
+      "Correct drafts you wrote, by ID, when the person wants something different. Give only what changes. With discard, throw away drafts of this task that are no longer needed. Never write a second draft for the same email.",
+    input: z.object({
+      changes: z
+        .array(
+          z.object({
+            id: z.string(),
+            subject: z.string().optional(),
+            text: z.string().optional(),
+            to: z.string().optional(),
+          }),
+        )
+        .max(100)
+        .optional(),
+      discard: z.array(z.string()).max(500).optional(),
+    }),
+    label: ({ changes = [], discard = [] }) =>
+      changes.length
+        ? `Correcting ${changes.length} draft${changes.length === 1 ? "" : "s"}`
+        : `Throwing away ${discard.length} draft${discard.length === 1 ? "" : "s"}`,
+    repeatable: true,
+    run: async (c, { changes = [], discard = [] }) => {
+      const names = await people(c);
+      const lines: string[] = [];
+      for (const change of changes) {
+        const [draft] = await findDrafts(c, [change.id]);
+        if (!draft || draft.status === "queued") {
+          lines.push(`${change.id}: there is no such draft`);
+          continue;
+        }
+        const box = c.boxes.find((b) => b.id === draft.mailboxId);
+        const to = change.to && !draft.threadId ? toPeople(change.to, names) : draft.to;
+        const text = change.text === undefined ? null : plainDashes(change.text);
+        if (!to.length || text === "") {
+          lines.push(
+            `${change.id}: not changed, ${to.length ? "the text" : "the address"} is empty`,
+          );
+          continue;
+        }
+        const {
+          taskId: _,
+          status: __,
+          sendAt: ___,
+          claimedAt: ____,
+          error,
+          updatedAt,
+          ...kept
+        } = draft;
+        await saveDraft(c.db, c.userId, {
+          ...kept,
+          to,
+          ...(change.subject && { subject: plainDashes(change.subject) }),
+          ...(text && { html: textToHtml(text) + signatureHtml(box?.signature ?? "") }),
+        });
+        lines.push(`${change.id}: changed`);
+      }
+      // Only its own. What the person wrote stays, whatever the model thinks.
+      const gone = (await findDrafts(c, discard)).filter(
+        (d) => d.taskId === c.task.id && d.status !== "queued",
+      );
+      for (const { id } of gone) await discardDraft(c.db, c.userId, id);
+      if (discard.length) lines.push(`Threw away ${gone.length} of ${discard.length}.`);
+      return lines.join("\n") || "Nothing to change.";
+    },
+  }),
+
+  check_sent: agentTool({
+    description:
+      "See what became of sent mail: delivered or not and why, opened, clicked, answered. Opens are estimates, and only known for tracked mail.",
+    input: z.object({
+      show: z.enum(sentFilters).describe("unopened: tracked mail that nobody opened yet"),
+      this_task: z.boolean().optional().describe("Only mail this task sent"),
+    }),
+    label: () => "Checking what became of sent mail",
+    repeatable: true,
+    run: async (c, { show, this_task }) => {
+      const { mails, nextCursor } = await listSent(c.db, c.userId, {
+        filter: show,
+        mailboxId: c.task.mailboxId ?? undefined,
+        taskId: this_task ? c.task.id : undefined,
+        now: c.now,
+      });
+      const lines = mails.map((m) => {
+        const times = m.opens > 0 ? `, opened ${m.opens} times` : m.tracked ? "" : ", not tracked";
+        const why = m.delivery.map((d) => `${d.address}: ${d.reason}`).join("; ");
+        return `${short(m.threadId)} to ${m.to.map((p) => p.address).join(", ")}, "${quote(m.subject)}", ${localTime(m.sentAt, c.me.timeZone)}: ${m.state}${times}${why ? ` (${why})` : ""}`;
+      });
+      return `${lines.join("\n") || "None."}${nextCursor ? "\nThere are more, older ones." : ""}`;
+    },
+  }),
+
   drafts_from_list: agentTool({
     description:
       "Make one draft for each row of a list, from columns that hold the address, subject and text. Rows that have a draft are skipped. Adds a column draft with the ID.",
@@ -287,6 +381,12 @@ type Email = {
 };
 /** Saves one draft. The ID comes from the call, so repeating it changes the same draft. */
 async function writeOne(c: Context, names: Map<string, string>, email: Email, seed: string) {
+  const made = await compose(c, names, email, seed);
+  if (typeof made !== "string")
+    await c.db.update(outgoing).set({ taskId: c.task.id }).where(eq(outgoing.id, made.id));
+  return made;
+}
+async function compose(c: Context, names: Map<string, string>, email: Email, seed: string) {
   const text = plainDashes(email.text);
   if (!text) return "the text is empty";
   const digest = Buffer.from(
@@ -316,6 +416,7 @@ async function writeOne(c: Context, names: Map<string, string>, email: Email, se
   }
   const to = toPeople(email.to ?? "", names);
   if (!to.length) return "there is no full email address";
+  if (!email.subject?.trim()) return "it needs a subject";
   const wanted = email.from?.toLowerCase();
   const box = wanted
     ? c.boxes.find((b) => [b.label.toLowerCase(), b.address.toLowerCase()].includes(wanted))

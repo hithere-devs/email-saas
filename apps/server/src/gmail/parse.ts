@@ -1,6 +1,8 @@
 import { addressParser, decodeWords } from "postal-mime";
 import type { Person } from "../db/schema";
+import { type Report, readReport } from "../mail/bounce";
 import { htmlToText, textToHtml, tidyText, withoutQuotes } from "../mail/html";
+import { withoutPixels } from "../mail/tracking";
 import type { GmailMessage, GmailPart } from "./client";
 
 export type ParsedFile = {
@@ -27,6 +29,8 @@ export type ParsedMessage = {
   rfcId: string | null;
   references: string | null;
   files: ParsedFile[];
+  /** Set when a mail server reports that something did not arrive. */
+  report: Report[];
 };
 
 /** Postgres cannot store this character, and some mail contains it. */
@@ -84,13 +88,26 @@ export function parseMessage(message: GmailMessage): ParsedMessage {
   const top = message.payload;
   const bodies: { html: string[]; text: string[] } = { html: [], text: [] };
   const files: ParsedFile[] = [];
-  let automated = sentByProgram(top);
+  let automated =
+    sentByProgram(top) || /^mailer-daemon@/i.test(people(header(top, "from"))[0]?.address ?? "");
+  const isReport = /report-type="?delivery-status/i.test(header(top, "content-type"));
+  const fields: string[] = [];
 
   const visit = (part: GmailPart) => {
     const type = (part.mimeType ?? "").toLowerCase();
     const contentId = header(part, "content-id").replace(/^<|>$/g, "") || null;
     const attached = /^attachment/i.test(header(part, "content-disposition"));
     automated ||= fromCalendar(part, type);
+    if (type === "message/delivery-status") {
+      // Gmail gives the lines of this part as text, or as the headers of the parts below it.
+      const collect = (inner: GmailPart) => {
+        fields.push((inner.headers ?? []).map((h) => `${h.name}: ${h.value}`).join("\n"));
+        if (inner.body?.data) fields.push(decodeBody(inner));
+        for (const child of inner.parts ?? []) collect(child);
+      };
+      collect(part);
+      return;
+    }
     if (part.filename || part.body?.attachmentId) {
       files.push({
         name: clean(decodeWords(part.filename || contentId || "Attachment")).slice(0, 255),
@@ -111,7 +128,7 @@ export function parseMessage(message: GmailMessage): ParsedMessage {
   if (top) visit(top);
 
   const plain = clean(bodies.text.join("\n\n"));
-  const html = clean(bodies.html.join("")) || textToHtml(plain);
+  const html = withoutPixels(clean(bodies.html.join(""))) || textToHtml(plain);
   const readable = withoutQuotes(htmlToText(html)) || withoutQuotes(tidyText(plain));
   const ids = `${header(top, "references")} ${header(top, "in-reply-to")}`.match(/<[^<>\s]+>/g);
   const sentAt = new Date(Number(message.internalDate) || Date.parse(header(top, "date")) || 0);
@@ -135,6 +152,14 @@ export function parseMessage(message: GmailMessage): ParsedMessage {
     rfcId: header(top, "message-id").match(/<[^<>\s]+>/)?.[0] ?? null,
     references: ids ? [...new Set(ids)].slice(-30).join(" ") : null,
     files,
+    report:
+      isReport || header(top, "x-failed-recipients")
+        ? readReport({
+            fields: fields.join("\n\n"),
+            text: readable.slice(0, 4000),
+            named: header(top, "x-failed-recipients"),
+          })
+        : [],
   };
 }
 
