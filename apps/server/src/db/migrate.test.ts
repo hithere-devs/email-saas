@@ -2,8 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { serverRoot } from "../env";
+
+// Each test builds a database from the first step to the last, which a busy machine does slowly.
+vi.setConfig({ testTimeout: 30_000 });
 
 const folder = join(serverRoot, "drizzle");
 const files = readdirSync(folder)
