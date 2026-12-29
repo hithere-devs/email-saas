@@ -17,7 +17,16 @@ import { listFiles } from "./files";
 import { trackingFor } from "./tracking";
 
 export const laneViews = ["reply", "waiting", "read", "rest"] as const;
-export const threadViews = [...laneViews, "snoozed", "starred", "sent", "done", "trash"] as const;
+export const threadViews = [
+  ...laneViews,
+  "snoozed",
+  "starred",
+  "sent",
+  "done",
+  "spam",
+  "held",
+  "trash",
+] as const;
 export type ThreadView = (typeof threadViews)[number];
 
 const PAGE = 50;
@@ -28,8 +37,10 @@ function inPlace(view: ThreadView, userId: string): SQL | undefined {
   if (isLane(view)) return and(eq(thread.status, "inbox"), eq(thread.lane, view), awake());
   if (view === "snoozed")
     return and(eq(thread.status, "inbox"), gt(thread.snoozedUntil, new Date()));
-  if (view === "starred") return and(starredFor(userId), sql`${thread.status} <> 'trash'`);
-  if (view === "sent") return and(eq(thread.hasOutgoing, true), sql`${thread.status} <> 'trash'`);
+  if (view === "starred")
+    return and(starredFor(userId), sql`${thread.status} not in ('trash', 'spam')`);
+  if (view === "sent")
+    return and(eq(thread.hasOutgoing, true), sql`${thread.status} not in ('trash', 'spam')`);
   return eq(thread.status, view);
 }
 
@@ -130,6 +141,35 @@ export async function countThreads(db: Db, userId: string, mailboxId?: string) {
   return counts;
 }
 
+/** What is in the smaller folders, so the menu only shows the ones that hold something. */
+export async function countFolders(db: Db, userId: string, mailboxId?: string) {
+  const here = inView(db, userId, mailboxId, thread.mailboxId);
+  const count = async (where: SQL | undefined) => {
+    const [row] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(thread)
+      .where(and(here, where));
+    return row?.n ?? 0;
+  };
+  const [snoozed, spam, held, drafts] = await Promise.all([
+    count(inPlace("snoozed", userId)),
+    count(eq(thread.status, "spam")),
+    count(eq(thread.status, "held")),
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(outgoing)
+      .where(
+        and(
+          inView(db, userId, mailboxId, outgoing.mailboxId),
+          writtenBy(db, userId),
+          inArray(outgoing.status, ["draft", "held", "queued", "failed"]),
+        ),
+      )
+      .then(([row]) => row?.n ?? 0),
+  ]);
+  return { snoozed, spam, held, drafts };
+}
+
 /** Points pictures that came with the message at this server. */
 function showInlinePictures(html: string, files: { id: string; contentId: string | null }[]) {
   if (!/cid:/i.test(html)) return html;
@@ -163,6 +203,8 @@ export async function getThread(db: Db, userId: string, id: string) {
       cc: message.cc,
       sentAt: message.sentAt,
       outgoing: message.outgoing,
+      /** Written by itself, because someone was away. */
+      away: message.away,
       /** Who did not get it, and why. */
       delivery: message.delivery,
       html: message.html,

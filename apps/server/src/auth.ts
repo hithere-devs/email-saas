@@ -1,10 +1,15 @@
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
 import { anonymous } from "better-auth/plugins/anonymous";
+import { jwt } from "better-auth/plugins/jwt";
 import { getDb } from "./db";
 import * as schema from "./db/schema";
 import { authSecret, env, googleEnabled, microsoftEnabled, sampleMailboxEnabled } from "./env";
+import { appScopes, appsAddress, appsPossible } from "./features/apps/address";
 import { claimInvite, joinWith } from "./features/team/door";
 
 /** Read, label, trash and send. It does not allow deleting mail for good. */
@@ -80,10 +85,37 @@ function createAuth() {
         },
       },
     },
-    // Sample mailbox visitors get a throwaway account. See worker.ts for cleanup.
-    plugins: sampleMailboxEnabled()
-      ? [anonymous({ generateName: () => "Sam Rivera", disableDeleteAnonymousUser: true })]
-      : [],
+    // Would hand out tokens to anyone who is signed in. Only apps that asked properly get one.
+    disabledPaths: ["/token"],
+    plugins: [
+      // Sample mailbox visitors get a throwaway account. See worker.ts for cleanup.
+      ...(sampleMailboxEnabled()
+        ? [anonymous({ generateName: () => "Sam Rivera", disableDeleteAnonymousUser: true })]
+        : []),
+      ...(appsPossible()
+        ? [
+            jwt({ disableSettingJwtHeader: true }),
+            mcp({
+              loginPage: "/sign-in",
+              consentPage: "/allow",
+              resource: appsAddress(),
+              scopes: ["openid", "profile", "offline_access", ...appScopes],
+              // Apps introduce themselves with an address, or the older way, by registering.
+              allowDynamicClientRegistration: true,
+              allowUnauthenticatedClientRegistration: true,
+              clientRegistrationDefaultScopes: ["offline_access", ...appScopes],
+              clientRegistrationAllowedScopes: [
+                "openid",
+                "profile",
+                "offline_access",
+                ...appScopes,
+              ],
+              clientRegistrationDefaultApplicationType: "infer",
+            }),
+            cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+          ]
+        : []),
+    ],
   });
 }
 

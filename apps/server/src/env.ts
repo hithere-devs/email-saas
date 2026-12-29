@@ -41,6 +41,10 @@ const schema = z.object({
   EMBEDDING_MODEL: optional,
   EMBEDDING_BASE_URL: optionalUrl,
   EMBEDDING_API_KEY: optional,
+  /** Turns speech into text: a service with OpenAI's address for that, such as Whisper. */
+  SPEECH_BASE_URL: optionalUrl,
+  SPEECH_MODEL: optional,
+  SPEECH_API_KEY: optional,
   SAMPLE_MAILBOX: optional,
   /** "off" makes a server private: the first person can join, and after that nobody. */
   SIGN_UPS: optional,

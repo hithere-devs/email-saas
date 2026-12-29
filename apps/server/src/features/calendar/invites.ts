@@ -1,4 +1,17 @@
-import { and, asc, desc, eq, gt, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  ilike,
+  inArray,
+  isNull,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Db } from "../../db";
 import {
   attachment,
@@ -722,7 +735,7 @@ export async function waitingForAnswer(db: Db, userId: string, now = new Date())
         isNull(calendarMail.answer),
         isNull(calendarMail.ignored),
         eq(message.outgoing, false),
-        ne(thread.status, "trash"),
+        notInArray(thread.status, ["trash", "spam"]),
         gt(message.sentAt, new Date(now.getTime() - BACK)),
       ),
     )

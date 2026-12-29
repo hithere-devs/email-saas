@@ -78,7 +78,7 @@ const send = async (draft: Partial<Parameters<typeof saveDraft>[2]> = {}) => {
 };
 
 describe("Outlook", () => {
-  it("brings in every folder with its state, newest first, and leaves junk and drafts alone", async () => {
+  it("brings in every folder with its state, newest first, knows junk, and leaves drafts alone", async () => {
     for (let i = 0; i < 5; i++) outlook.deliver({ subject: `New ${i}` });
     outlook.deliver({ subject: "Seen", read: true, flagged: true });
     outlook.deliver({ subject: "Filed", read: true, folder: "f-acme" });
@@ -89,7 +89,8 @@ describe("Outlook", () => {
     await connect();
     await sync();
     const all = await threads();
-    expect(all).toHaveLength(8);
+    expect(all).toHaveLength(9);
+    expect(await one("Junk")).toMatchObject({ status: "spam", unread: false });
     expect(await one("New 0")).toMatchObject({ status: "inbox", unread: true });
     expect(await one("Seen")).toMatchObject({ status: "inbox", unread: false, starred: true });
     expect(await one("Filed")).toMatchObject({ status: "done" });

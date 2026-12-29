@@ -24,8 +24,8 @@ export type Place = typeof mailPlace.$inferSelect;
 export type NewPlace = Pick<Place, "uid" | "key" | "unread" | "starred" | "receivedAt">;
 
 const MAIN: FolderRole[] = ["inbox", "sent", "archive", "trash", "all"];
-/** Never brought in: junk is junk, and drafts are not mail yet. */
-const NEVER: FolderRole[] = ["junk", "drafts", "gone"];
+/** Never brought in: drafts are not mail yet. */
+const NEVER: FolderRole[] = ["drafts", "skip", "gone"];
 /** Mail that left one folder gets this long to turn up in another before it counts as deleted. */
 const GRACE_MINUTES = 3;
 
@@ -38,12 +38,12 @@ export function isWatched(
   hasAll: boolean,
 ) {
   if (NEVER.includes(folder.role)) return false;
-  if (isMain(folder.role)) return true;
+  if (isMain(folder.role) || folder.role === "junk") return true;
   if (mode === "chosen") return folder.watched ?? false;
   return mode === "all" && !hasAll;
 }
 
-const order: FolderRole[] = ["inbox", "sent", "archive", "all", "other", "trash"];
+const order: FolderRole[] = ["inbox", "sent", "archive", "all", "other", "trash", "junk"];
 export async function listFolders(db: Db, mailboxId: string) {
   const rows = await db
     .select()
@@ -248,6 +248,7 @@ export function labelsFor(
     ...(outgoing || has("sent") ? ["SENT"] : []),
     // A copy that was thrown away does not count while another one is kept.
     ...(places.every((p) => p.role === "trash") ? ["TRASH"] : []),
+    ...(has("junk") && !has("inbox") ? ["SPAM"] : []),
     ...(places.every((p) => p.unread) ? ["UNREAD"] : []),
     ...(places.some((p) => p.starred) ? ["STARRED"] : []),
   ];
@@ -323,13 +324,13 @@ export async function settle(
       } else if (overdue.has(key)) {
         done.push(...left.map((p) => p.place.id));
         if (!mail) continue;
-        const thrownAway = left.some((p) => p.role === "trash");
+        const thrownAway = left.some((p) => p.role === "trash" || p.role === "junk");
         const kept =
           !thrownAway &&
           (whereabouts ? (await whereabouts(key)) === "kept" : await hasUnwatched(db, box.id));
         if (!kept) removed.push(mail);
         else {
-          const labels = mail.labels.filter((label) => label !== "INBOX" && label !== "TRASH");
+          const labels = mail.labels.filter((label) => !["INBOX", "TRASH", "SPAM"].includes(label));
           if (!same(labels, mail.labels)) changed.push({ ...mail, labels });
         }
       }

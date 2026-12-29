@@ -1,12 +1,16 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { type router, userProcedure } from "../api/trpc";
+import { appsRoutes } from "./apps/routes";
+import { awayRoutes } from "./away/routes";
 import { calendarRoutes } from "./calendar/routes";
 import { documentsRoutes } from "./documents/routes";
 import { followupsRoutes } from "./followups/routes";
 import { healthRoutes } from "./health/routes";
 import { peopleRoutes } from "./people/routes";
 import { phoneRoutes } from "./phone/routes";
+import { promisesRoutes } from "./promises/routes";
+import { screenerRoutes } from "./screener/routes";
 import { servicesRoutes } from "./services/routes";
 import { featureNames, getFeatures, SettingProblem, updateFeature } from "./settings";
 import { teamRoutes } from "./team/routes";
@@ -41,4 +45,8 @@ export const featureRoutes = {
   phone: phoneRoutes,
   services: servicesRoutes,
   team: teamRoutes,
+  promises: promisesRoutes,
+  screener: screenerRoutes,
+  away: awayRoutes,
+  apps: appsRoutes,
 } satisfies Parameters<typeof router>[0];

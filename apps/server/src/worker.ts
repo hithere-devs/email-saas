@@ -2,7 +2,9 @@ import { and, eq, lt } from "drizzle-orm";
 import { stopBouncing } from "./agent/pace";
 import { workNext } from "./agent/run";
 import { letGo } from "./agent/tasks";
+import { startOnMail } from "./agent/triggers";
 import { learnNext, nudgeNext, prepareNext } from "./ai/autopilot";
+import { forgetEdits, learnFromEdits } from "./ai/lessons";
 import { agentAtOnce, chatModel, embedder } from "./ai/model";
 import { inBackground, someoneIsWaiting } from "./ai/priority";
 import { getDb } from "./db";
@@ -11,6 +13,7 @@ import { featureJobs } from "./features/jobs";
 import { gmailFor } from "./gmail/connect";
 import { syncNext } from "./gmail/sync";
 import { removeLeftoverFiles } from "./mail/files";
+import { countAfterLeaving, leaveNext } from "./mail/newsletters";
 import { sendDue } from "./mail/outbox";
 import { readRelay } from "./mail/relay";
 import { embedPending } from "./mail/search";
@@ -38,12 +41,18 @@ async function think() {
       if (await nudgeNext(db, model, { signal })) return true;
       const embed = embedder();
       if (embed && (await embedPending(db, embed))) return true;
+      if (model && (await learnFromEdits(db, model, signal))) return true;
       return model ? await learnNext(db, model, { signal }) : false;
     } catch (error) {
       if (signal.aborted) return false;
       throw error;
     }
   });
+}
+
+async function tidy() {
+  await countAfterLeaving(getDb());
+  await forgetEdits(getDb());
 }
 
 /** Exchanges changes with Gmail. A few mailboxes at a time, so one large import blocks nobody. */
@@ -97,6 +106,14 @@ export function startWorker() {
   const stopTasks = Array.from({ length: tasks }, () =>
     repeat("The agent", () => workNext(getDb()), 1000, 5000),
   );
+  const stopStarting = repeat(
+    "Starting tasks on new mail",
+    () => startOnMail(getDb(), chatModel()),
+    2000,
+    15_000,
+  );
+  const stopLeaving = repeat("Leaving newsletters", () => leaveNext(getDb()), 5000, 30_000);
+  const stopTidying = repeat("Tidying up", tidy, 3_600_000, 3_600_000);
   const stopReading = repeat(
     "Reading the tracking relay",
     () => readRelay(getDb()),
@@ -110,9 +127,20 @@ export function startWorker() {
     const working = Promise.all(stopTasks.map((stop) => stop()));
     await letGo(getDb());
     await Promise.race([working, new Promise((resolve) => setTimeout(resolve, 2000))]);
-    await Promise.all([stopDelivery(), stopSyncing(), stopWatching(), stopReading()]);
+    await Promise.all([
+      stopDelivery(),
+      stopSyncing(),
+      stopWatching(),
+      stopReading(),
+      stopLeaving(),
+      stopTidying(),
+    ]);
     // An AI answer can take a minute. Its claim runs out by itself, so there is no need to wait.
-    const slow = Promise.all([stopThinking(), ...stopFeatures.map((stop) => stop())]);
+    const slow = Promise.all([
+      stopThinking(),
+      stopStarting(),
+      ...stopFeatures.map((stop) => stop()),
+    ]);
     await Promise.race([slow, new Promise((resolve) => setTimeout(resolve, 2000))]);
   };
 }

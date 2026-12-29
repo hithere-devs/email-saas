@@ -4,6 +4,7 @@ import { calendar } from "../../ai/clock";
 import { forPerson } from "../../ai/priority";
 import { clip } from "../../ai/prompt";
 import type { Row } from "../../db/schema";
+import { madeUpLinks } from "../outside";
 import { agentTool, type Context, type Toolbox, ToolProblem } from "../tool";
 import { PageProblem } from "../web";
 
@@ -96,6 +97,7 @@ ${calendar(c.now, c.me.timeZone)}`,
         )}\n\nBefore you finish, check each sentence: is it in what you were given or read? Take out anything about ${c.me.name}, their work or their team that nobody told you, such as that they use it, know it or were helped by it.`,
     }),
   );
+  await c.spend(result.totalUsage.totalTokens ?? 0);
   // Some models write the answer as text instead of calling the tool.
   answer ??= fromText(result.text, names);
   if (!answer) throw new ToolProblem("The helper gave no usable answer.");
@@ -121,6 +123,12 @@ export const webTools: Toolbox = {
       "Find something out on the web. A helper searches, reads pages and reports back with sources. It cannot see the mail or this conversation, so put everything it needs in the question, and nothing private it does not need.",
     input: z.object({ question: z.string().min(5) }),
     label: ({ question }) => `Looking up: ${question.replace(/\s+/g, " ").slice(0, 100)}`,
+    unsure: async (c, { question }) => (await madeUpLinks(c, question)).length > 0,
+    preview: async (c, { question }) => ({
+      question,
+      note: "The agent put together this web address itself after reading text by others. Opening it could tell that site something private.",
+      addresses: await madeUpLinks(c, question),
+    }),
     repeatable: true,
     run: async (c, { question }) => {
       const { values, sources } = await helper(c, {

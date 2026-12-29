@@ -13,6 +13,8 @@ import {
 } from "../agent/tasks";
 import { ToolProblem } from "../agent/tool";
 import { MAX_ROWS, visible } from "../agent/tools/lists";
+import { listTriggers, removeTrigger, saveTrigger, switchTrigger } from "../agent/triggers";
+import { undoTask } from "../agent/undo";
 import { canSearchWeb } from "../agent/web";
 import { agentModel } from "../ai/model";
 import { agentConnection, agentMemory, agentSkill, agentTool } from "../db/schema";
@@ -84,6 +86,14 @@ export const agentRoutes = {
         yes: z.boolean(),
         note: z.string().trim().max(4000).optional(),
         secret: z.string().trim().max(4000).optional(),
+        /** For a whole plan: smaller numbers, or people who get nothing. Never more. */
+        limits: z
+          .object({
+            send: z.number().int().min(0).optional(),
+            trash: z.number().int().min(0).optional(),
+            without: z.array(z.string()).max(1000).optional(),
+          })
+          .optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -98,10 +108,47 @@ export const agentRoutes = {
     if (!stopped) throw missing("task");
     return stopped;
   }),
+  /** Takes back everything it did, as far as that is possible. The task itself stays. */
+  undoTask: userProcedure.input(byId).mutation(async ({ ctx, input }) => {
+    const undone = await undoTask(ctx.db, ctx.user.id, input.id);
+    if (!undone) throw missing("task");
+    return undone;
+  }),
   removeTask: userProcedure.input(byId).mutation(async ({ ctx, input }) => {
     await stopTask(ctx.db, ctx.user.id, input.id);
     if (!(await removeTask(ctx.db, ctx.user.id, input.id))) throw missing("task");
     return { id: input.id };
+  }),
+
+  /** Tasks that start by themselves when a certain email arrives. */
+  triggers: userProcedure.query(({ ctx }) => listTriggers(ctx.db, ctx.user.id)),
+  saveTrigger: userProcedure
+    .input(
+      z.object({
+        id: z.string().optional(),
+        task: z.string().trim().min(5).max(4000),
+        fromAddress: z.string().trim().max(320).optional(),
+        words: z.string().trim().max(200).optional(),
+        condition: z.string().trim().max(300).optional(),
+        mailboxId: z.string().nullish(),
+      }),
+    )
+    .mutation(async ({ ctx, input: { id, ...values } }) => {
+      const saved = await saveTrigger(ctx.db, ctx.user.id, values, id).catch(explain);
+      if (!saved) throw missing(id ? "task" : "mailbox");
+      return { id: saved.id };
+    }),
+  switchTrigger: userProcedure
+    .input(byId.extend({ enabled: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const saved = await switchTrigger(ctx.db, ctx.user.id, input.id, input.enabled);
+      if (!saved) throw missing("task");
+      return saved;
+    }),
+  removeTrigger: userProcedure.input(byId).mutation(async ({ ctx, input }) => {
+    const gone = await removeTrigger(ctx.db, ctx.user.id, input.id);
+    if (!gone) throw missing("task");
+    return gone;
   }),
 
   /** The rows of a list the agent made, for the person to look through. */

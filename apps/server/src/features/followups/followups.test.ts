@@ -615,6 +615,6 @@ describe("the agent", () => {
   it("has none of these tools while the feature is off", async () => {
     await startTask(db, "sam", { text: "Stop all" });
     const asked = await work([{ tool: "stop_follow_ups", input: { all: true } }, { text: "Ok." }]);
-    expect(asked[1]).toContain("unavailable tool 'stop_follow_ups'");
+    expect(asked[1]).toContain("no tool called stop_follow_ups");
   });
 });

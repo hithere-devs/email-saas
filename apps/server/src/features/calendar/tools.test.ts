@@ -136,7 +136,7 @@ it("finds free time around what others cannot, and moves only one time of a seri
 it("is not offered while the feature is off", async () => {
   await updateFeature(db, "u", "calendar", { on: false });
   const task = await run([{ tool: "read_calendar", input: {} }, { text: "I can't." }]);
-  expect(task.last()).toContain("unavailable tool 'read_calendar'");
+  expect(task.last()).toContain("no tool called read_calendar");
 });
 
 it("gives real free times to the model that prepares answers, and remembers which it used", async () => {

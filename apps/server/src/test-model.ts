@@ -35,10 +35,22 @@ export function fakeModel(answers: (unknown | (() => unknown | Promise<unknown>)
 type Step = { text: string } | { tool: string; input: unknown };
 
 /** A stand-in model that streams one step per turn: a tool call or some text. */
-export function fakeAgent(steps: Step[]) {
+export function fakeAgent(steps: Step[], problems: (email: string) => object[] = () => []) {
   const asked: string[] = [];
   let turn = 0;
   const model = new MockLanguageModelV4({
+    // The second reader, who finds nothing wrong unless a test says so.
+    doGenerate: async (options) => ({
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({ problems: problems(JSON.stringify(options.prompt.at(-1))) }),
+        },
+      ],
+      finishReason: { unified: "stop", raw: undefined },
+      usage,
+      warnings: [],
+    }),
     doStream: async (options) => {
       asked.push(JSON.stringify(options.prompt));
       const step = steps[turn++] ?? { text: "Ready." };

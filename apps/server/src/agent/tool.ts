@@ -26,6 +26,8 @@ export type Context = {
   atOnce: number;
   now: Date;
   signal: AbortSignal;
+  /** Counts what helpers and readers used, so the limit of the task holds for them as well. */
+  spend: (tokens: number) => Promise<void>;
 };
 type Call = { id: string; progress: (done: number, total: number) => Promise<void> };
 
@@ -44,10 +46,14 @@ export type AgentTool<I = unknown> = {
   asks?: "always" | "sending" | "change";
   /** What the person sees before they decide. */
   preview?: (context: Context, input: I) => Promise<unknown>;
+  /** Looks for mistakes first. What it returns goes back to the model instead of running it. */
+  check?: (context: Context, input: I) => Promise<string | null>;
   /** For "sending": this use reaches nobody else, so it only counts as a change. */
   quiet?: (context: Context, input: I) => Promise<boolean>;
-  /** Asks after all, although the person chose never to be asked. */
+  /** Asks after all, whatever the person chose and whatever they agreed to. */
   unsure?: (context: Context, input: I) => Promise<boolean>;
+  /** The person already said yes to this, in this task. */
+  agreed?: (context: Context, input: I) => Promise<boolean>;
   /** Running it again after a restart does no harm. */
   repeatable?: boolean;
   /** The answer comes from the person, and not from running anything. */
@@ -66,9 +72,12 @@ export async function needsYes(
   input: unknown,
 ): Promise<boolean> {
   if (tool.answered || tool.asks === "always") return true;
+  if (await tool.unsure?.(context, input)) return true;
+  if (await tool.agreed?.(context, input)) return false;
   if (asks === "always") return Boolean(tool.asks);
   if (tool.asks !== "sending" || (await tool.quiet?.(context, input))) return false;
-  return asks === "sending" || Boolean(await tool.unsure?.(context, input));
+  // Once it has read something by a stranger, nothing leaves unseen. See outside.ts.
+  return asks === "sending" || context.task.outside;
 }
 
 /** IDs are long, and models copy short ones more reliably. */

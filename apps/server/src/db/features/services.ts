@@ -52,6 +52,8 @@ export type FolderRole =
   /** Holds a copy of everything, like All Mail. */
   | "all"
   | "other"
+  /** Folders inside the trash. */
+  | "skip"
   /** No longer there. Kept until its mail has been accounted for. */
   | "gone";
 

@@ -25,7 +25,7 @@ export type SearchHit = {
 function filters(query: MailQuery, userId: string): (SQL | undefined)[] {
   const like = (value: string) => `%${value.replace(/[\\%_]/g, "\\$&")}%`;
   return [
-    sql`${thread.status} <> 'trash'`,
+    sql`${thread.status} not in ('trash', 'spam')`,
     query.from ? ilike(sql`${message.from}::text`, like(query.from)) : undefined,
     query.to ? ilike(sql`${message.to}::text`, like(query.to)) : undefined,
     query.label ? sql`${query.label} = any(${thread.labels})` : undefined,
@@ -157,7 +157,8 @@ export async function embedPending(db: Db, embed: Embedder, batch = 32) {
   const pending = await db
     .select({ id: message.id, subject: message.subject, text: message.text })
     .from(message)
-    .where(isNull(message.embedding))
+    .innerJoin(thread, eq(thread.id, message.threadId))
+    .where(and(isNull(message.embedding), sql`${thread.status} <> 'spam'`))
     .limit(batch);
   if (!pending.length) return 0;
   const vectors = await embed(pending.map((m) => `${m.subject}\n\n${m.text}`.slice(0, 6000)));

@@ -8,7 +8,7 @@ import { compileRule, composeMessage, matchRule, RuleProblem } from "../ai/prepa
 import { forPerson } from "../ai/priority";
 import { signUpsOpen } from "../auth";
 import { mailbox, mailboxColors, mailConnection, rule, thread } from "../db/schema";
-import { googleEnabled, sampleMailboxEnabled } from "../env";
+import { env, googleEnabled, sampleMailboxEnabled } from "../env";
 import { featureRoutes } from "../features/routes";
 import { forgetAccess } from "../features/services/connect";
 import { GmailError } from "../gmail/client";
@@ -25,6 +25,7 @@ import {
 import { listContacts } from "../mail/contacts";
 import { removeFile } from "../mail/files";
 import { setNotice } from "../mail/notices";
+import { keepMore } from "../mail/older";
 import {
   cancelQueued,
   discardDraft,
@@ -42,6 +43,7 @@ import { receiveSample } from "../mail/sample-new";
 import { searchMail } from "../mail/search";
 import { countSent, listSent, sentFilters } from "../mail/sent";
 import {
+  countFolders,
   countThreads,
   getThread,
   listThreads,
@@ -52,6 +54,7 @@ import {
 import { answerThread, countUnprepared, getToday } from "../mail/today";
 import { canTrack, latestNews, trackingNews } from "../mail/tracking";
 import { agentRoutes } from "./agent";
+import { basicRoutes } from "./basics";
 import { missing, publicProcedure, router, userProcedure } from "./trpc";
 
 const person = z.object({ name: z.string().max(200), address: z.email() });
@@ -83,6 +86,7 @@ function modelFailed(cause: unknown) {
 
 export const appRouter = router({
   ...agentRoutes,
+  ...basicRoutes,
   ...featureRoutes,
 
   /** What a visitor may know before signing in. */
@@ -122,6 +126,8 @@ export const appRouter = router({
       color: box.color,
       inCombined: box.inCombined,
       archiveOnDone: box.archiveOnDone,
+      /** Days of older mail that are kept here. 0 means all of it. */
+      importDays: box.importDays ?? env().IMPORT_DAYS,
       autopilotOn: box.autopilotOn,
       followUpDays: box.followUpDays,
       // What the owner wrote about themselves is only for those who look after the mailbox.
@@ -186,6 +192,7 @@ export const appRouter = router({
           style: z.string().max(2000),
           about: z.string().max(2000),
           signature: z.string().max(1000),
+          importDays: z.union([z.literal(0), z.literal(90), z.literal(365), z.literal(1095)]),
         })
         .partial()
         .extend({ id: z.string() }),
@@ -193,6 +200,10 @@ export const appRouter = router({
     .mutation(async ({ ctx, input: { id, ...patch } }) => {
       if (!Object.keys(patch).length || !(await updateMailbox(ctx.db, ctx.user.id, id, patch)))
         throw missing("mailbox");
+      if (patch.importDays !== undefined) {
+        const box = await findMailbox(ctx.db, ctx.user.id, id, "manage");
+        if (box) await keepMore(ctx.db, box);
+      }
       return { id };
     }),
 
@@ -214,6 +225,9 @@ export const appRouter = router({
           sendFromHour: z.number().int().min(0).max(23),
           sendToHour: z.number().int().min(1).max(24),
           sendWeekends: z.boolean(),
+          agentChecks: z.boolean(),
+          agentTokens: z.number().int().min(0).max(100_000_000),
+          learnEdits: z.boolean(),
         })
         .partial()
         .refine((patch) => Object.keys(patch).length > 0)
@@ -248,6 +262,10 @@ export const appRouter = router({
     .input(view.optional())
     .query(({ ctx, input }) => countThreads(ctx.db, ctx.user.id, input?.mailboxId)),
 
+  folders: userProcedure
+    .input(view.optional())
+    .query(({ ctx, input }) => countFolders(ctx.db, ctx.user.id, input?.mailboxId)),
+
   threads: userProcedure
     .input(
       view.extend({
@@ -269,7 +287,7 @@ export const appRouter = router({
         ids: z.array(z.string()).min(1).max(200),
         patch: z
           .object({
-            status: z.enum(["inbox", "done", "trash"]),
+            status: z.enum(["inbox", "done", "trash", "spam"]),
             unread: z.boolean(),
             starred: z.boolean(),
             snoozedUntil: z.date().nullable(),
@@ -321,6 +339,8 @@ export const appRouter = router({
         text: z.string().trim().min(1).max(50_000),
         track: z.boolean().optional(),
         fileIds: z.array(z.string()).max(20).optional(),
+        /** What the AI had written, when the person changed it. */
+        written: z.string().max(50_000).optional(),
         sendAt: sendTime.optional(),
         /** What happens when nobody answers. Left out, the settings decide. */
         followUp: z
@@ -517,6 +537,7 @@ export const appRouter = router({
         html: z.string().max(500_000),
         track: z.boolean(),
         fileIds: z.array(z.string()).max(20).default([]),
+        written: z.string().max(50_000).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {

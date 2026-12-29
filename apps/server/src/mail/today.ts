@@ -14,6 +14,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { closest } from "../ai/lessons";
 import type { Db } from "../db";
 import { mailbox, message, type Person, teamCase, teamShare, thread } from "../db/schema";
 import { hasPlan } from "../features/followups/runs";
@@ -211,17 +212,19 @@ export async function answerThread(
     fileIds = [],
     sendAt,
     followUp,
+    written,
   }: {
     threadId: string;
     text: string;
     track?: boolean;
     fileIds?: string[];
     sendAt?: Date;
+    written?: string;
     followUp?: Parameters<typeof chooseFor>[3];
   },
 ) {
   const [found] = await db
-    .select({ subject: thread.subject, mailboxId: thread.mailboxId })
+    .select({ subject: thread.subject, mailboxId: thread.mailboxId, choices: thread.choices })
     .from(thread)
     .where(and(eq(thread.id, threadId), may(userId, "answer", thread.mailboxId)));
   const box = found && (await findMailbox(db, userId, found.mailboxId, "answer"));
@@ -230,6 +233,7 @@ export async function answerThread(
   const { to, cc } = replyRecipients(last, box.address);
   if (!to.length) return null;
   const id = crypto.randomUUID();
+  const ready = found.choices.map((c) => c.text);
   const saved = await saveDraft(db, userId, {
     id,
     mailboxId: found.mailboxId,
@@ -241,6 +245,7 @@ export async function answerThread(
     html: textToHtml(text) + signatureHtml(box.signature),
     track,
     fileIds,
+    written: written ?? closest(ready, text) ?? undefined,
   });
   if (!saved) return null;
   if (followUp) await chooseFor(db, userId, id, followUp);

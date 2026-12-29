@@ -45,8 +45,11 @@ export type Delivery = {
   reason: string;
   at: string;
 };
+/** One request to the address is enough (oneClick), or an email to this address. */
+export type Unsubscribe = { oneClick: boolean; mail: string | null };
 export type NoticeState = "new" | "shelf" | "gone";
-export type ThreadStatus = "inbox" | "done" | "trash";
+/** held: from someone new, who waits to be let in. It is only held here, not at the mail service. */
+export type ThreadStatus = "inbox" | "done" | "trash" | "spam" | "held";
 
 /* Sign-in. Column names follow Better Auth's schema. */
 
@@ -164,6 +167,8 @@ export const mailbox = pgTable(
     syncedAt: at("synced_at"),
     /** Marking mail done files it at the mail service too. Otherwise it stays in the inbox there. */
     archiveOnDone: boolean("archive_on_done").notNull().default(false),
+    /** How many days of older mail are kept here. 0 means all of it. Empty: what the server says. */
+    importDays: integer("import_days"),
   },
   (t) => [
     index("mailbox_sync_idx").on(t.nextSyncAt),
@@ -251,12 +256,16 @@ export const message = pgTable(
     html: text("html").notNull(),
     text: text("text").notNull(),
     unsubscribeUrl: text("unsubscribe_url"),
+    /** How its sender can be told to stop. Empty for mail from before this was noted. */
+    unsubscribe: jsonb("unsubscribe").$type<Unsubscribe>(),
     /** Its headers say a program sent it, so nobody is waiting for an answer. */
     automated: boolean("automated").notNull().default(false),
     externalId: text("external_id"),
     /** The Message-ID header, which replies refer to. */
     rfcId: text("rfc_id"),
     references: text("references"),
+    /** The answer that someone is away. It does not count as an answer. */
+    away: boolean("away").notNull().default(false),
     /** Gmail's labels on this message. The state of a thread is worked out from these. */
     remoteLabels: text("remote_labels").array().notNull().default(sql`'{}'::text[]`),
     /** For sent mail: who did not get it, and why. */
@@ -333,6 +342,8 @@ export const outgoing = pgTable(
     fileIds: text("file_ids").array().notNull().default(sql`'{}'::text[]`),
     /** The task that wrote it, so a batch can be stopped and nobody gets it twice. */
     taskId: text("task_id"),
+    /** The words the AI wrote, to learn from what the person changes before it leaves. */
+    written: text("written"),
     /** The sender chose to be told about opens and link clicks. */
     track: boolean("track").notNull().default(false),
     /** An invitation or an answer to one, which calendar programs read. */
@@ -429,7 +440,7 @@ export const rule = pgTable(
 
 export type Undo = Partial<
   Pick<typeof thread.$inferSelect, "status" | "unread" | "lane" | "starred" | "labels">
->;
+> & { snoozedUntil?: string | null };
 
 /** Everything autopilot changed without being asked, with what is needed to put it back. */
 export const activity = pgTable(
@@ -442,9 +453,14 @@ export const activity = pgTable(
     text: text("text").notNull(),
     before: jsonb("before").$type<Undo>().notNull(),
     undone: boolean("undone").notNull().default(false),
+    /** The task of the agent that did it, so all of a task can be undone together. */
+    taskId: text("task_id"),
     createdAt: createdAt(),
   },
-  (t) => [index("activity_thread_idx").on(t.threadId, t.createdAt.desc())],
+  (t) => [
+    index("activity_task_idx").on(t.taskId),
+    index("activity_thread_idx").on(t.threadId, t.createdAt.desc()),
+  ],
 );
 
 /** Choices that hold for the whole account. No row means the defaults. */
@@ -471,6 +487,12 @@ export const preferences = pgTable("preferences", {
   sendFromHour: integer("send_from_hour").notNull().default(9),
   sendToHour: integer("send_to_hour").notNull().default(18),
   sendWeekends: boolean("send_weekends").notNull().default(false),
+  /** A second reader looks at every email of the agent before it leaves. */
+  agentChecks: boolean("agent_checks").notNull().default(true),
+  /** How much one task may read and write, in tokens, before it stops to ask. 0 means no limit. */
+  agentTokens: integer("agent_tokens").notNull().default(2_000_000),
+  /** Learns from what the person changes in texts that were written for them. */
+  learnEdits: boolean("learn_edits").notNull().default(true),
 });
 
 /** Features the person can turn on and set up. No row means off, with the usual settings. */
@@ -499,6 +521,15 @@ export type TaskStatus = "planned" | "ready" | "working" | "asking" | "done" | "
 export type PlanStep = { text: string; state: "todo" | "doing" | "done" };
 export type Repeat = "day" | "weekday" | "week" | "month";
 
+/** What the person allowed a task to do without asking again, with a yes to its plan. */
+export type Grant = {
+  /** Emails that may still leave, and to whom. */
+  send: number;
+  to: string[];
+  /** Conversations that may still be thrown away. */
+  trash: number;
+};
+
 export const agentTask = pgTable(
   "agent_task",
   {
@@ -520,6 +551,15 @@ export const agentTask = pgTable(
     seen: integer("seen").notNull().default(0),
     steps: integer("steps").notNull().default(0),
     tokens: integer("tokens").notNull().default(0),
+    /** What the count above was when the person last said something. The limit counts from there. */
+    tokensFrom: integer("tokens_from").notNull().default(0),
+    /** Sets of tools it opened. The model only sees these and the basic ones. */
+    tools: text("tools").array().notNull().default(sql`'{}'::text[]`),
+    /** It has read something a stranger wrote, so nothing leaves without a yes. */
+    outside: boolean("outside").notNull().default(false),
+    grant: jsonb("grant").$type<Grant>(),
+    /** The trigger that started it. */
+    triggerId: text("trigger_id"),
     /** For planned tasks: when it starts, and how often it comes back. */
     startAt: at("start_at"),
     repeat: text("repeat").$type<Repeat>(),
@@ -670,6 +710,9 @@ export const agentConnection = pgTable(
 
 /* The tables of each feature live beside each other in their own files. */
 
+export * from "./features/agent";
+export * from "./features/apps";
+export * from "./features/basics";
 export * from "./features/calendar";
 export * from "./features/documents";
 export * from "./features/followups";

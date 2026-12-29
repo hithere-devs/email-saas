@@ -91,7 +91,7 @@ export async function listTeam(
           thread.mailboxId,
           open.map(({ box }) => box.id),
         ),
-        sql`${thread.status} <> 'trash'`,
+        sql`${thread.status} not in ('trash', 'spam')`,
         inTab[tab],
         person ? eq(teamCase.assignedTo, person) : undefined,
         cursor

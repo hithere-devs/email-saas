@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { bodyOf, noteEdit } from "../ai/lessons";
 import type { Db } from "../db";
 import {
   attachment,
@@ -35,6 +36,8 @@ export type DraftInput = {
   track: boolean;
   fileIds?: string[];
   calendar?: CalendarPart | null;
+  /** The words the AI wrote, when it did. */
+  written?: string | null;
 };
 
 export class TooLarge extends Error {}
@@ -291,7 +294,7 @@ async function recordSent(
 }
 
 /** What a reply has to mention, taken from the latest message in the conversation. */
-async function replyTo(db: Db, threadId: string | null) {
+export async function replyTo(db: Db, threadId: string | null) {
   if (!threadId) return undefined;
   const [last] = await db
     .select({
@@ -391,6 +394,13 @@ export async function sendDue(
       const files = await listFiles(db, writer, row.fileIds);
       const filed = await recordSent(db, row, me, files, tracked?.token ?? null, receipt);
       if (filed) await afterLeaving(db, { row, box, ...filed });
+      if (row.written)
+        await noteEdit(db, {
+          userId: writer,
+          mailboxId: box.id,
+          before: row.written,
+          after: bodyOf(row.html),
+        });
     } catch (error) {
       // It has left, so it must not go back to being sendable. Syncing files the mail service's own copy.
       console.error("Sent mail could not be filed:", error);

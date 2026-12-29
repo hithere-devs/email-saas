@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { bad, missing, router, userProcedure } from "../../api/trpc";
 import type { Db } from "../../db";
@@ -403,7 +403,10 @@ async function mailsAbout(db: Db, userId: string, event: Found["event"]) {
     people: thread.people,
     lastMessageAt: thread.lastMessageAt,
   };
-  const mine = and(ownedBy(db, userId, thread.mailboxId), ne(thread.status, "trash"));
+  const mine = and(
+    ownedBy(db, userId, thread.mailboxId),
+    notInArray(thread.status, ["trash", "spam"]),
+  );
   const about = await db
     .select(columns)
     .from(thread)

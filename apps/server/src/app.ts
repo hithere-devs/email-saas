@@ -16,12 +16,15 @@ import { createContext } from "./api/trpc";
 import { currentUser, getAuth } from "./auth";
 import { getDb } from "./db";
 import { env, webDir } from "./env";
+import { appDoor, isTokenRequest } from "./features/apps/door";
 import { freeNote, rememberOffer, usedTimes } from "./features/calendar/free";
 import { withFileText } from "./features/documents/documents";
 import { optOutPages } from "./features/health/opt-out";
 import { withNotes } from "./features/people/ai";
+import { getFeature } from "./features/settings";
 import { teamDoor } from "./features/team/door";
 import { readHeldFile } from "./features/team/leave";
+import { listen, SpeechProblem } from "./features/voice/listen";
 import { findAttachment, findMailbox } from "./mail/access";
 import { MAX_FILES_BYTES, readFile, readFileByStart, saveFile } from "./mail/files";
 import { serviceFor } from "./mail/providers";
@@ -46,13 +49,19 @@ app.use(
     referrerPolicy: "same-origin",
   }),
 );
-app.use("/api/*", csrf({ origin: (origin) => origin === new URL(env().APP_URL).origin }));
+const sameOrigin = csrf({ origin: (origin) => origin === new URL(env().APP_URL).origin });
+app.use("/api/*", (c, next) =>
+  // Other apps ask for their tokens here, from their own servers and without anyone's cookie.
+  isTokenRequest(c.req.path) ? next() : sameOrigin(c, next),
+);
 const smallBody = bodyLimit({ maxSize: 1024 * 1024 });
 const fileBody = bodyLimit({
   maxSize: MAX_FILES_BYTES + 100_000,
   onError: (c) => c.text("Files can be 20 MB together. Send a link instead.", 413),
 });
-app.use("/api/*", (c, next) => (c.req.path === "/api/files" ? fileBody : smallBody)(c, next));
+app.use("/api/*", (c, next) =>
+  (["/api/files", "/api/speech"].includes(c.req.path) ? fileBody : smallBody)(c, next),
+);
 
 app.get("/api/health", async (c) => {
   try {
@@ -63,6 +72,7 @@ app.get("/api/health", async (c) => {
   }
 });
 
+appDoor(app, getDb);
 app.on(["GET", "POST"], "/api/auth/*", (c) => getAuth().handler(c.req.raw));
 
 // For Google clients that were registered with another address, such as one from an older app.
@@ -185,6 +195,21 @@ app.get("/api/attachments/:id", async (c) => {
     console.error("A file could not be fetched from the mail service:", error);
     const name = box.provider === "gmail" ? "Gmail" : "Your mail service";
     return c.text(`${name} did not send the file. Try again in a moment.`, 502);
+  }
+});
+
+/** Something that was said, as a short recording. It is turned into text and not kept. */
+app.post("/api/speech", async (c) => {
+  const user = await currentUser(c.req.raw);
+  if (!user) return c.text("Sign in to continue.", 401);
+  if (!(await getFeature(getDb(), user.id, "voice")).on) return c.text("Voice is off.", 403);
+  const { sound, language } = await c.req.parseBody().catch(() => ({ sound: null, language: "" }));
+  if (!(sound instanceof File) || !sound.size) return c.text("Nothing was recorded.", 400);
+  try {
+    return c.json({ text: await listen(sound, typeof language === "string" ? language : "") });
+  } catch (error) {
+    if (error instanceof SpeechProblem) return c.text(error.message, 502);
+    throw error;
   }
 });
 

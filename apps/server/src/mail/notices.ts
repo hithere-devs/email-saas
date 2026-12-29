@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, notInArray, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { type NoticeState, type Person, thread } from "../db/schema";
 import { inView, may } from "./access";
@@ -37,7 +37,7 @@ export async function getNotices(db: Db, userId: string, mailboxId?: string, now
           // Putting one aside puts it aside for everyone, so it is for those who may do that.
           may(userId, "answer", thread.mailboxId),
           eq(thread.noticeState, state),
-          ne(thread.status, "trash"),
+          notInArray(thread.status, ["trash", "spam"]),
           or(isNull(thread.noticeUntil), gt(thread.noticeUntil, new Date(now.getTime() - DAY))),
           extra,
         ),

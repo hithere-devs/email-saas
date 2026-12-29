@@ -1,9 +1,18 @@
 import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db";
-import { attachment, calendarMail, mailbox, message, type Person, thread } from "../db/schema";
-import { applySenderRules } from "./autopilot-rules";
+import {
+  attachment,
+  calendarMail,
+  mailbox,
+  message,
+  type Person,
+  thread,
+  type Unsubscribe,
+} from "../db/schema";
+import { arrived } from "./arrive";
 import { htmlToText, toSnippet } from "./html";
 import { sortByRules } from "./rules";
+import { judgeSender } from "./senders";
 
 export type IncomingMail = {
   /** An existing conversation this belongs to. */
@@ -15,6 +24,7 @@ export type IncomingMail = {
   sentAt?: Date;
   html: string;
   unsubscribeUrl?: string | null;
+  unsubscribe?: Unsubscribe;
   automated?: boolean;
   attachments?: { name: string; mimeType: string; size: number }[];
   /** An invitation, or an answer to one, for the calendar. */
@@ -97,6 +107,7 @@ export async function receiveMail(db: Db, mailboxId: string, mail: IncomingMail)
         html: mail.html,
         text,
         unsubscribeUrl: mail.unsubscribeUrl ?? null,
+        unsubscribe: mail.unsubscribe ?? null,
         automated: mail.automated ?? false,
       })
       .returning({ id: message.id });
@@ -106,8 +117,11 @@ export async function receiveMail(db: Db, mailboxId: string, mail: IncomingMail)
         .values(mail.attachments.map((file) => ({ ...file, messageId: saved.id })));
     if (saved && mail.calendar)
       await tx.insert(calendarMail).values({ messageId: saved.id, ics: mail.calendar });
+    const { from, unsubscribeUrl, automated = false } = mail;
+    const status = await judgeSender(tx, box, id, { from, unsubscribeUrl, automated });
+    if (status) await tx.update(thread).set({ status }).where(eq(thread.id, id));
     return id;
   });
-  await applySenderRules(db, threadId, mail.from.address);
+  await arrived(db, threadId, mail.from.address);
   return threadId;
 }

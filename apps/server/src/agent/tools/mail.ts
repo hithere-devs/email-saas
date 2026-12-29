@@ -16,7 +16,9 @@ import {
 import { boxesWithOwnMarks, inView, may, type Right } from "../../mail/access";
 import { describeAction, saveRule } from "../../mail/autopilot-rules";
 import { listContacts } from "../../mail/contacts";
+import { leaveLists, listNewsletters } from "../../mail/newsletters";
 import { searchMail } from "../../mail/search";
+import { decideSender } from "../../mail/senders";
 import {
   getThread,
   listThreads,
@@ -25,7 +27,10 @@ import {
   threadViews,
   updateThreads,
 } from "../../mail/threads";
+import { heardFrom } from "../outside";
 import { agentTool, type Context, short, type Toolbox, ToolProblem } from "../tool";
+import { noteMade } from "../undo";
+import { spendGrant } from "./agree";
 
 /** Finds conversations by the short IDs the model was given, as far as the person may use them. */
 export async function findThreads(
@@ -80,6 +85,10 @@ export const mailTools: Toolbox = {
         limit: 20,
         mailboxId: c.task.mailboxId ?? undefined,
       });
+      await heardFrom(
+        c,
+        hits.map((h) => h.from.address),
+      );
       return (
         hits
           .map(
@@ -105,6 +114,10 @@ export const mailTools: Toolbox = {
         cursor = found.nextCursor;
         found = await listThreads(c.db, c.userId, { view: place, mailboxId, cursor });
       }
+      await heardFrom(
+        c,
+        found.threads.flatMap((t) => t.people.map((p) => p.address)),
+      );
       const rows = found.threads.map((t) => {
         const who = t.people.map((p) => `${p.name} (${p.address})`).slice(0, 3);
         const due = t.dueAt ? ` due="${localTime(t.dueAt, c.me.timeZone)}"` : "";
@@ -125,6 +138,10 @@ export const mailTools: Toolbox = {
     run: async (c, { ids }) => {
       const found = await findThreads(c, ids);
       const all = await Promise.all(found.map((t) => getThread(c.db, c.userId, t.id)));
+      await heardFrom(
+        c,
+        all.flatMap((t) => t?.messages.flatMap((m) => (m.outgoing ? [] : m.from.address)) ?? []),
+      );
       const length = Math.max(1500, 12_000 / Math.max(1, all.length));
       return (
         all
@@ -175,11 +192,7 @@ export const mailTools: Toolbox = {
         // Their own mark in a shared mailbox is nothing the mailbox could undo.
         const personal = ownMarks.has(t.mailboxId) && ("unread" in patch || "starred" in patch);
         if (personal) continue;
-        const keys = Object.keys(patch).filter((k) => k !== "snoozedUntil") as (keyof Undo)[];
-        const before = Object.fromEntries(keys.map((k) => [k, t[k]])) as Undo;
-        await c.db
-          .insert(activity)
-          .values({ threadId: t.id, text: `${title}, by the agent`, before });
+        await logChange(c, t, patch, title);
       }
       const missing = new Set(ids).size - found.length;
       return `Done for ${plural(found.length)}.${missing > 0 ? ` ${missing} IDs were not found.` : ""}`;
@@ -242,6 +255,7 @@ export const mailTools: Toolbox = {
         mailboxId: c.task.mailboxId,
       });
       if (!saved) throw new ToolProblem("They may not make rules for that shared mailbox.");
+      await noteMade(c.db, c.task.id, "rule", saved.id);
       return "The rule is on. The person can change it on the Autopilot page.";
     },
   }),
@@ -251,18 +265,84 @@ export const mailTools: Toolbox = {
     input: z.object({ ids: z.array(z.string()).min(1).max(200) }),
     label: ({ ids }) => `Move ${plural(ids.length)} to trash`,
     asks: "sending",
-    preview: async (c, { ids }) => ({ mail: (await findThreads(c, ids, "answer")).map(shown) }),
+    agreed: async (c, { ids }) => (c.task.grant?.trash ?? 0) >= new Set(ids).size,
+    preview: async (c, { ids }) => {
+      const found = await findThreads(c, ids, "answer");
+      if (!found.length) throw new ToolProblem(NONE);
+      return { mail: found.map(shown) };
+    },
     repeatable: true,
     run: async (c, { ids }) => {
       const found = await findThreads(c, ids, "answer");
       if (!found.length) throw new ToolProblem(NONE);
+      const patch = { status: "trash" as const };
       await updateThreads(
         c.db,
         c.userId,
         found.map((t) => t.id),
-        { status: "trash" },
+        patch,
       );
+      for (const t of found) await logChange(c, t, patch, "Moved to trash");
+      await spendGrant(c, { trash: found.length });
       return `Moved ${plural(found.length)} to trash.`;
+    },
+  }),
+
+  decide_sender: agentTool({
+    description:
+      "Block people so their mail never comes in again, or let someone in who waits as a new sender. Takes addresses, or everyone at a place, like @acme.com.",
+    input: z.object({
+      who: z.array(z.string()).min(1).max(50),
+      let_in: z.boolean().describe("false blocks them"),
+      old_mail_too: z.boolean().optional().describe("When blocking: also what is here already"),
+    }),
+    label: ({ who, let_in }) => `${let_in ? "Let in" : "Block"} ${who.join(", ")}`,
+    asks: "sending",
+    preview: async (_, input) => input,
+    repeatable: true,
+    run: async (c, { who, let_in, old_mail_too }) => {
+      const { moved } = await decideSender(
+        c.db,
+        c.userId,
+        let_in ? { who, allow: true } : { who, allow: false, to: "trash", old: old_mail_too },
+      );
+      return `Done.${moved.length ? ` ${plural(moved.length)} moved.` : ""} The person can change it in Settings under Who gets in.`;
+    },
+  }),
+
+  leave_newsletters: agentTool({
+    description:
+      "List newsletters and offers with how many they send and how many were never opened, or leave some of them. Leaving asks each sender to stop, and can clear their old mail.",
+    input: z.object({
+      leave: z
+        .array(z.string())
+        .max(100)
+        .optional()
+        .describe("Addresses. Leave out to see the list"),
+      old_mail: z.enum(["keep", "done", "trash"]).optional(),
+    }),
+    label: ({ leave }) =>
+      leave?.length ? `Leave ${leave.length} newsletters` : "Looking through newsletters",
+    asks: "sending",
+    quiet: async (_, { leave }) => !leave?.length,
+    preview: async (_, input) => input,
+    run: async (c, { leave, old_mail = "done" }) => {
+      const all = await listNewsletters(c.db, c.userId, c.task.mailboxId ?? undefined, c.now);
+      if (!leave?.length)
+        return (
+          all
+            .slice(0, 80)
+            .map(
+              (n) =>
+                `<email from="${quote(n.name)} (${n.address})" mails="${n.mails}" last-30-days="${n.recent}" unread="${n.unread} of ${n.conversations}">${quote(n.subject)}</email>`,
+            )
+            .join("\n") || "There are none."
+        );
+      const wanted = new Set(leave.map((a) => a.toLowerCase()));
+      const chosen = all.filter((n) => wanted.has(n.address));
+      if (!chosen.length) throw new ToolProblem("None of these is a newsletter they get.");
+      const { left, moved } = await leaveLists(c.db, c.userId, chosen, old_mail);
+      return `Asking ${left} senders to stop, which takes a few minutes. ${moved.length ? `${plural(moved.length)} moved. ` : ""}The person sees how it went on the page Clean up, under Rest.`;
     },
   }),
 
@@ -285,6 +365,26 @@ export const mailTools: Toolbox = {
     },
   }),
 };
+/** Written down, so one change or the whole task can be undone. */
+async function logChange(
+  c: Context,
+  before: typeof thread.$inferSelect,
+  patch: ThreadPatch,
+  title: string,
+) {
+  const undo = Object.fromEntries(
+    Object.keys(patch).map((key) => {
+      const value = before[key as keyof ThreadPatch];
+      return [key, value instanceof Date ? value.toISOString() : value];
+    }),
+  ) as Undo;
+  await c.db.insert(activity).values({
+    threadId: before.id,
+    taskId: c.task.id,
+    text: `${title}, by the agent`,
+    before: undo,
+  });
+}
 const ruleAction = (input: {
   done?: boolean;
   star?: boolean;

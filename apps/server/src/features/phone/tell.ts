@@ -11,7 +11,16 @@ import type { PhoneSettings } from "./settings";
 
 export type News = {
   /** What it is about, so the person can choose which kinds they want. */
-  kind: "mail" | "notice" | "opened" | "followup" | "calendar" | "team" | "agent" | "health";
+  kind:
+    | "mail"
+    | "notice"
+    | "opened"
+    | "followup"
+    | "promise"
+    | "calendar"
+    | "team"
+    | "agent"
+    | "health";
   title: string;
   body: string;
   /** The page it opens, like /mail/followups. */
@@ -37,6 +46,8 @@ const wants = (news: News, s: PhoneSettings) => {
       return s.opened !== "off";
     case "followup":
       return s.followups;
+    case "promise":
+      return s.promises;
     default:
       return s[news.kind];
   }
@@ -64,6 +75,7 @@ function worded(news: News, s: PhoneSettings): Pick<Payload, "title" | "body"> {
     notice: "Something important",
     opened: "Your mail was opened",
     followup: "Follow-ups",
+    promise: "Something you promised",
     calendar: "Calendar",
     team: "Shared mailbox",
     agent: "Your agent",

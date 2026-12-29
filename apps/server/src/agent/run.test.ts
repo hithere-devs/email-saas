@@ -53,22 +53,25 @@ const model = (steps: Steps, help: (prompt: string) => unknown = () => ({})) => 
   const agent = fakeAgent(steps);
   const both = new MockLanguageModelV4({
     doStream: agent.model.doStream,
-    doGenerate: async (options) => ({
-      content: [
-        {
-          type: "tool-call",
-          toolCallId: "h",
-          toolName: "finish",
-          input: JSON.stringify(await help(JSON.stringify(options.prompt.at(-1)))),
-        },
-      ],
-      finishReason: { unified: "tool-calls", raw: undefined },
-      usage: {
-        inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
-        outputTokens: { total: 1, text: 1, reasoning: undefined },
-      },
-      warnings: [],
-    }),
+    doGenerate: async (options) =>
+      options.responseFormat?.type === "json"
+        ? agent.model.doGenerate(options)
+        : {
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "h",
+                toolName: "finish",
+                input: JSON.stringify(await help(JSON.stringify(options.prompt.at(-1)))),
+              },
+            ],
+            finishReason: { unified: "tool-calls", raw: undefined },
+            usage: {
+              inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+              outputTokens: { total: 1, text: 1, reasoning: undefined },
+            },
+            warnings: [],
+          },
   });
   return { model: both, asked: agent.asked };
 };

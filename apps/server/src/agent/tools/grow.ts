@@ -7,6 +7,8 @@ import { saveConnection } from "../mcp";
 import { CodeProblem, runCode } from "../sandbox";
 import { startTask } from "../tasks";
 import { agentTool, type Toolbox, ToolProblem } from "../tool";
+import { saveTrigger } from "../triggers";
+import { noteMade } from "../undo";
 
 const toolName = z
   .string()
@@ -64,7 +66,11 @@ export const growTools: Toolbox = {
         throw new ToolProblem(
           "The memory is full. Ask the person to remove something in Settings.",
         );
-      await c.db.insert(agentMemory).values({ userId: c.userId, text: fact.trim() });
+      const [saved] = await c.db
+        .insert(agentMemory)
+        .values({ userId: c.userId, text: fact.trim() })
+        .returning({ id: agentMemory.id });
+      if (saved) await noteMade(c.db, c.task.id, "memory", saved.id);
       return "Remembered.";
     },
   }),
@@ -83,10 +89,15 @@ export const growTools: Toolbox = {
     repeatable: true,
     run: async (c, { name, when_to_use, instructions }) => {
       const values = { description: when_to_use, instructions, updatedAt: new Date() };
-      await c.db
+      const same = and(eq(agentSkill.userId, c.userId), eq(agentSkill.name, name.trim()));
+      const [known] = await c.db.select({ id: agentSkill.id }).from(agentSkill).where(same);
+      const [saved] = await c.db
         .insert(agentSkill)
         .values({ userId: c.userId, name: name.trim(), ...values })
-        .onConflictDoUpdate({ target: [agentSkill.userId, agentSkill.name], set: values });
+        .onConflictDoUpdate({ target: [agentSkill.userId, agentSkill.name], set: values })
+        .returning({ id: agentSkill.id });
+      // Undoing a task removes what it made, and not what was there before.
+      if (saved && !known) await noteMade(c.db, c.task.id, "skill", saved.id);
       return "Saved.";
     },
   }),
@@ -177,18 +188,47 @@ export const growTools: Toolbox = {
       const startAt = fromLocal(start, c.me.timeZone);
       if (!startAt || startAt <= c.now)
         throw new ToolProblem("Give a time in the future as start.");
-      await startTask(c.db, c.userId, {
+      const { id } = await startTask(c.db, c.userId, {
         text: task,
         mailboxId: c.task.mailboxId,
         startAt,
         repeat,
       });
+      await noteMade(c.db, c.task.id, "task", id);
       return `Planned for ${localTime(startAt, c.me.timeZone)}${repeat ? `, then every ${repeat}` : ""}. The person can see and remove it under Planned.`;
+    },
+  }),
+
+  start_when: agentTool({
+    description:
+      "Start a task by itself each time a certain email arrives. Give at least one of from, words or condition. The task starts with only this text and the email, so write it completely. For filing, starring or labelling alone, make_rule is better.",
+    input: z.object({
+      task: z.string().min(5).max(4000),
+      from: z.string().optional().describe("An address, or everyone at a place, like @acme.com"),
+      words: z.string().max(200).optional().describe("Words that have to be in it"),
+      condition: z.string().max(300).optional().describe("What kind, like: it is an invoice"),
+    }),
+    label: ({ task }) => `Do this each time: ${task.replace(/\s+/g, " ").slice(0, 80)}`,
+    asks: "sending",
+    preview: async (_, input) => input,
+    run: async (c, { task, from, words, condition }) => {
+      const saved = await saveTrigger(c.db, c.userId, {
+        task,
+        fromAddress: from,
+        words,
+        condition,
+        mailboxId: c.task.mailboxId,
+      });
+      if (!saved)
+        throw new ToolProblem("Mail of a shared mailbox cannot start tasks for someone else.");
+      await noteMade(c.db, c.task.id, "trigger", saved.id);
+      return "It is on, for mail that arrives from now on. The person can change it on the Agent page.";
     },
   }),
 };
 
 /** The tools it wrote before and the person approved. */
+
 export async function madeTools(db: Db, userId: string): Promise<Toolbox> {
   const rows = await db
     .select()

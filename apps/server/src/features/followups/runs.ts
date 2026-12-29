@@ -281,7 +281,8 @@ export async function review(
   if (!seen) return "finished";
   if (seen.answered) return end("answered");
   if (seen.failed) return end("failed", "The email could not be delivered.");
-  if (seen.status === "trash") return end("stopped", "The conversation is in the trash.");
+  if (seen.status === "trash" || seen.status === "spam")
+    return end("stopped", "The conversation was thrown away.");
   if (seen.awayAt && settings.autoReply === "answer")
     return end("answered", "This was an automatic reply.");
   if (settings.stopOnOtherMail && seen.elsewhere)

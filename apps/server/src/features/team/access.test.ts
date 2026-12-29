@@ -36,6 +36,7 @@ afterAll(() => handle.close());
 const people = ["owner", "manager", "answerer", "reader", "removed", "stranger"] as const;
 type Who = (typeof people)[number];
 const maya = { name: "Maya Chen", address: "maya@x.example" };
+const list = { name: "Weekly", address: "news@weekly.example" };
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 let ids = { thread: "", activity: "", rule: "", note: "", invite: "", attachment: "" };
 
@@ -86,6 +87,15 @@ beforeEach(async () => {
     html: "<p>Can you refund me?</p>",
     attachments: [{ name: "a.pdf", mimeType: "application/pdf", size: 1 }],
   });
+  await receiveMail(db, "shared", {
+    subject: "This week",
+    from: list,
+    to,
+    html: "<p>News</p>",
+    unsubscribeUrl: "https://weekly.example/leave",
+  });
+  const spam = await receiveMail(db, "shared", { subject: "Win", from: list, to, html: "x" });
+  await db.update(thread).set({ status: "spam" }).where(eq(thread.id, spam));
   await receiveMail(db, "private", { subject: "Hidden", from: maya, to, html: "<p>Psst</p>" });
   await db.update(thread).set({ notice: "Look", noticeState: "new" }).where(eq(thread.id, id));
   const [a] = await db
@@ -223,6 +233,11 @@ const guarded: Record<string, { right: Right; input: () => unknown }> = {
     input: () => ({ threadId: ids.thread, starts: [new Date(Date.now() + 1e8)], length: 30 }),
   },
   "health.goOn": { right: "own", input: () => ({ mailboxId: "shared" }) },
+  "screener.decide": {
+    right: "manage",
+    input: () => ({ who: [maya.address], allow: false, mailboxId: "shared", old: true }),
+  },
+  saveLessons: { right: "answer", input: () => ({ mailboxId: "shared", text: "Be brief" }) },
   "documents.look": { right: "read", input: () => ({ source: { attachmentId: ids.attachment } }) },
 };
 /** Lists and changes that say nothing happened, instead of failing. Whether something comes back. */
@@ -238,6 +253,17 @@ const quiet: Record<string, { right: Right; input: () => unknown; got: (r: never
     input: () => ({ view: "reply" }),
     got: (r: { threads: unknown[] }) => r.threads.length > 0,
   },
+  newsletters: {
+    right: "answer",
+    input: () => undefined,
+    got: (r: unknown[]) => r.length > 0,
+  },
+  leaveNewsletters: {
+    right: "answer",
+    input: () => ({ senders: [{ address: list.address, mailboxId: "shared" }], old: "done" }),
+    got: (r: { left: number }) => r.left > 0,
+  },
+  folders: { right: "read", input: () => undefined, got: (r: { spam: number }) => r.spam > 0 },
   // Who can only read has nothing to decide there.
   today: {
     right: "answer",
@@ -339,6 +365,8 @@ const elsewhere = [
   // The same door as services.mailbox, but these talk to the mail service.
   "services.updateMailbox",
   "services.lookAgain",
+  // Uses the same rule for what is in view as search does, but talks to the mail services.
+  "findOlder",
 ];
 /** Only about the person who asks: their account, choices, files and agent. */
 const personal = [
@@ -430,6 +458,26 @@ const personal = [
   "phone.addDevice",
   "phone.removeDevice",
   "phone.test",
+  "savedTexts",
+  "saveText",
+  "usedText",
+  "removeText",
+  "lessons",
+  "leftNewsletters",
+  "undoTask",
+  "triggers",
+  "saveTrigger",
+  "switchTrigger",
+  "removeTrigger",
+  // Promises, new senders and being away are only about someone's own mailboxes.
+  "promises.list",
+  "promises.change",
+  "screener.waiting",
+  "screener.choices",
+  "screener.forget",
+  "away.status",
+  "apps.overview",
+  "apps.disconnect",
 ];
 
 it("knows who may use every procedure there is", () => {
@@ -443,7 +491,7 @@ describe.each(people)("the %s", (who) => {
     const { right, input } = guarded[name] as (typeof guarded)[string];
     const result = call(who, name, input());
     if (allowed[right].includes(who)) await expect(result).resolves.toBeDefined();
-    else await expect(result).rejects.toThrow(/no longer exists|only invite people/);
+    else await expect(result).rejects.toThrow(/no longer exists|only invite people|who manages/);
   });
   it.each(Object.keys(quiet))("%s", async (name) => {
     const { right, input, got } = quiet[name] as (typeof quiet)[string];

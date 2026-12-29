@@ -2,9 +2,11 @@ import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or, type SQL, sql } f
 import type { Db } from "../db";
 import { attachment, calendarMail, mailbox, message, thread } from "../db/schema";
 import type { ParsedMessage } from "../gmail/parse";
-import { applySenderRules, lookBack } from "./autopilot-rules";
+import { arrived } from "./arrive";
+import { lookBack } from "./autopilot-rules";
 import { toSnippet } from "./html";
 import { sortByRules } from "./rules";
+import { judgeSender } from "./senders";
 import { AccessEnded, type Change, type Mailbox, type MailService } from "./service";
 
 /*
@@ -15,7 +17,7 @@ type Thread = typeof thread.$inferSelect;
 type Message = typeof message.$inferSelect;
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-const IGNORED = ["DRAFT", "SPAM", "CHAT"];
+const IGNORED = ["DRAFT", "CHAT"];
 const ignored = (labels: string[]) => labels.some((label) => IGNORED.includes(label));
 
 /** Sending and syncing both write to a mailbox. One at a time, so a sent message is saved once. */
@@ -23,9 +25,10 @@ export const lockMailbox = (tx: Tx, mailboxId: string) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${mailboxId}))`);
 
 /*
- * Two things exist only here and move nothing at the mail service: waiting for an answer, and mail that was
- * marked done while the mailbox keeps such mail in the inbox. Both leave it as it is there. The one
- * exception is mail taken out of the trash, which has to go somewhere, so it goes to the inbox.
+ * Three things exist only here and move nothing at the mail service: waiting for an answer, mail from
+ * someone new that waits to be let in, and mail that was marked done while the mailbox keeps such mail
+ * in the inbox. All leave it as it is there. The one exception is mail taken out of the trash or spam,
+ * which has to go somewhere, so it goes to the inbox.
  */
 
 /** The status a conversation should have at the mail service. pushChanges makes it so when it differs. */
@@ -35,24 +38,29 @@ export function statusThere({
   lane,
   toArchive,
 }: Pick<Thread, "status" | "remoteStatus" | "lane" | "toArchive">) {
-  const onlyHere = (status === "inbox" && lane === "waiting") || (status === "done" && !toArchive);
+  const onlyHere =
+    status === "held" ||
+    (status === "inbox" && lane === "waiting") ||
+    (status === "done" && !toArchive);
   if (!onlyHere || !remoteStatus) return status;
-  return remoteStatus === "trash" ? "inbox" : remoteStatus;
+  return remoteStatus === "trash" || remoteStatus === "spam" ? "inbox" : remoteStatus;
 }
 /** The same in SQL, for finding what still has to be sent. */
 const wantedThere = sql`case
-  when (${thread.status} = 'inbox' and ${thread.lane} = 'waiting')
+  when ${thread.status} = 'held' or (${thread.status} = 'inbox' and ${thread.lane} = 'waiting')
     or (${thread.status} = 'done' and not ${thread.toArchive})
-  then case when ${thread.remoteStatus} = 'trash' then 'inbox' else ${thread.remoteStatus} end
+  then case when ${thread.remoteStatus} in ('trash', 'spam') then 'inbox' else ${thread.remoteStatus} end
   else ${thread.status} end`;
 
 /** What the labels of its messages say about a whole conversation. */
 export function stateFromLabels(messages: string[][]) {
-  const kept = messages.filter((labels) => !labels.includes("TRASH"));
+  const kept = messages.filter((labels) => !labels.includes("TRASH") && !labels.includes("SPAM"));
   const some = (label: string) => kept.some((labels) => labels.includes(label));
   return {
     status: !kept.length
-      ? ("trash" as const)
+      ? messages.some((labels) => labels.includes("SPAM"))
+        ? ("spam" as const)
+        : ("trash" as const)
       : some("INBOX")
         ? ("inbox" as const)
         : ("done" as const),
@@ -87,7 +95,8 @@ async function refreshThread(
     .from(message)
     .where(eq(message.threadId, before.id))
     .orderBy(asc(message.sentAt), asc(message.id));
-  const latest = messages.at(-1);
+  // The answer that someone is away changes nothing about what is still open.
+  const latest = messages.findLast((m) => !m.away) ?? messages.at(-1);
   if (!latest) {
     await tx.delete(thread).where(eq(thread.id, before.id));
     return null;
@@ -112,10 +121,13 @@ async function refreshThread(
 
   // Compared with what the service said before, and not with the status here. Mail that is done here
   // and still in the inbox there therefore stays done, until someone writes or moves it there.
-  let status = before.status;
+  let status: Thread["status"] = before.status;
   if (isNew || newInbound || remote.status !== before.remoteStatus) status = remote.status;
+  if (newInbound && status === "inbox" && !importing)
+    status = (await judgeSender(tx, box, before.id, latest)) ?? status;
   // Waiting is this app's own idea. Sent mail is not in the inbox there, and it should still wait here.
-  if (lane === "waiting" && remote.status !== "trash" && status !== "trash") {
+  const thrownAway = [remote.status, status].some((s) => s === "trash" || s === "spam");
+  if (lane === "waiting" && !thrownAway) {
     if (added) status = recent ? "inbox" : remote.status;
     else if (before.status === "inbox") status = "inbox";
   }
@@ -152,7 +164,8 @@ async function refreshThread(
         // Autopilot reads what is open now, not years of filed mail. Old mail only when it seems
         // to want something.
         preparedAt:
-          importing && !(status === "inbox" && (recent || lane === "reply" || lane === "waiting"))
+          status === "spam" ||
+          (importing && !(status === "inbox" && (recent || lane === "reply" || lane === "waiting")))
             ? now
             : null,
         prepareClaimedAt: null,
@@ -246,7 +259,7 @@ export async function saveMessages(
         if (mail.report.length) await noteReport(tx, box, row.id, mail);
         continue;
       }
-      added = true;
+      added ||= !(mail.away && mail.labels.includes("SENT"));
       const [created] = await tx
         .insert(message)
         .values({
@@ -263,7 +276,9 @@ export async function saveMessages(
           html: mail.html,
           text: mail.text,
           unsubscribeUrl: mail.unsubscribeUrl,
+          unsubscribe: mail.unsubscribe,
           automated: mail.automated,
+          away: mail.away && mail.labels.includes("SENT"),
           rfcId: mail.rfcId,
           references: mail.references,
           remoteLabels: mail.labels,
@@ -295,7 +310,7 @@ export async function saveMessages(
         .where(eq(thread.id, row.id));
     return refreshed;
   });
-  if (saved?.newInbound && !importing) await applySenderRules(db, saved.id, saved.from);
+  if (saved?.newInbound && !importing) await arrived(db, saved.id, saved.from);
   return saved?.id ?? null;
 }
 
@@ -375,6 +390,7 @@ export async function pushChanges(
       const set = (label: string, on: boolean) => (on ? labels.add(label) : labels.delete(label));
       if (wanted.status !== row.remoteStatus) {
         set("TRASH", wanted.status === "trash");
+        set("SPAM", wanted.status === "spam");
         set("INBOX", wanted.status === "inbox" && (!m.outgoing || messages.length === 1));
       }
       if (wanted.unread !== row.remoteUnread) set("UNREAD", wanted.unread && m === latestInbound);

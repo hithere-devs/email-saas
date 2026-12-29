@@ -150,6 +150,8 @@ export class GmailClient {
   }
   listThreads(query: string, pageToken?: string | null, maxResults = 100) {
     const params = new URLSearchParams({ q: query, maxResults: String(maxResults) });
+    // Left out by Gmail unless it is asked for in so many words.
+    if (/(^|\s)in:spam/.test(query)) params.set("includeSpamTrash", "true");
     if (pageToken) params.set("pageToken", pageToken);
     return this.call<{ threads?: { id: string }[]; nextPageToken?: string }>(
       COST.listThreads,

@@ -74,7 +74,10 @@ export function embedder(): Embedder | null {
   };
 }
 
+export const canListen = () => Boolean(env().SPEECH_BASE_URL && env().SPEECH_MODEL);
 export const aiStatus = () => ({
+  /** This server can turn speech into text itself. */
+  speech: canListen(),
   chat: env().AI_BASE_URL ? (env().AI_MODEL ?? null) : null,
   embeddings: embedder() ? (env().EMBEDDING_MODEL ?? null) : null,
 });

@@ -2,14 +2,19 @@ import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
 import type { Db } from "../db";
 import { feature } from "../db/schema";
+import { appsSettings } from "./apps/settings";
+import { awaySettings } from "./away/settings";
 import { calendarSettings } from "./calendar/settings";
 import { documentsSettings } from "./documents/settings";
 import { followupsSettings } from "./followups/settings";
 import { healthSettings } from "./health/settings";
 import { peopleSettings } from "./people/settings";
 import { phoneSettings } from "./phone/settings";
+import { promisesSettings } from "./promises/settings";
+import { screenerSettings } from "./screener/settings";
 import { servicesSettings } from "./services/settings";
 import { teamSettings } from "./team/settings";
+import { voiceSettings } from "./voice/settings";
 
 /**
  * Every setting of every feature, with its default. A feature is off until the person turns it on,
@@ -24,6 +29,11 @@ const shapes = {
   phone: phoneSettings,
   services: servicesSettings,
   team: teamSettings,
+  promises: promisesSettings,
+  screener: screenerSettings,
+  away: awaySettings,
+  voice: voiceSettings,
+  apps: appsSettings,
 };
 export type FeatureName = keyof typeof shapes;
 export const featureNames = Object.keys(shapes) as [FeatureName, ...FeatureName[]];

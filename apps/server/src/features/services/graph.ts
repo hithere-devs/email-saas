@@ -212,6 +212,13 @@ export class GraphClient {
       { prefer: "odata.maxpagesize=200" },
     );
   }
+  /** The best matches among all mail there, whatever its age. */
+  async search(words: string, limit: number) {
+    const page = await this.call<Page<GraphMail>>(
+      `me/messages?$top=${limit}&$select=id,${STATE}&$search=${encodeURIComponent(`"${words.replace(/["\\]/g, " ")}"`)}`,
+    );
+    return page.value;
+  }
   message(id: string, only = MAIL) {
     return this.call<GraphMail>(`me/messages/${encodeURIComponent(id)}?$select=${only}`);
   }

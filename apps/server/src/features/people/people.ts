@@ -50,7 +50,7 @@ function seen(db: Db, userId: string, mailboxId: string | undefined, only?: SQL)
       case when m.outgoing then m."to" || m.cc else jsonb_build_array(m."from") end
     ) p(value)
     where ${inView(db, userId, mailboxId, thread.mailboxId)}
-      and thread.status <> 'trash'
+      and thread.status not in ('trash', 'spam')
       and lower(p.value ->> 'address') not in (
         select lower(b.address) from mailbox b where b.user_id = ${userId}
       )
@@ -270,7 +270,7 @@ export async function getPerson(
     sql`with seen as (${seen(db, userId, undefined, sql`lower(p.value ->> 'address') in (${list(addresses)})`)}),
       theirs as (select distinct message.thread_id from message
         inner join thread on thread.id = message.thread_id
-        where ${mine} and thread.status <> 'trash' and ${withThem(addresses)}),
+        where ${mine} and thread.status not in ('trash', 'spam') and ${withThem(addresses)}),
       steps as (
         select m.outgoing, m.sent_at, m.automated,
           lower(m."from" ->> 'address') in (${list(addresses)}) as by_them,
@@ -382,7 +382,7 @@ export async function personThreads(
     .where(
       and(
         inView(db, userId, undefined, thread.mailboxId),
-        sql`${thread.status} <> 'trash'`,
+        sql`${thread.status} not in ('trash', 'spam')`,
         inArray(
           thread.id,
           db.select({ id: message.threadId }).from(message).where(withThem(addresses)),
@@ -423,7 +423,7 @@ export async function personFiles(db: Db, userId: string, address: string) {
     .where(
       and(
         inView(db, userId, undefined, thread.mailboxId),
-        sql`${thread.status} <> 'trash'`,
+        sql`${thread.status} not in ('trash', 'spam')`,
         sql`${attachment.contentId} is null`,
         withThem(addresses),
       ),

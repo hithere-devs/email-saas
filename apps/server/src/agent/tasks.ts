@@ -15,6 +15,8 @@ import { may } from "../mail/access";
 import { listFiles } from "../mail/files";
 import { saveConnection } from "./mcp";
 import type { Task } from "./tool";
+import { type Agreed, cutDown } from "./tools/agree";
+import { whatToUndo } from "./undo";
 
 const CLAIM_MINUTES = 2;
 const titleFrom = (text: string) => {
@@ -28,9 +30,11 @@ type NewTask = {
   mailboxId?: string | null;
   startAt?: Date | null;
   repeat?: Repeat | null;
+  /** What started it, when that was an email and not the person. */
+  triggerId?: string | null;
 };
 export async function startTask(db: Db, userId: string, input: NewTask) {
-  const { text, fileIds = [], mailboxId = null, startAt = null, repeat = null } = input;
+  const { text, fileIds = [], mailboxId = null, startAt = null, repeat = null, triggerId } = input;
   const files = await listFiles(db, userId, fileIds);
   return db.transaction(async (tx) => {
     const [task] = await tx
@@ -41,6 +45,7 @@ export async function startTask(db: Db, userId: string, input: NewTask) {
         title: titleFrom(text),
         startAt,
         repeat,
+        triggerId,
         status: startAt ? "planned" : "ready",
       })
       .returning({ id: agentTask.id });
@@ -92,7 +97,18 @@ export async function answerCall(
   db: Db,
   userId: string,
   callId: string,
-  { yes, note = "", secret }: { yes: boolean; note?: string; secret?: string },
+  {
+    yes,
+    note: said = "",
+    secret,
+    limits,
+  }: {
+    yes: boolean;
+    note?: string;
+    secret?: string;
+    /** For a whole plan: what the person made smaller before they said yes. */
+    limits?: Parameters<typeof cutDown>[1];
+  },
 ) {
   const connected = yes && secret ? await connectWithKey(db, userId, callId, secret) : null;
   return db.transaction(async (tx) => {
@@ -106,18 +122,25 @@ export async function answerCall(
       .for("update");
     if (!found) return false;
     const { call, task } = found;
+    if (call.tool === "go_on") return goOn(tx as unknown as Db, task, call.id, yes, said);
     const answered = call.tool === "ask_person";
+    const smaller = yes && limits && call.tool === "agree_plan";
     const state: CallState = answered || connected ? "done" : yes ? "ready" : "refused";
     const output = answered
-      ? note || "They had no preference."
+      ? said || "They had no preference."
       : connected
         ? connected
         : yes
           ? null
-          : `The person said no.${note ? ` They wrote: ${note}` : ""} Do not try the same again.`;
+          : `The person said no.${said ? ` They wrote: ${said}` : ""} Do not try the same again.`;
     await tx
       .update(agentCall)
-      .set({ state, output, ...(state !== "ready" && { finishedAt: new Date() }) })
+      .set({
+        state,
+        output,
+        ...(state !== "ready" && { finishedAt: new Date() }),
+        ...(smaller && { preview: cutDown(call.preview as Agreed, limits) }),
+      })
       .where(eq(agentCall.id, call.id));
     // Other questions may still be open. The task looks at that itself.
     if (task.status !== "working")
@@ -127,6 +150,41 @@ export async function answerCall(
         .where(eq(agentTask.id, task.id));
     return true;
   });
+}
+
+/** Stops at the limit the person set, and asks whether it may go on. */
+export async function askToGoOn(db: Db, task: Task) {
+  const used = Math.round((task.tokens - task.tokensFrom) / 1000).toLocaleString("en");
+  const [call] = await db
+    .insert(agentCall)
+    .values({
+      taskId: task.id,
+      toolCallId: `limit-${task.tokens}`,
+      tool: "go_on",
+      input: {},
+      label: "This task has reached its limit. Go on?",
+      state: "waiting",
+      preview: { used: `${used},000` },
+    })
+    .onConflictDoNothing()
+    .returning({ id: agentCall.id });
+  if (call) await db.insert(agentEvent).values({ taskId: task.id, kind: "call", callId: call.id });
+  await settle(db, task, "asking");
+}
+async function goOn(db: Db, task: Task, callId: string, yes: boolean, said: string) {
+  await db
+    .update(agentCall)
+    .set({ state: yes ? "done" : "refused", output: said || null, finishedAt: new Date() })
+    .where(eq(agentCall.id, callId));
+  await db
+    .update(agentTask)
+    .set({
+      status: yes ? "ready" : "stopped",
+      tokensFrom: task.tokens,
+      updatedAt: new Date(),
+    })
+    .where(eq(agentTask.id, task.id));
+  return true;
 }
 
 /** The key goes straight from the person into the encrypted store. The model never sees it. */
@@ -271,7 +329,7 @@ export async function getTask(db: Db, userId: string, id: string) {
     events.flatMap((e) => e.fileIds),
   );
   const byId = new Map(calls.map((c) => [c.id, c]));
-  const { messages: _, userId: __, claimedAt: ___, ...shown } = task;
+  const { messages: _, userId: __, claimedAt: ___, tokensFrom, tools, ...shown } = task;
   return {
     ...shown,
     events: events.map(({ taskId: _, fileIds, callId, ...e }) => {
@@ -295,6 +353,9 @@ export async function getTask(db: Db, userId: string, id: string) {
     }),
     tables,
     mail,
+    /** Read and written since the person last said something. The limit goes by this. */
+    used: task.tokens - tokensFrom,
+    undo: await whatToUndo(db, id),
     sources: await mailIn(
       db,
       userId,

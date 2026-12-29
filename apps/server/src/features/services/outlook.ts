@@ -6,6 +6,7 @@ import type { GmailMessage, GmailPart } from "../../gmail/client";
 import { parseMessage } from "../../gmail/parse";
 import { saveMessages } from "../../mail/incoming";
 import type { OutgoingMail } from "../../mail/providers";
+import type { MailQuery } from "../../mail/query";
 import type { Change, Mailbox, MailService } from "../../mail/service";
 import type { FeatureSettings } from "../settings";
 import {
@@ -70,7 +71,7 @@ async function readFolders(client: GraphClient) {
       if (folder.isHidden || (!parent && !own && INTERNAL.test(folder.displayName))) continue;
       const name = path ? `${path} / ${folder.displayName}` : folder.displayName;
       // A folder inside the trash or the junk folder is no better than those.
-      const role = own ?? (under === "trash" || under === "junk" ? "junk" : "other");
+      const role = own ?? (under === "trash" || under === "junk" ? "skip" : "other");
       found.push({ externalId: folder.id, name, role });
       if (folder.childFolderCount) await visit(folder.id, name, role === "other" ? "other" : role);
     }
@@ -143,6 +144,23 @@ const isReport = (mail: GraphMail) =>
     (h) => /^content-type$/i.test(h.name) && /report-type="?delivery-status/i.test(h.value),
   ) ?? false;
 
+const onlyDay = (date: Date) => date.toISOString().slice(0, 10);
+/** The way Outlook wants to be asked. */
+function inTheirWords(query: MailQuery) {
+  return [
+    query.text,
+    query.from && `from:${query.from}`,
+    query.to && `to:${query.to}`,
+    query.before && `received<${onlyDay(query.before)}`,
+    query.after && `received>=${onlyDay(query.after)}`,
+    query.hasAttachment && "hasattachment:true",
+    query.unread && "isread:false",
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+}
+
 export function outlookService(
   db: Db,
   box: Mailbox,
@@ -171,7 +189,8 @@ export function outlookService(
     touched: Set<string>,
     link: string | undefined,
   ): Promise<void> {
-    const since = new Date(Date.now() - settings.importDays * 86_400_000);
+    const days = folder.role === "junk" ? Math.min(30, settings.importDays) : settings.importDays;
+    const since = new Date(Date.now() - days * 86_400_000);
     const complete = !link;
     const seen = new Set<string>();
     let next = link;
@@ -354,10 +373,12 @@ export function outlookService(
         }
         let to: Folder | undefined;
         if (add.includes("TRASH")) to = folder.role === "trash" ? undefined : roleOf("trash");
+        else if (add.includes("SPAM"))
+          to = folder.role === "junk" || folder.role === "sent" ? undefined : roleOf("junk");
         else if (add.includes("INBOX"))
           to = folder.role === "inbox" || folder.role === "sent" ? undefined : roleOf("inbox");
-        else if (remove.includes("TRASH"))
-          to = folder.role === "trash" ? roleOf("sent") : undefined;
+        else if (remove.includes("TRASH") || remove.includes("SPAM"))
+          to = folder.role === "trash" || folder.role === "junk" ? roleOf("sent") : undefined;
         else if (remove.includes("INBOX") && folder.role === "inbox") to = await doneFolder();
         if (!to || to.id === folder.id) return;
         await client.move(place.key, to.externalId);
@@ -455,6 +476,43 @@ export function outlookService(
         threadId: draft.conversationId ?? draft.id,
         labels: ["SENT"],
       };
+    },
+
+    async read(messageId) {
+      try {
+        return await readMail(messageId, []);
+      } catch (error) {
+        if (gone(error)) return null;
+        throw error;
+      }
+    },
+
+    async find(_db, _box, query, limit) {
+      const words = inTheirWords(query);
+      if (!words) return;
+      const found = await client.search(words, limit);
+      const all = await folders();
+      let fresh = 0;
+      for (const folder of all) {
+        if (!folder.watched || folder.role === "junk" || folder.role === "trash") continue;
+        const here = found.filter((m) => m.parentFolderId === folder.externalId && !m.isDraft);
+        if (!here.length) continue;
+        fresh += here.length;
+        await addPlaces(
+          db,
+          box,
+          folder,
+          here.map((m) => ({
+            uid: m.id,
+            key: m.id,
+            unread: m.isRead === false,
+            starred: m.flag?.flagStatus === "flagged",
+            receivedAt: new Date(m.receivedDateTime ?? Date.now()),
+          })),
+          { backlog: true, single: true },
+        );
+      }
+      if (fresh) await bringIn(true, fresh);
     },
 
     async file(messageId, partId) {

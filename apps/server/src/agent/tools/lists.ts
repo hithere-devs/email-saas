@@ -4,6 +4,7 @@ import { agentEvent, agentTable, type Row } from "../../db/schema";
 import { readFile } from "../../mail/files";
 import { tidyText } from "../../mail/html";
 import { columnName, parseCsv, toTable } from "../csv";
+import { madeUpLinks, markOutside } from "../outside";
 import { agentTool, type Context, short, type Toolbox, ToolProblem } from "../tool";
 import { helper } from "./web";
 
@@ -161,9 +162,14 @@ export const listTools: Toolbox = {
     }),
     label: ({ list, instruction }) =>
       `Working through ${list}: ${instruction.replace(/\s+/g, " ").slice(0, 80)}`,
+    unsure: async (c, { instruction, web }) =>
+      web && (await madeUpLinks(c, instruction)).length > 0,
+    preview: async (_, input) => input,
     repeatable: true,
     run: async (c, { list, instruction, fill_in, web, only_rows }, call) => {
       const table = await openTable(c, list);
+      // What helpers bring back from the web is in the list from here on.
+      if (web) await markOutside(c);
       const fields = Object.fromEntries(
         Object.entries(fill_in).map(([k, v]) => [columnName(k), v] as const),
       );

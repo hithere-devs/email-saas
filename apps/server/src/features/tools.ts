@@ -6,6 +6,8 @@ import { followupsTools } from "./followups/tools";
 import { healthTools } from "./health/tools";
 import { peopleTools } from "./people/tools";
 import { phoneTools } from "./phone/tools";
+import { promisesTools } from "./promises/tools";
+import { screenerTools } from "./screener/tools";
 import { servicesTools } from "./services/tools";
 import { type FeatureName, getFeatures } from "./settings";
 import { teamTools } from "./team/tools";
@@ -19,13 +21,18 @@ const tools: Record<FeatureName, Toolbox> = {
   phone: phoneTools,
   services: servicesTools,
   team: teamTools,
+  promises: promisesTools,
+  screener: screenerTools,
+  // Nothing in these for the agent to do.
+  away: {},
+  voice: {},
+  apps: {},
 };
 
-/** The tools of every feature that is on. */
-export async function featureTools(db: Db, userId: string): Promise<Toolbox> {
+/** The tools of every feature that is on, by its name. */
+export async function featureTools(db: Db, userId: string): Promise<Record<string, Toolbox>> {
   const features = await getFeatures(db, userId);
-  return Object.assign(
-    {},
-    ...Object.entries(tools).map(([name, set]) => (features[name as FeatureName].on ? set : {})),
+  return Object.fromEntries(
+    Object.entries(tools).filter(([name]) => features[name as FeatureName].on),
   );
 }

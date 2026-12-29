@@ -3,6 +3,7 @@ import type { Db } from "../db";
 import { mailbox, message, thread } from "../db/schema";
 import { env } from "../env";
 import { applyLabels, saveMessages, syncDue } from "../mail/incoming";
+import type { MailQuery } from "../mail/query";
 import type { Mailbox, MailService } from "../mail/service";
 import { type GmailClient, GmailError, type GmailHistory } from "./client";
 import { composeRaw } from "./compose";
@@ -146,10 +147,18 @@ async function applyEvents(db: Db, client: GmailClient, box: Mailbox, events: Gm
  */
 const REFRESH = 10;
 const BATCH = 8;
-const stages = () => [
-  "in:inbox newer_than:30d",
-  `newer_than:${env().IMPORT_DAYS}d -in:spam -in:trash -in:drafts -in:chats`,
-];
+const MAIL = "-in:spam -in:trash -in:drafts -in:chats";
+/** 0 days means everything there is. */
+const stages = ({ importDays }: Pick<Mailbox, "importDays">) => {
+  const days = importDays ?? env().IMPORT_DAYS;
+  return [
+    "in:inbox newer_than:30d",
+    "in:spam newer_than:30d",
+    days ? `newer_than:${days}d ${MAIL}` : MAIL,
+  ];
+};
+/** The place to start again when someone wants more of their older mail. */
+export const OLDER = 2;
 
 async function restartImport(db: Db, client: GmailClient, box: Mailbox) {
   const { historyId } = await client.profile();
@@ -161,7 +170,8 @@ async function restartImport(db: Db, client: GmailClient, box: Mailbox) {
 
 /** Imports the next few conversations, newest first. Picks up where it stopped after a restart. */
 export async function importNext(db: Db, client: GmailClient, box: Mailbox) {
-  const query = stages()[box.importStage % REFRESH];
+  const all = stages(box);
+  const query = all[box.importStage % REFRESH];
   if (!query) return;
   const page = await client.listThreads(query, box.importPageToken, BATCH);
   const ids = (page.threads ?? []).map((t) => t.id);
@@ -176,7 +186,7 @@ export async function importNext(db: Db, client: GmailClient, box: Mailbox) {
   await inTurns(missing, (id) => fetchThread(db, client, box, id, true));
 
   const stage = page.nextPageToken ? box.importStage : box.importStage + 1;
-  const finished = !stages()[stage % REFRESH];
+  const finished = !all[stage % REFRESH];
   await db
     .update(mailbox)
     .set({
@@ -186,6 +196,24 @@ export async function importNext(db: Db, client: GmailClient, box: Mailbox) {
       ...(finished && { syncState: "ready" as const }),
     })
     .where(eq(mailbox.id, box.id));
+}
+
+const day = (date: Date) => date.toISOString().slice(0, 10).replaceAll("-", "/");
+/** The way Gmail wants to be asked. */
+function inTheirWords(query: MailQuery) {
+  const quoted = (text: string) => `"${text.replaceAll('"', " ")}"`;
+  return [
+    query.text,
+    query.from && `from:${quoted(query.from)}`,
+    query.to && `to:${quoted(query.to)}`,
+    query.before && `before:${day(query.before)}`,
+    query.after && `after:${day(query.after)}`,
+    query.hasAttachment && "has:attachment",
+    query.unread && "is:unread",
+    query.starred && "is:starred",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function gmailService(client: GmailClient): MailService {
@@ -211,6 +239,28 @@ export function gmailService(client: GmailClient): MailService {
       });
       const sent = await client.send(raw, reply?.externalThreadId);
       return { messageId: sent.id, threadId: sent.threadId, labels: sent.labelIds ?? ["SENT"] };
+    },
+    async read(messageId) {
+      try {
+        return parseMessage(await client.message(messageId));
+      } catch (error) {
+        if (gone(error)) return null;
+        throw error;
+      }
+    },
+    async find(db, box, query, limit) {
+      const words = inTheirWords(query);
+      if (!words) return;
+      const { threads = [] } = await client.listThreads(`${words} ${MAIL}`, null, limit);
+      const ids = threads.map((t) => t.id);
+      const have = ids.length
+        ? await db
+            .select({ externalId: thread.externalId })
+            .from(thread)
+            .where(and(eq(thread.mailboxId, box.id), inArray(thread.externalId, ids)))
+        : [];
+      const missing = ids.filter((id) => !have.some((t) => t.externalId === id));
+      await inTurns(missing, (id) => fetchThread(db, client, box, id, true), 6);
     },
     async file(messageId, partId) {
       const part = findPart((await client.message(messageId)).payload, partId);

@@ -22,6 +22,7 @@ export const phoneSettings = z.object({
   opened: z.enum(["off", "first", "all"]).default("first"),
   agent: z.boolean().default(true),
   followups: z.boolean().default(true),
+  promises: z.boolean().default(true),
   calendar: z.boolean().default(true),
   team: z.boolean().default(true),
   health: z.boolean().default(true),

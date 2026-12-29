@@ -1,6 +1,7 @@
 import { type LanguageModel, type ModelMessage, streamText, type ToolSet } from "ai";
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { writerFor } from "../ai/autopilot";
+import { lessonsFor } from "../ai/lessons";
 import { agentAtOnce, agentModel, agentRoom, type Embedder, embedder } from "../ai/model";
 import { forPerson } from "../ai/priority";
 import { clip } from "../ai/prompt";
@@ -10,11 +11,14 @@ import { featureTools } from "../features/tools";
 import { boxesFor } from "../mail/access";
 import { listFiles } from "../mail/files";
 import { getPreferences } from "../mail/preferences";
-import { makeRoom, openCalls, renameCalls, results, withoutMarks } from "./history";
+import { offer } from "./groups";
+import { makeRoom, openCalls, renameCalls, results, weigh, withoutMarks } from "./history";
 import { connectedTools } from "./mcp";
+import { markOutside } from "./outside";
 import { instructions } from "./prompt";
-import { claimTask, settle, stillWanted, track } from "./tasks";
+import { askToGoOn, claimTask, settle, stillWanted, track } from "./tasks";
 import { type Context, needsYes, short, type Task, type Toolbox, ToolProblem } from "./tool";
+import { agreeTools } from "./tools/agree";
 import { growTools, madeTools } from "./tools/grow";
 import { listTools } from "./tools/lists";
 import { mailTools } from "./tools/mail";
@@ -24,7 +28,14 @@ import { openWeb, type Web } from "./web";
 
 const MAX_STEPS = 200;
 const HEARTBEAT = 20_000;
-const builtIn: Toolbox = { ...growTools, ...mailTools, ...listTools, ...writeTools, ...webTools };
+const builtIn: Toolbox = {
+  ...growTools,
+  ...agreeTools,
+  ...mailTools,
+  ...listTools,
+  ...writeTools,
+  ...webTools,
+};
 
 export type Deps = {
   model: LanguageModel;
@@ -128,6 +139,10 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
         db.select().from(agentMemory).where(eq(agentMemory.userId, userId)),
         db.select().from(agentSkill).where(eq(agentSkill.userId, userId)),
       ]);
+      const said = await db
+        .select({ text: agentEvent.text, files: agentEvent.fileIds })
+        .from(agentEvent)
+        .where(and(eq(agentEvent.taskId, task.id), eq(agentEvent.kind, "person")));
       const first = task.mailboxId ?? prefs.defaultMailboxId;
       // The one that new mail leaves from comes first, so one that can only be read comes last.
       const place = (box: (typeof own)[number]) =>
@@ -142,9 +157,30 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
         me: await writerFor(db, { ...boxes[0], userId }),
         prefs,
         now: now(),
+        spend: async (tokens) => {
+          if (tokens)
+            await db
+              .update(agentTask)
+              .set({ tokens: sql`${agentTask.tokens} + ${Math.round(tokens)}` })
+              .where(eq(agentTask.id, task.id));
+        },
         ...rest,
       };
-      const tools: Toolbox = { ...builtIn, ...extra, ...made, ...services.tools };
+      const {
+        offered,
+        all: tools,
+        groupOf,
+      } = offer(
+        {
+          builtIn,
+          features: extra,
+          made,
+          services: services.tools,
+          hasSkills: skills.length > 0,
+        },
+        said.some((e) => e.files.length) ? [...task.tools, "lists"] : task.tools,
+        said.map((e) => e.text).join("\n"),
+      );
 
       // First everything the model asked for.
       const open = openCalls(task.messages);
@@ -152,7 +188,24 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
         const calls = await runCalls(context, tools, open);
         if (calls.some((c) => c.state === "waiting")) return await settle(db, task, "asking");
         const limit = Math.max(1500, Math.floor((room * 3.6 * 0.35) / open.length));
+        // Text by others always comes in these marks. The mail tools look at who wrote it.
+        const looked = new Set(["search_mail", "list_mail", "read_mail"]);
+        if (
+          calls.some(
+            (c) =>
+              /<page\b/.test(c.output ?? "") ||
+              (!looked.has(c.tool) && /<email\b/.test(c.output ?? "")),
+          )
+        )
+          await markOutside(context);
+        // What it opened stays open, and so does a set it used without asking for it.
+        const opened = calls.flatMap((c) =>
+          c.tool === "get_tools"
+            ? ((c.input as { sets?: string[] }).sets ?? [])
+            : (groupOf(c.tool) ?? []),
+        );
         await save({
+          tools: [...new Set([...task.tools, ...opened])],
           messages: [
             ...task.messages,
             results(
@@ -173,6 +226,17 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
         continue;
       }
 
+      const rules = instructions(context, {
+        memories,
+        skills,
+        missing: services.failed,
+        lessons: await lessonsFor(
+          db,
+          userId,
+          boxes.map((box) => box.id),
+        ),
+      });
+
       // Then what the person said since.
       const heard = await db
         .select()
@@ -191,7 +255,7 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
           userId,
           heard.flatMap((e) => e.fileIds),
         );
-        const said = heard.map((e): ModelMessage => {
+        const news = heard.map((e): ModelMessage => {
           const added = files.filter((f) => e.fileIds.includes(f.id));
           const list = added.map((f) => `${short(f.id)} "${f.name}"`).join(", ");
           return {
@@ -199,26 +263,39 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
             content: `${e.text}${list ? `\n\nFiles, read them with read_file: ${list}` : ""}`,
           };
         });
-        await save({ messages: [...task.messages, ...said], seen: heard.at(-1)?.id });
+        await save({
+          messages: [...task.messages, ...news],
+          seen: heard.at(-1)?.id,
+          // Someone is there and wants more, so the count for the limit starts again.
+          tokensFrom: task.tokens,
+        });
       } else if (task.messages.at(-1)?.role === "assistant") {
         // It had finished, and there is nothing new.
         return await settle(db, task, "done");
       }
 
+      // Whatever it costs, it does not go on for ever without being asked to.
+      if (prefs.agentTokens && task.tokens - task.tokensFrom >= prefs.agentTokens)
+        return await askToGoOn(db, task);
+
       // The tools and rules take a good part of what a small model can hold.
+      const taken = weigh([rules, Object.entries(offered).map(([n, t]) => [n, t.description])]);
       const messages = await forPerson(() =>
-        makeRoom(context.model, task.messages, Math.max(4000, room - 9000), signal),
+        makeRoom(context.model, task.messages, Math.max(4000, room - taken * 1.6 - 6500), signal),
       );
-      const reply = await ask(
-        context,
-        tools,
-        messages,
-        instructions(context, { memories, skills, missing: services.failed }),
-      );
+      const reply = await ask(context, offered, messages, rules);
       const { messages: answer, rename } = renameCalls(reply.messages, task.steps + 1);
       const calls: (typeof agentCall.$inferInsert)[] = [];
       for (const call of reply.calls)
-        calls.push(await describe(context, tools, call, rename(call.toolCallId)));
+        calls.push(
+          await describe(
+            context,
+            tools,
+            // Not on offer in this step, but it is there. It runs, and its set is open from now on.
+            offered[call.toolName] ? call : { ...call, invalid: false, input: asData(call.input) },
+            rename(call.toolCallId),
+          ),
+        );
       await db.transaction(async (tx) => {
         if (reply.text.trim())
           await tx
@@ -304,12 +381,22 @@ async function ask(
     ]);
     return {
       text: withoutMarks(text),
-      messages: reply as ModelMessage[],
+      // The SDK answers calls it does not know by itself. Here every call gets its result later.
+      messages: (reply as ModelMessage[]).filter((m) => m.role !== "tool"),
       tokens: usage.totalTokens ?? 0,
       calls: calls as Reply["calls"],
     };
   });
 }
+
+const asData = (input: unknown) => {
+  if (typeof input !== "string") return input;
+  try {
+    return JSON.parse(input);
+  } catch {
+    return input;
+  }
+};
 
 /** What to write down before anything happens, and whether the person has to agree first. */
 async function describe(
@@ -341,7 +428,9 @@ async function describe(
     const input = parsed.data;
     more = { input, label: clip(tool.label(input), 160) };
     try {
-      if (await needsYes(tool, c.prefs.agentAsks, c, input))
+      const wrong = await tool.check?.(c, input);
+      if (wrong) more = { ...more, state: "failed", output: wrong, finishedAt: new Date() };
+      else if (await needsYes(tool, c.prefs.agentAsks, c, input))
         more = { ...more, state: "waiting", preview: (await tool.preview?.(c, input)) ?? input };
     } catch (error) {
       more = { ...more, state: "failed", output: tell(error), finishedAt: new Date() };

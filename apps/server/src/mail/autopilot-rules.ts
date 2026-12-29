@@ -54,7 +54,7 @@ export const listRules = (db: Db, userId: string, mailboxId?: string) =>
 
 /** Works out what a rule changes on a thread, and what it looked like before. */
 function changesFrom(before: Thread, action: RuleAction) {
-  const patch: Undo = {};
+  const patch: Omit<Undo, "snoozedUntil"> = {};
   if (action.status && before.status === "inbox")
     Object.assign(patch, { status: action.status, unread: false });
   if (action.lane && before.lane !== action.lane) patch.lane = action.lane;
@@ -62,7 +62,7 @@ function changesFrom(before: Thread, action: RuleAction) {
   if (action.label && !before.labels.includes(action.label))
     patch.labels = [...before.labels, action.label];
   const undo = Object.fromEntries(
-    Object.keys(patch).map((key) => [key, before[key as keyof Undo]]),
+    Object.keys(patch).map((key) => [key, before[key as keyof typeof before]]),
   ) as Undo;
   return { patch, undo };
 }
@@ -75,7 +75,7 @@ export async function applyRules(
 ) {
   for (const { id, text, action } of rules) {
     const [current] = await db.select().from(thread).where(eq(thread.id, threadId));
-    if (!current || current.status === "trash") return;
+    if (!current || !["inbox", "done"].includes(current.status)) return;
     const { patch, undo } = changesFrom(current, action);
     if (!Object.keys(patch).length) continue;
     await db.update(thread).set(withDone(patch)).where(eq(thread.id, threadId));
@@ -179,8 +179,15 @@ export async function undoActivity(db: Db, userId: string, id: string) {
       and(eq(activity.id, id), eq(activity.undone, false), may(userId, "answer", thread.mailboxId)),
     );
   if (!found) return false;
-  if (Object.keys(found.before).length)
-    await db.update(thread).set(withDone(found.before)).where(eq(thread.id, found.threadId));
+  const { snoozedUntil, ...before } = found.before;
+  const back = {
+    ...before,
+    ...(snoozedUntil !== undefined && {
+      snoozedUntil: snoozedUntil ? new Date(snoozedUntil) : null,
+    }),
+  };
+  if (Object.keys(back).length)
+    await db.update(thread).set(withDone(back)).where(eq(thread.id, found.threadId));
   await db.update(activity).set({ undone: true }).where(eq(activity.id, id));
   return true;
 }

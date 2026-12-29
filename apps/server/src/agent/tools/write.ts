@@ -2,7 +2,7 @@ import { and, eq, inArray, like, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { fromLocal, localTime } from "../../ai/clock";
 import { quote } from "../../ai/prompt";
-import { agentEvent, outgoing, type Person } from "../../db/schema";
+import { outgoing, type Person } from "../../db/schema";
 import { onNeverList } from "../../features/health/never";
 import { writtenBy } from "../../mail/access";
 import { listContacts } from "../../mail/contacts";
@@ -11,9 +11,12 @@ import { discardDraft, queueDraft, saveDraft } from "../../mail/outbox";
 import { listSent, sentFilters } from "../../mail/sent";
 import { getThread } from "../../mail/threads";
 import { replyRecipients } from "../../mail/today";
+import { checkDrafts, sendBack } from "../check";
 import { columnName } from "../csv";
+import { named, wroteTo } from "../outside";
 import { paceTimes } from "../pace";
 import { agentTool, type Context, short, type Toolbox, ToolProblem } from "../tool";
+import { spendGrant } from "./agree";
 import { openTable, saveRow } from "./lists";
 import { findThreads } from "./mail";
 
@@ -110,26 +113,19 @@ async function planSending(c: Context, { drafts = [], list, when, spread }: Send
   return { ready, times, twice, never: [...never] };
 }
 
-/** Addresses the person never gave and never wrote with, so a page or a stranger may have. */
+/** Addresses the person never gave and never wrote to, so a page or a stranger may have. */
 async function strangers(c: Context, to: string[]) {
-  const [known, events] = await Promise.all([
-    people(c),
-    c.db
-      .select()
-      .from(agentEvent)
-      .where(and(eq(agentEvent.taskId, c.task.id), ne(agentEvent.kind, "agent"))),
-  ]);
-  const { readFile } = await import("../../mail/files");
-  const files = await Promise.all(
-    events.flatMap((e) => e.fileIds).map((id) => readFile(c.db, c.userId, id)),
-  );
-  const given = [
-    ...events.filter((e) => e.kind === "person").map((e) => e.text),
-    ...files.map((f) => f?.data.toString("utf8") ?? ""),
-  ]
-    .join("\n")
-    .toLowerCase();
-  return to.filter((a) => !known.has(a) && !given.includes(a));
+  if (!to.length) return [];
+  const [known, given] = await Promise.all([wroteTo(c, to), named(c, to)]);
+  return to.filter((a) => !known.has(a) && !given.has(a));
+}
+/** What a yes to the plan covers: these people, this many, and nobody else. */
+async function isAgreed(c: Context, ready: { to: Person[]; cc: Person[]; bcc: Person[] }[]) {
+  const { grant } = c.task;
+  if (!grant || !ready.length || ready.length > grant.send) return false;
+  const all = addresses(ready);
+  const given = await named(c, all);
+  return all.every((a) => grant.to.includes(a) || given.has(a));
 }
 const addresses = (list: { to: Person[]; cc: Person[]; bcc: Person[] }[]) => [
   ...new Set(list.flatMap((d) => [...d.to, ...d.cc, ...d.bcc].map((p) => p.address.toLowerCase()))),
@@ -234,6 +230,8 @@ export const writeTools: Toolbox = {
           ...(change.subject && { subject: plainDashes(change.subject) }),
           ...(text && { html: textToHtml(text) + signatureHtml(box?.signature ?? "") }),
         });
+        if (text)
+          await c.db.update(outgoing).set({ written: text }).where(eq(outgoing.id, draft.id));
         lines.push(`${change.id}: changed`);
       }
       // Only its own. What the person wrote stays, whatever the model thinks.
@@ -352,11 +350,29 @@ export const writeTools: Toolbox = {
         twice,
         never,
         strangers: await strangers(c, addresses(ready)),
+        checked: (await checkDrafts(c, ready)).map(({ id, findings, unread }) => ({
+          id,
+          findings,
+          unread,
+        })),
       };
     },
+    check: async (c, input) => sendBack(c, (await planSending(c, input)).ready),
     unsure: async (c, input) => {
       const { ready } = await planSending(c, input);
-      return (await strangers(c, addresses(ready))).length > 0;
+      if ((await checkDrafts(c, ready)).some((k) => k.findings.length || k.unread)) return true;
+      if (await isAgreed(c, ready)) return false;
+      const all = addresses(ready);
+      if ((await strangers(c, all)).length) return true;
+      // The person named everyone in this task themselves, so nobody else chose them.
+      const given = await named(c, all);
+      return c.task.outside && all.some((a) => !given.has(a));
+    },
+    agreed: async (c, input) => {
+      if (c.prefs.agentAsks === "sending" || c.prefs.agentAsks === "always")
+        return isAgreed(c, (await planSending(c, input)).ready);
+      // Never means never, for people they named or agreed to. The others are asked about above.
+      return true;
     },
     repeatable: true,
     run: async (c, input) => {
@@ -375,6 +391,7 @@ export const writeTools: Toolbox = {
         const queued = await queueDraft(c.db, c.userId, draft.id, times[i]);
         if (queued?.status === "held") held++;
       }
+      await spendGrant(c, { send: ready.length });
       if (held)
         return `${held} of ${ready.length} wait until someone else who works in that shared mailbox says yes. Tell the person.`;
       const last = times.at(-1);
@@ -395,7 +412,10 @@ type Email = {
 async function writeOne(c: Context, names: Map<string, string>, email: Email, seed: string) {
   const made = await compose(c, names, email, seed);
   if (typeof made !== "string")
-    await c.db.update(outgoing).set({ taskId: c.task.id }).where(eq(outgoing.id, made.id));
+    await c.db
+      .update(outgoing)
+      .set({ taskId: c.task.id, written: plainDashes(email.text) })
+      .where(eq(outgoing.id, made.id));
   return made;
 }
 async function compose(c: Context, names: Map<string, string>, email: Email, seed: string) {

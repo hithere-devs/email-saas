@@ -1,5 +1,5 @@
 import { addressParser, decodeWords } from "postal-mime";
-import type { Person } from "../db/schema";
+import type { Person, Unsubscribe } from "../db/schema";
 import { type Report, readReport } from "../mail/bounce";
 import { htmlToText, textToHtml, tidyText, withoutQuotes } from "../mail/html";
 import { withoutPixels } from "../mail/tracking";
@@ -25,6 +25,10 @@ export type ParsedMessage = {
   html: string;
   text: string;
   unsubscribeUrl: string | null;
+  /** How its sender can be told to stop, besides opening that page. */
+  unsubscribe: Unsubscribe;
+  /** An answer that says someone is away. */
+  away: boolean;
   /** The headers say a program sent this, not a person. */
   automated: boolean;
   rfcId: string | null;
@@ -72,6 +76,17 @@ function unsubscribePage(value: string) {
   const url = value.match(/<(https:\/\/[^>\s]+)>/i)?.[1];
   return url && url.length < 2000 ? url : null;
 }
+
+/** With this header one request is enough, and nobody has to click through a page. RFC 8058. */
+const unsubscribeWays = (top: GmailPart | undefined): Unsubscribe => {
+  const list = header(top, "list-unsubscribe");
+  return {
+    oneClick:
+      Boolean(unsubscribePage(list)) &&
+      /list-unsubscribe\s*=\s*one-click/i.test(header(top, "list-unsubscribe-post")),
+    mail: list.match(/<(mailto:[^>\s]+)>/i)?.[1]?.slice(0, 1000) ?? null,
+  };
+};
 
 /** Senders of automated mail say so, mostly to keep out-of-office replies away. */
 const sentByProgram = (top: GmailPart | undefined) =>
@@ -154,6 +169,8 @@ export function parseMessage(message: GmailMessage): ParsedMessage {
     // Postgres can only search text up to a certain size.
     text: readable.slice(0, 200_000),
     unsubscribeUrl: unsubscribePage(header(top, "list-unsubscribe")),
+    unsubscribe: unsubscribeWays(top),
+    away: /^\s*auto-replied/i.test(header(top, "auto-submitted")),
     automated,
     rfcId: header(top, "message-id").match(/<[^<>\s]+>/)?.[0] ?? null,
     references: ids ? [...new Set(ids)].slice(-30).join(" ") : null,

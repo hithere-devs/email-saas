@@ -21,6 +21,9 @@ export async function getPreferences(db: Db, userId: string): Promise<Preference
       sendFromHour: 9,
       sendToHour: 18,
       sendWeekends: false,
+      agentChecks: true,
+      agentTokens: 2_000_000,
+      learnEdits: true,
     };
   const { userId: _, ...rest } = found;
   return rest;
@@ -42,6 +45,7 @@ export type MailboxPatch = Partial<{
   color: MailboxColor;
   inCombined: boolean;
   archiveOnDone: boolean;
+  importDays: number | null;
   autopilotOn: boolean;
   followUpDays: number;
   style: string;

@@ -6,6 +6,7 @@ import { type FolderRole, mailbox, mailConnection, mailPlace } from "../../db/sc
 import { type ParsedMessage, parseMessage } from "../../gmail/parse";
 import { saveMessages } from "../../mail/incoming";
 import type { OutgoingMail } from "../../mail/providers";
+import type { MailQuery } from "../../mail/query";
 import { AccessEnded, type Change, type Mailbox, type MailService } from "../../mail/service";
 import type { FeatureSettings } from "../settings";
 import { conversationOf } from "./conversations";
@@ -117,6 +118,16 @@ async function describe(imap: ImapFlow, uids: number[]): Promise<NewPlace[]> {
 }
 const find = async (imap: ImapFlow, query: Parameters<ImapFlow["search"]>[0]) =>
   ((await imap.search(query, { uid: true })) || []) as number[];
+
+const inTheirWords = (query: MailQuery): Parameters<ImapFlow["search"]>[0] => ({
+  ...(query.text && { text: query.text }),
+  ...(query.from && { from: query.from }),
+  ...(query.to && { to: query.to }),
+  ...(query.before && { before: query.before }),
+  ...(query.after && { since: query.after }),
+  ...(query.unread && { seen: false }),
+  ...(query.starred && { flagged: true }),
+});
 
 /** What is new, changed or gone in one folder since the last look. */
 async function look(
@@ -459,11 +470,13 @@ export function imapService(
     const moves = places.flatMap(({ place, folder }) => {
       let to: Folder | "done" | undefined;
       if (add.includes("TRASH")) to = folder.role === "trash" ? undefined : roleOf(all, "trash");
+      else if (add.includes("SPAM"))
+        to = folder.role === "junk" || folder.role === "sent" ? undefined : roleOf(all, "junk");
       else if (add.includes("INBOX"))
         // What was sent stays with the sent mail.
         to = folder.role === "inbox" || folder.role === "sent" ? undefined : roleOf(all, "inbox");
-      else if (remove.includes("TRASH"))
-        to = folder.role === "trash" ? roleOf(all, "sent") : undefined;
+      else if (remove.includes("TRASH") || remove.includes("SPAM"))
+        to = folder.role === "trash" || folder.role === "junk" ? roleOf(all, "sent") : undefined;
       else if (remove.includes("INBOX")) to = folder.role === "inbox" ? "done" : undefined;
       return to ? [{ place, folder, to }] : [];
     });
@@ -503,7 +516,9 @@ export function imapService(
           const looked = folder.state.lookedAt ? Date.parse(folder.state.lookedAt) : 0;
           if (!isMain(folder.role) && Date.now() - looked < OTHERS_EVERY) continue;
           try {
-            await look(db, imap, box, folder, settings.importDays, touched);
+            const { importDays } = settings;
+            const days = folder.role === "junk" ? Math.min(30, importDays) : importDays;
+            await look(db, imap, box, folder, days, touched);
           } catch (error) {
             // One folder that can't be opened, such as a shared one, does not stop the others.
             if (!(error as { mailboxMissing?: boolean }).mailboxMissing && folder.role === "inbox")
@@ -547,6 +562,42 @@ export function imapService(
         }).catch((error) => console.error("The copy of a sent message was not kept:", error));
       return receipt;
     },
+
+    read: (key) =>
+      use(async (imap) => {
+        const [found] = await placesOf(db, box.id, [key]);
+        if (!found) return null;
+        let read: ParsedMessage | null = null;
+        await fetchMail(imap, found.folder, [found.place], maxBytes, new Map(), async (_, mail) => {
+          read = mail;
+        });
+        return read;
+      }),
+
+    find: (_db, _box, query, limit) =>
+      use(async (imap) => {
+        const watched = (await folders(imap)).filter((f) => f.watched);
+        const all = watched.find((f) => f.role === "all");
+        const places = all
+          ? [all]
+          : watched.filter((f) => ["inbox", "archive", "sent", "other"].includes(f.role));
+        let fresh = 0;
+        for (const folder of places.slice(0, 12)) {
+          const lock = await imap.getMailboxLock(folder.externalId, { readOnly: true });
+          try {
+            const have = new Set((await livePlaces(db, folder.id)).map((p) => p.uid));
+            const uids = (await find(imap, inTheirWords(query)))
+              .filter((uid) => !have.has(String(uid)))
+              .slice(-limit);
+            const found = uids.length ? await describe(imap, uids.reverse()) : [];
+            fresh += found.length;
+            await addPlaces(db, box, folder, found, { backlog: true });
+          } finally {
+            lock.release();
+          }
+        }
+        if (fresh) await bringIn(imap, true, Math.min(fresh, limit));
+      }),
 
     file: (key, partId) =>
       use(async (imap) => {

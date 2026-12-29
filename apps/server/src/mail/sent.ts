@@ -78,7 +78,7 @@ export async function listSent(
       and(
         inView(db, userId, mailboxId, thread.mailboxId),
         eq(message.outgoing, true),
-        sql`${thread.status} <> 'trash'`,
+        sql`${thread.status} not in ('trash', 'spam')`,
         only[filter],
         taskId
           ? sql`exists (select 1 from outgoing o where o.task_id = ${taskId} and o.status = 'sent' and o.thread_id = "message"."thread_id")`
@@ -137,7 +137,7 @@ export async function countSent(db: Db, userId: string, mailboxId?: string, now 
       and(
         inView(db, userId, mailboxId, thread.mailboxId),
         eq(message.outgoing, true),
-        sql`${thread.status} <> 'trash'`,
+        sql`${thread.status} not in ('trash', 'spam')`,
         sql`${message.sentAt} > ${new Date(now.getTime() - 30 * DAY).toISOString()}::timestamptz`,
       ),
     );

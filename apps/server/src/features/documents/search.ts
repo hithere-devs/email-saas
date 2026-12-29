@@ -53,7 +53,7 @@ export async function searchFiles(
       and(
         inView(db, userId, mailboxId, thread.mailboxId),
         eq(document.userId, userId),
-        sql`${thread.status} <> 'trash'`,
+        sql`${thread.status} not in ('trash', 'spam')`,
         sql`${documentPart.search} @@ ${query}`,
       ),
     )

@@ -9,6 +9,7 @@ import { withNotes } from "../features/people/ai";
 import { applyRules, lookBack, toRead, wantsSomething } from "../mail/autopilot-rules";
 import { getPreferences } from "../mail/preferences";
 import { otherPeople } from "../mail/rules";
+import { lessonsFor } from "./lessons";
 import { learnStyle, prepareConversation, writeNudge } from "./prepare";
 import type { Writer } from "./prompt";
 
@@ -86,11 +87,18 @@ export async function writerFor(
   db: Db,
   box: Pick<
     typeof mailbox.$inferSelect,
-    "userId" | "name" | "address" | "style" | "about" | "signature"
+    "id" | "userId" | "name" | "address" | "style" | "about" | "signature"
   >,
 ): Promise<Writer> {
   const { timeZone } = await getPreferences(db, box.userId);
-  const { name, address, style, about, signature } = box;
+  const { name, address, about, signature } = box;
+  const learned = (await lessonsFor(db, box.userId, [box.id])).get(box.id);
+  const style = [
+    box.style,
+    learned && `What they changed in earlier drafts, so do it right away:\n${learned}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
   return { name, address, style, about, signature, timeZone };
 }
 
@@ -114,7 +122,11 @@ export async function prepareNext(
   model: LanguageModel,
   { now = new Date(), signal }: Options = {},
 ) {
-  const claimed = await claim(db, and(toRead(now), sql`${thread.status} <> 'trash'`), readingOrder);
+  const claimed = await claim(
+    db,
+    and(toRead(now), inArray(thread.status, ["inbox", "done"])),
+    readingOrder,
+  );
   if (!claimed) return false;
   const { found, box, messages, me } = claimed;
   const latest = messages.at(-1);

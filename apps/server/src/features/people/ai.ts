@@ -87,7 +87,7 @@ export async function writeAbout(
     .where(
       and(
         inView(db, userId, undefined, thread.mailboxId),
-        sql`${thread.status} <> 'trash'`,
+        sql`${thread.status} not in ('trash', 'spam')`,
         sql`((not ${message.outgoing} and lower(${message.from} ->> 'address') = any(${sql.param(addresses)}::text[]))
           or (${message.outgoing} and exists (select 1 from jsonb_array_elements(${message.to} || ${message.cc}) r
             where lower(r.value ->> 'address') = any(${sql.param(addresses)}::text[]))))`,

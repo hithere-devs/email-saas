@@ -304,7 +304,7 @@ function mayRead(userId: string, settings: Settings, now: Date) {
   return and(
     eq(mailbox.userId, userId),
     mailboxIds ? inArray(mailbox.id, mailboxIds.length ? mailboxIds : [""]) : undefined,
-    sql`${thread.status} <> 'trash'`,
+    sql`${thread.status} not in ('trash', 'spam')`,
     settings.sent ? undefined : eq(message.outgoing, false),
     settings.automatic
       ? undefined

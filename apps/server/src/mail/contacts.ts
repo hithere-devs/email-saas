@@ -11,7 +11,7 @@ export async function listContacts(db: Db, userId: string, mailboxId?: string): 
     inner join thread t on t.id = m.thread_id
     inner join mailbox b on b.id = t.mailbox_id
     cross join lateral jsonb_array_elements(jsonb_build_array(m."from") || m."to" || m.cc) p(value)
-    where b.id in ${boxIds(userId, "read")}
+    where b.id in ${boxIds(userId, "read")} and t.status not in ('spam', 'held')
       and (${mailboxId ?? null}::text is null or b.id = ${mailboxId ?? null})
       and lower(p.value ->> 'address') not in (
         select lower(address) from mailbox where id in ${boxIds(userId, "read")}

@@ -87,7 +87,7 @@ describe.each([
     mail = await FakeMail.start(plugins);
   });
 
-  it("brings in what is there, with its state, and leaves junk and drafts alone", async () => {
+  it("brings in what is there, with its state, knows junk, and leaves drafts alone", async () => {
     mail.deliver({ subject: "New" });
     mail.deliver({ subject: "Seen", flags: ["\\Seen", "\\Flagged"] });
     mail.deliver({ subject: "Filed", flags: ["\\Seen"] }, "Archive");
@@ -112,13 +112,14 @@ describe.each([
       Project: ["done", false, false],
       "Thrown away": ["trash", false, false],
       Mine: ["done", false, false],
+      Junk: ["spam", false, false],
     });
     const [box] = await db.select().from(mailbox);
     expect(box).toMatchObject({
       syncState: "ready",
       label: "sam",
       provider: "imap",
-      importedThreads: 6,
+      importedThreads: 7,
     });
     const [own] = await db.select().from(message).where(eq(message.subject, "Mine"));
     expect(own?.outgoing).toBe(true);
