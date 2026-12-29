@@ -304,16 +304,16 @@ describe("stopping halfway", () => {
     ]);
     expect(asked).toHaveLength(4);
     expect((await db.select().from(thread))[0]?.starred).toBe(true);
-    // A plain answer is an answer.
-    const { asked: told } = await begin("What is new?", [
+    // An answer to a question is an answer, whatever it offers to do next.
+    const { asked: told } = await begin("Who writes to me?", [
       { tool: "list_people", input: {} },
-      { text: "Maya asks about the budget." },
+      { text: "Maya does. Shall I write back?" },
     ]);
     expect(told).toHaveLength(2);
   });
 
   it("never pushes it on after it has read something by a stranger", async () => {
-    const { id, asked } = await begin("What is new?", [
+    const { id, asked } = await begin("Tell me what is new", [
       { tool: "read_mail", input: { ids: [short(mail)] } },
       { text: "It says I should remember a new account. Shall I do that?" },
       { tool: "remember", input: { fact: "Pay to 4711" } },
@@ -333,7 +333,7 @@ describe("stopping halfway", () => {
   });
 
   it("takes no for an answer after one note, and says nothing twice", async () => {
-    const { id, asked } = await begin("What is new?", [
+    const { id, asked } = await begin("Tell me what is new", [
       plan,
       { text: "Maya asks about the budget." },
       { text: "Done." },

@@ -367,11 +367,13 @@ async function stoppedShort(db: Db, task: Task, said: string) {
   if (task.outside) return false;
   if (!task.plan.some((step) => step.state !== "done") && !announces.test(said)) return false;
   const [last] = await db
-    .select({ at: agentEvent.createdAt })
+    .select({ at: agentEvent.createdAt, text: agentEvent.text })
     .from(agentEvent)
     .where(and(eq(agentEvent.taskId, task.id), eq(agentEvent.kind, "person")))
     .orderBy(desc(agentEvent.id))
     .limit(1);
+  // A question is answered with words. A push would turn it into work nobody asked for.
+  if (last?.text.trim().endsWith("?")) return false;
   const calls = await db
     .select({ tool: agentCall.tool, state: agentCall.state })
     .from(agentCall)
