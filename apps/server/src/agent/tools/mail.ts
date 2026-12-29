@@ -102,7 +102,7 @@ export const mailTools: Toolbox = {
 
   list_mail: agentTool({
     description:
-      "List conversations in a place, newest first. Lanes of the inbox: reply (the person must act), waiting (for someone else), read, rest (newsletters, offers). Also snoozed, starred, sent, done, trash.",
+      "List conversations in a place, newest first. Lanes of the inbox: reply (others wait for the person, who must answer or act), waiting (the person wrote last and waits: these people have not answered yet), read, rest (newsletters, offers). Also snoozed, starred, sent, done, trash.",
     input: z.object({ place: z.enum(threadViews), page: z.number().int().min(1).optional() }),
     label: ({ place }) => `Looking through ${place}`,
     repeatable: true,
@@ -201,7 +201,7 @@ export const mailTools: Toolbox = {
 
   make_rule: agentTool({
     description:
-      'Make a standing rule for mail that arrives from now on: file it, star it, label it or move it to a lane. Every email is read and held against the words of the rule, so conditions and exceptions are fine, like "unless a build failed". When something should be written, answered or looked up each time, use start_when instead. For mail that is already there, use file_mail.',
+      'Make a standing rule for mail that arrives from now on: file it, star it, label it or move it to a lane. Every email is read and held against the words of the rule, so conditions and exceptions are fine, like "unless a build failed". Their words are enough: never ask how to recognise the mail. When something should be written, answered or looked up each time, use start_when instead. For mail that is already there, use file_mail.',
     input: z.object({
       rule: z.string().min(3).max(300).describe("In the person's words, with any exception"),
       from_address: z.email().optional().describe("Only when it is about one sender"),

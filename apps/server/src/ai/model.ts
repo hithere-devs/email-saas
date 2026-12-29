@@ -1,10 +1,48 @@
 import { createAmazonBedrock } from "@ai-sdk/amazon-bedrock";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
-import { embedMany } from "ai";
+import { embedMany, wrapLanguageModel } from "ai";
 import { EMBEDDING_DIMENSIONS } from "../db/schema";
 import { env } from "../env";
 import { oneAtATime } from "./priority";
+
+/**
+ * The first whole JSON object in an answer. Asked for one, some models give a second one right after
+ * it, or words around it, and the whole answer would be lost.
+ */
+export function firstObject(text: string) {
+  const start = text.indexOf("{");
+  if (start < 0) return text;
+  let depth = 0;
+  let quoted = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return text.slice(start, i + 1);
+  }
+  return text;
+}
+
+type Model = Parameters<typeof wrapLanguageModel>[0]["model"];
+export const tolerant = (model: Model) =>
+  wrapLanguageModel({
+    model,
+    middleware: {
+      wrapGenerate: async ({ doGenerate, params }) => {
+        const answer = await doGenerate();
+        if (params.responseFormat?.type !== "json") return answer;
+        // A second object can come as a part of its own, so they are looked at together.
+        const said = answer.content.flatMap((part) => (part.type === "text" ? part.text : []));
+        const others = answer.content.filter((part) => part.type !== "text");
+        const text = firstObject(said.join(""));
+        return { ...answer, content: [...others, { type: "text" as const, text }] };
+      },
+    },
+  });
 
 type Service = { baseURL: string; apiKey?: string; name: string };
 /**
@@ -14,18 +52,18 @@ type Service = { baseURL: string; apiKey?: string; name: string };
 function open({ baseURL, apiKey, name }: Service, model: string) {
   const { protocol, hostname } = new URL(baseURL);
   if (protocol === "bedrock:")
-    return createAmazonBedrock({
-      region: hostname,
-      credentialProvider: fromNodeProviderChain(),
-    })(model);
-  return createOpenAICompatible({
+    return tolerant(
+      createAmazonBedrock({ region: hostname, credentialProvider: fromNodeProviderChain() })(model),
+    );
+  const service = createOpenAICompatible({
     name,
     baseURL,
     apiKey,
     // Sends the expected answer format along, which sorting depends on.
     supportsStructuredOutputs: name === "ai",
     includeUsage: true,
-  }).chatModel(model);
+  });
+  return tolerant(service.chatModel(model));
 }
 
 /** The configured chat model, or null when this install has none. */

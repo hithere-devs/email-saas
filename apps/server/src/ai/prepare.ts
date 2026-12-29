@@ -199,11 +199,11 @@ export async function compileRule(model: LanguageModel, text: string, senders: P
     output: Output.object({ schema: compiled }),
     instructions: `The user describes a rule for their email. Say what it does, in JSON with these keys:
 
-understood: true if it names any kind of mail and something to do with it. Conditions about what an email says are fine, like "unless something failed". Every email will be read and judged later, so never ask how to recognise it.
+understood: true if it names any kind of mail, such as receipts, invoices or build notices, and something to do with it. Conditions about what an email says are fine, like "unless something failed". Every email will be read and judged later, so never ask how to recognise it. When several senders below fit a name, the rule is about all of them: understood is true and sender is null.
 problem: null when understood, otherwise one short plain sentence that says what is missing.
 sender: when the rule is simply about everything from one person or company in the list below, their address. Null when there is any other condition, or when it is about a kind of mail.
 markDone: true for archive, hide, skip, clear, get rid of, or mark done.
-lane: "reply", "waiting", "read" or "rest" if mail should move there, otherwise null. Newsletters and unimportant mail go to "rest".
+lane: "reply", "waiting", "read" or "rest", only if the user says that mail should move there. Marking done is not moving. Otherwise null. Newsletters and unimportant mail go to "rest".
 star: true if it should be starred, flagged or marked important.
 label: a label to add, or null.
 
@@ -213,9 +213,12 @@ Senders:
 ${senders.map((s) => `${s.name} <${s.address}>`).join("\n")}`,
     prompt: text,
   });
+  // Asked for a label, a model may move the mail as well. Then only a lane that was named counts.
+  const more = output.markDone || output.star || output.label?.trim();
+  const lane = output.lane && (!more || words(text).includes(output.lane)) ? output.lane : null;
   const action: RuleAction = {
     ...(output.markDone && { status: "done" as const }),
-    ...(output.lane && { lane: output.lane }),
+    ...(lane && { lane }),
     ...(output.star && { starred: true as const }),
     ...(output.label?.trim() && { label: output.label.trim().slice(0, 40) }),
   };
@@ -223,9 +226,29 @@ ${senders.map((s) => `${s.name} <${s.address}>`).join("\n")}`,
     throw new RuleProblem(
       output.problem?.trim() || "Say which mail this is about and what should happen to it.",
     );
-  const sender = output.sender?.toLowerCase();
-  const known = senders.find((s) => sender?.includes(s.address.toLowerCase()));
-  return { text, fromAddress: known?.address ?? null, action };
+  return { text, fromAddress: ruleSender(text, output.sender, senders), action };
+}
+
+const words = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+/**
+ * The one sender a rule is about, when that is all it says. A model may see a sender in words that
+ * only sound alike, such as The Weekly Build in "build notices", or forget what follows "unless".
+ * With two addresses of one person, a rule for the first would miss the second. Without a sender,
+ * every email is read and held against the words of the rule, which is always right.
+ */
+export function ruleSender(text: string, said: string | null, senders: Person[]) {
+  const known = senders.find((s) => said?.toLowerCase().includes(s.address.toLowerCase()));
+  if (!known) return null;
+  const inRule = words(text);
+  if (inRule.some((w) => ["unless", "except", "only", "if", "when", "but", "without"].includes(w)))
+    return null;
+  if (text.toLowerCase().includes(known.address.toLowerCase())) return known.address;
+  const named = senders.filter(({ name, address }) => {
+    const [first] = words(name).filter((w) => !["the", "a", "an", "team"].includes(w));
+    const place = address.toLowerCase().split("@")[1]?.split(".").at(-2);
+    return [first, place].some((word) => word && inRule.includes(word));
+  });
+  return named.length === 1 && named[0] === known ? known.address : null;
 }
 
 export async function matchRule(

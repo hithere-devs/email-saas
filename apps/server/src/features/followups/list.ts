@@ -181,7 +181,13 @@ export async function canStart(db: Db, userId: string, threadId: string) {
     .select({ outgoing: message.outgoing, automated: message.automated })
     .from(message)
     .innerJoin(thread, eq(thread.id, message.threadId))
-    .where(and(eq(message.threadId, threadId), ownedBy(db, userId, thread.mailboxId)))
+    .where(
+      and(
+        eq(message.threadId, threadId),
+        eq(message.away, false),
+        ownedBy(db, userId, thread.mailboxId),
+      ),
+    )
     .orderBy(asc(message.sentAt));
   const last = messages.findLastIndex((m) => m.outgoing);
   return last >= 0 && !messages.slice(last + 1).some((m) => !m.outgoing && !m.automated);

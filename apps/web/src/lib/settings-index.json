@@ -1117,7 +1117,7 @@
   {
     "page": "away",
     "title": "From and until",
-    "text": "Both days included. Leave them empty to start now and stop when you turn it off."
+    "text": "Both days included. Without a last day it goes on until you turn it off."
   },
   {
     "page": "away",

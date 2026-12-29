@@ -43,7 +43,7 @@ async function isKnown(db: Db, userId: string, threadId: string, address: string
         ownedBy(db, userId, thread.mailboxId),
         sql`((not ${message.outgoing} and lower(${message.from} ->> 'address') = ${address}
               and ${thread.id} <> ${threadId} and ${thread.status} not in ('held', 'spam', 'trash'))
-          or (${message.outgoing} and exists (
+          or (${message.outgoing} and not ${message.away} and exists (
             select 1 from jsonb_array_elements(${message.to} || ${message.cc}) p
             where lower(p.value ->> 'address') = ${address})))`,
       ),

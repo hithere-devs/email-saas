@@ -9,6 +9,7 @@ import { MailboxesField } from "../fields";
 const day = (text: string) => format(parseISO(text), "EEEE d MMMM");
 /** In one sentence, so there is no doubt whether people hear it now. */
 export function awayWords(state: string, from: string | null, until: string | null) {
+  if (state === "choose") return "Nothing is sent yet. Choose the first day.";
   if (state === "later" && from) return `Starts on ${day(from)}.`;
   if (state === "now")
     return until ? `On until ${day(until)}, then it stops by itself.` : "On until you turn it off.";
@@ -45,7 +46,7 @@ export function AwaySettings() {
       </Setting>
       <Setting
         title="From and until"
-        text="Both days included. Leave them empty to start now and stop when you turn it off."
+        text="Both days included. Without a last day it goes on until you turn it off."
         below
       >
         <div className="flex flex-wrap items-center gap-2.5 text-lg">
@@ -66,6 +67,15 @@ export function AwaySettings() {
             min={s.from ?? undefined}
             onChange={(event) => set({ until: event.target.value || null })}
           />
+          {!s.from && !s.until && (
+            <button
+              type="button"
+              className="btn btn-line"
+              onClick={() => set({ from: format(new Date(), "yyyy-MM-dd") })}
+            >
+              Start today
+            </button>
+          )}
         </div>
       </Setting>
       <SwitchSetting

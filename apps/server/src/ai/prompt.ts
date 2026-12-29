@@ -30,6 +30,8 @@ type Mail = {
   from: Person;
   sentAt: Date;
   outgoing: boolean;
+  /** Written by itself, because the person was away. */
+  away?: boolean;
   text: string;
   /** The beginning of files that came with it, when reading files is on. */
   files?: { name: string; text: string }[];
@@ -44,7 +46,7 @@ export const asEmails = (messages: Mail[], timeZone: string, keep = 6, length = 
     .slice(-keep)
     .map(
       (m) =>
-        `<email from="${quote(m.from.name)}" sent="${localTime(m.sentAt, timeZone)}"${m.outgoing ? ' written-by="user"' : ""}>\n${quote(clip(tidyText(m.text), length))}${asFiles(m.files).join("")}\n</email>`,
+        `<email from="${quote(m.from.name)}" sent="${localTime(m.sentAt, timeZone)}"${m.away ? ' sent-by="their vacation reply, not by them"' : m.outgoing ? ' written-by="user"' : ""}>\n${quote(clip(tidyText(m.text), length))}${asFiles(m.files).join("")}\n</email>`,
     )
     .join("\n");
 

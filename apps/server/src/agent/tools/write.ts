@@ -503,9 +503,11 @@ async function compose(c: Context, names: Map<string, string>, email: Email, see
     /^re:/i.test(email.subject ?? "") && (await conversationWith(c, to, email.subject));
   if (answered) return compose(c, names, { ...email, reply_to: answered }, seed);
   if (!email.subject?.trim()) return "it needs a subject";
-  const wanted = email.from?.toLowerCase();
-  const box = wanted
-    ? c.boxes.find((b) => [b.label.toLowerCase(), b.address.toLowerCase()].includes(wanted))
+  // Models like to write "Sam Rivera (sam@x.example)", the way mailboxes are shown to them.
+  const wanted = email.from?.trim().toLowerCase();
+  const exact = wanted?.match(/[^\s<>()",;]+@[^\s<>()",;]+/)?.[0] ?? wanted;
+  const box = exact
+    ? c.boxes.find((b) => [b.label.toLowerCase(), b.address.toLowerCase()].includes(exact))
     : c.boxes[0];
   if (!box) return `there is no mailbox ${email.from}`;
   if (box.right === "read") return `they can only read the mailbox ${box.label}, not write from it`;

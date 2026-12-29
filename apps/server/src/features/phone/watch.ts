@@ -42,7 +42,7 @@ async function newMail(db: Db, userId: string, s: PhoneSettings, since: Date, re
   if (s.mail === "off") return [];
   const wroteTo = sql`exists (
     select 1 from ${message} m join ${thread} t on t.id = m.thread_id
-    where t.mailbox_id = ${thread.mailboxId} and m.outgoing
+    where t.mailbox_id = ${thread.mailboxId} and m.outgoing and not m.away
       and m."to" @> jsonb_build_array(jsonb_build_object('address', ${thread.people} -> 0 ->> 'address'))
   )`;
   const which: Record<Exclude<PhoneSettings["mail"], "off">, SQL | undefined> = {

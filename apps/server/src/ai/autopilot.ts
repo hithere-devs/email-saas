@@ -76,7 +76,8 @@ async function claim(db: Db, where: SQL | undefined, order: SQL[]) {
       text: message.text,
     })
     .from(message)
-    .where(eq(message.threadId, found.id))
+    // The answer that someone is away is not theirs. With it, the mail would look answered.
+    .where(and(eq(message.threadId, found.id), eq(message.away, false)))
     .orderBy(asc(message.sentAt));
   const messages = await withFileText(db, box.userId, found.id, rows);
   const me = await withNotes(db, box.userId, found.people, await writerFor(db, box));
@@ -306,6 +307,7 @@ export async function learnNext(
     .where(
       and(
         eq(message.outgoing, true),
+        eq(message.away, false),
         eq(mailbox.autopilotOn, true),
         not(byPerson),
         or(
@@ -325,7 +327,7 @@ export async function learnNext(
     .select({ text: message.text })
     .from(message)
     .innerJoin(thread, eq(thread.id, message.threadId))
-    .where(and(eq(thread.mailboxId, due.id), eq(message.outgoing, true)))
+    .where(and(eq(thread.mailboxId, due.id), eq(message.outgoing, true), eq(message.away, false)))
     .orderBy(desc(message.sentAt))
     .limit(15);
   // Marked before asking, so a model that fails is not asked again every second.

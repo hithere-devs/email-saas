@@ -102,7 +102,7 @@ export async function startRun(
         automated: message.automated,
       })
       .from(message)
-      .where(eq(message.threadId, threadId))
+      .where(and(eq(message.threadId, threadId), eq(message.away, false)))
       .orderBy(asc(message.sentAt));
     const last = messages.findLast((m) => m.outgoing);
     if (!last) throw new CannotFollowUp("You have not written in this conversation yet.");

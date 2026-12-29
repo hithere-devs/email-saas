@@ -94,7 +94,13 @@ async function readingOf(db: Db, run: Run) {
     })
     .from(message)
     .innerJoin(tracking, eq(tracking.messageId, message.id))
-    .where(and(inArray(message.threadId, run.threadIds), eq(message.outgoing, true)))
+    .where(
+      and(
+        inArray(message.threadId, run.threadIds),
+        eq(message.outgoing, true),
+        eq(message.away, false),
+      ),
+    )
     .orderBy(desc(message.sentAt))
     .limit(1);
   if (!last) return null;
@@ -242,7 +248,13 @@ export async function recipientsOf(db: Db, run: Run) {
     .select({ to: message.to, cc: message.cc, tracked: tracking.token })
     .from(message)
     .leftJoin(tracking, eq(tracking.messageId, message.id))
-    .where(and(inArray(message.threadId, run.threadIds), eq(message.outgoing, true)))
+    .where(
+      and(
+        inArray(message.threadId, run.threadIds),
+        eq(message.outgoing, true),
+        eq(message.away, false),
+      ),
+    )
     .orderBy(desc(message.sentAt))
     .limit(1);
   return { to: last?.to ?? [], cc: last?.cc ?? [], tracked: Boolean(last?.tracked) };
@@ -276,7 +288,7 @@ async function written(
       text: message.text,
     })
     .from(message)
-    .where(inArray(message.threadId, run.threadIds))
+    .where(and(inArray(message.threadId, run.threadIds), eq(message.away, false)))
     .orderBy(asc(message.sentAt));
   const last = messages.findLast((m) => m.outgoing);
   if (!last) return null;

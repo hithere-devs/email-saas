@@ -13,15 +13,20 @@ import { type FeatureSettings, getFeature, updateFeature, usersWith } from "../s
 const DAY = 86_400_000;
 type Settings = Pick<FeatureSettings<"away">, "from" | "until">;
 
-/** Whether today is one of the days, on the person's own clock. */
+/**
+ * Whether today is one of the days, on the person's own clock. Without any day nothing is sent, so
+ * trying the switch never tells everyone that they are away.
+ */
 export function isAway({ from, until }: Settings, timeZone: string, now = new Date()) {
+  if (!from && !until) return "choose" as const;
   const today = localTime(now, timeZone).slice(0, 10);
   if (until && today > until) return "over" as const;
   return from && today < from ? ("later" as const) : ("now" as const);
 }
 
 /** Mail that nobody reads, however it is marked. */
-const nobody = /^(no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer-daemon|postmaster|bounces?)\b/i;
+const nobody =
+  /(^|[-_.+])(no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer(-daemon)?|postmaster|bounces?|notifications?|notify|alerts?|updates?|news(letters?)?|automated|system|robot)[-_.+@]/i;
 
 /** Answers the next email that came while someone is away. Returns false when none waits. */
 export async function answerNext(

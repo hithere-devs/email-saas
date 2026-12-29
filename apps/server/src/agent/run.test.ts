@@ -482,6 +482,25 @@ describe("many at once", () => {
     ]);
   });
 
+  it("knows its mailbox however a model writes it, and no other", async () => {
+    const [box] = await db.select().from(mailbox).where(eq(mailbox.userId, "sam"));
+    const id = await start("x");
+    const from = (as: string) => ({
+      tool: "write_drafts",
+      input: { emails: [{ to: maya.address, from: as, subject: as, text: "Hi" }] },
+    });
+    const { model: m, asked } = model([
+      from(`Sam Rivera (${box?.address})`),
+      from(`x${box?.address}`),
+      { text: "Done." },
+    ]);
+    await workNext(db, { model: m, web });
+    expect((await drafts()).filter((d) => d.taskId === id)).toMatchObject([
+      { mailboxId: box?.id, subject: `Sam Rivera (${box?.address})` },
+    ]);
+    expect(asked[2]).toContain("there is no mailbox x");
+  });
+
   it("never writes to the same person twice in one task", async () => {
     const id = await start("x");
     await workNext(db, { model: model([draftStep(maya.address)]).model, web });

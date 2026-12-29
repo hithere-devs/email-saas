@@ -8,7 +8,7 @@ const day = z
   .default(null);
 
 export const awaySettings = z.object({
-  /** The first and the last day. Without a first day it starts at once, without a last it goes on. */
+  /** The first and the last day. It needs one of them: without a last day it goes on until turned off. */
   from: day,
   until: day,
   text: z
