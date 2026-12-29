@@ -256,7 +256,7 @@ export const mailTools: Toolbox = {
       });
       if (!saved) throw new ToolProblem("They may not make rules for that shared mailbox.");
       await noteMade(c.db, c.task.id, "rule", saved.id);
-      return "The rule is on. The person can change it on the Agent page, under Rules.";
+      return "The rule is on. It only files mail. If they also want something written or looked up each time, set that up now with start_when. The person can change the rule on the Agent page, under Rules.";
     },
   }),
 
@@ -358,12 +358,13 @@ export const mailTools: Toolbox = {
       const wanted = filter.toLowerCase();
       const people = await listContacts(c.db, c.userId, c.task.mailboxId ?? undefined);
       const fit = people.filter((p) => `${p.name} ${p.address}`.toLowerCase().includes(wanted));
-      return (
-        fit
-          .slice(0, 100)
-          .map((p) => `${quote(p.name)} <${p.address}>`)
-          .join("\n") || "Nobody fits."
-      );
+      const lines = fit.slice(0, 100).map((p) => `${quote(p.name)} <${p.address}>`);
+      const different = new Set(fit.map((p) => p.name.toLowerCase() || p.address));
+      if (wanted && different.size > 1)
+        lines.push(
+          "Several people fit. When it is not clear from their words which one they mean, ask with ask_person before you write to anyone.",
+        );
+      return lines.join("\n") || "Nobody fits.";
     },
   }),
 };

@@ -229,8 +229,14 @@ describe("writing to the right person in the right place", () => {
     expect(asked[2]).toContain("Look it up with list_people");
     const other = { name: "Maya Smith", address: "smith@y.example" };
     await receiveMail(db, "work", { subject: "Hi", from: other, to, html: "x" });
-    const { asked: told } = await begin("Write to Maya", [write("Maya")]);
+    const { asked: told } = await begin("Write to Maya", [
+      write("Maya"),
+      { tool: "list_people", input: { filter: "maya" } },
+      { tool: "list_people", input: { filter: "smith" } },
+    ]);
     expect(told[1]).toContain("several people fit");
+    expect(told[2]).toContain("Several people fit");
+    expect(told[3]?.match(/Several people fit/g)).toHaveLength(1);
   });
 
   it("puts an answer in its conversation, also when that was not said", async () => {
@@ -276,6 +282,29 @@ it("blocks by name, and never says it did when nobody fits", async () => {
   ]);
   expect(asked[1]).toContain("Blocked: offers@haldenhome.example");
   expect(asked[2]).toContain("Nobody called");
+});
+
+it("asks a model once more when it broke down, and gives up after that", async () => {
+  const failing = (times: number, message: string) => {
+    const agent = fakeAgent([{ text: "Hello." }]);
+    const stream = agent.model.doStream.bind(agent.model);
+    let tries = 0;
+    agent.model.doStream = async (options) => {
+      if (tries++ < times) throw new Error(message);
+      return stream(options);
+    };
+    return { model: agent.model, tries: () => tries };
+  };
+  const take = async (times: number, message: string) => {
+    const { id } = await startTask(db, "sam", { text: "Hi" });
+    const { model, tries } = failing(times, message);
+    await workNext(db, { model, web });
+    return { status: (await show(id)).status, tries: tries() };
+  };
+  expect(await take(1, "bad tool call")).toEqual({ status: "done", tries: 2 });
+  expect(await take(9, "bad tool call")).toEqual({ status: "failed", tries: 2 });
+  // Asking again does not make a key right.
+  expect(await take(9, "401 unauthorized")).toEqual({ status: "failed", tries: 1 });
 });
 
 describe("stopping halfway", () => {

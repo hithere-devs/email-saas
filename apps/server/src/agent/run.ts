@@ -80,6 +80,7 @@ export async function workNext(db: Db, deps?: Deps): Promise<boolean> {
   }
   return true;
 }
+const STOPPED = "The AI model stopped with an error.";
 const inWords = (error: unknown) => {
   const text = error instanceof Error ? error.message : "";
   if (/401|403|api key|unauthori/i.test(text)) return "The AI service refused the key.";
@@ -87,7 +88,7 @@ const inWords = (error: unknown) => {
     return "The AI service says the limit is reached, or the balance is used up.";
   if (/ECONNREFUSED|fetch failed|Cannot connect/i.test(text))
     return "The AI model could not be reached.";
-  return "The AI model stopped with an error.";
+  return STOPPED;
 };
 
 type Work = Required<Deps> & { signal: AbortSignal };
@@ -283,7 +284,7 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
       const messages = await forPerson(() =>
         makeRoom(context.model, task.messages, Math.max(4000, room - taken * 1.6 - 6500), signal),
       );
-      const reply = await ask(context, offered, messages, rules);
+      const reply = await askTwice(context, offered, messages, rules);
       const { messages: answer, rename } = renameCalls(reply.messages, task.steps + 1);
       const calls: (typeof agentCall.$inferInsert)[] = [];
       for (const call of reply.calls)
@@ -389,6 +390,21 @@ type Reply = {
   tokens: number;
   calls: { toolCallId: string; toolName: string; input: unknown; invalid?: boolean }[];
 };
+/**
+ * A model now and then writes something that its own server can't read. Nothing has happened by then,
+ * so it is asked once more. A wrong key or an empty balance would only fail again.
+ */
+async function askTwice(...question: Parameters<typeof ask>): Promise<Reply> {
+  try {
+    return await ask(...question);
+  } catch (error) {
+    const [{ signal }] = question;
+    if (signal.aborted || inWords(error) !== STOPPED) throw error;
+    console.error("The model gave no usable answer, asking once more:", error);
+    return ask(...question);
+  }
+}
+
 /** One question to the model. What it writes is saved as it comes, for the page that watches. */
 async function ask(
   c: Context,
