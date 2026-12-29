@@ -127,6 +127,17 @@
     background: var(--p-ink);
     color: var(--p-page);
   }
+  input {
+    text-overflow: ellipsis;
+  }
+  /* An iPhone zooms in on a field with smaller letters, and then the whole app slides around. */
+  @media (width < 56rem) {
+    input,
+    select,
+    textarea {
+      font-size: max(1em, 1rem);
+    }
+  }
   ::placeholder {
     color: var(--soft);
     opacity: 1;
@@ -252,9 +263,6 @@
       width: 2.75rem;
       height: 2.75rem;
     }
-    .popup-item {
-      min-height: 2.75rem;
-    }
   }
   .link {
     font-weight: 600;
@@ -309,6 +317,11 @@
     border-radius: var(--radius-md);
     text-align: left;
     outline: none;
+  }
+  @media (pointer: coarse) {
+    .popup-item {
+      min-height: 2.75rem;
+    }
   }
   .popup-item[data-highlighted] {
     background: var(--field);
@@ -434,6 +447,20 @@
     padding-left: 0.875rem;
     color: var(--soft);
   }
+  /* Wide things stay inside the letter. Otherwise the whole page slides sideways on a phone. */
+  .letter pre {
+    white-space: pre-wrap;
+  }
+  .letter table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-wrap: normal;
+  }
+  .letter img {
+    max-width: 100%;
+    height: auto;
+  }
   .letter td {
     padding: 0.3rem 1.75rem 0.3rem 0;
     vertical-align: top;
@@ -464,20 +491,67 @@
     --your-side: 40rem;
   }
 }
+/*
+ * Only the lists in it scroll. Without this an iPhone lets you drag the whole app around like a web
+ * page, and pulling it down loads it again, halfway through a letter.
+ */
+html:has(.desk) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
 .desk {
+  /* Safari colours the strips above and below the app after what is fixed there. */
+  position: fixed;
+  inset: 0 0 auto;
+  background: var(--page);
   display: grid;
-  height: 100dvh;
+  height: var(--seen, 100dvh);
   padding-top: env(safe-area-inset-top);
-  /* Pulling a list past its end must not reload the whole app halfway through a letter. */
-  overscroll-behavior: contain;
+  /* What covers the whole app, such as a new message, is as large as the app and not the screen. */
+  contain: layout;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
-/* While an answer is being written on a phone, it gets the room of everything else down there. */
+/* What you do or write on a phone gets the whole screen. The mail is one tap back. */
 @media (width < 56rem) {
-  .desk > aside:has([data-answering]) :is(nav[aria-label="Main"], .acts) {
+  .desk > aside:is([data-over], :has([data-answering])) {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    grid-row: auto;
+    padding-top: env(safe-area-inset-top);
+  }
+  .desk > aside :has(> [data-answering]),
+  .desk > aside :has(> * > [data-answering]) {
+    flex: 1;
+    max-height: none;
+  }
+  /* Pages go up and down. Something that is too wide must not make them slide sideways as well. */
+  .desk .overflow-y-auto {
+    overflow-x: hidden;
+  }
+  .desk > aside:has([data-answering]) :is(nav[aria-label="Main"], .acts),
+  [data-typing] .desk nav[aria-label="Main"] {
     display: none;
   }
+}
+/* A phone on its side is not high enough for three lines of buttons. */
+@media (width < 56rem) and (height < 30rem) {
+  .desk > aside:not(:has([data-answering])) :has(> .acts) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .desk nav[aria-label="Main"] {
+    height: 3rem;
+  }
+}
+/* The strip at the bottom of the screen that belongs to the phone. The keyboard covers it. */
+:root {
+  --floor: env(safe-area-inset-bottom);
+}
+[data-typing] {
+  --floor: 0px;
 }
 @media (width >= 56rem) {
   .desk {

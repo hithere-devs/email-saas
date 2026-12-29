@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { differenceInCalendarDays } from "date-fns";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { textToHtml } from "@/lib/clean-html";
 import { coming, personName } from "@/lib/format";
 import { findGap } from "@/lib/gaps";
@@ -235,6 +236,11 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
   );
 
   const opened = picked !== null || talking || Boolean(composing);
+  /** A phone only brings up its keyboard while it still handles the tap, so the field has to be there. */
+  const talk = () => {
+    flushSync(() => setTalking(true));
+    words.current?.focus();
+  };
   const shut = useCallback(() => {
     setComposing(null);
     setTalking(false);
@@ -273,7 +279,7 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
                 : "Autopilot is reading this."}
             </p>
           )}
-          <div className="flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+          <div className="flex flex-wrap gap-1.5 px-4 pb-1">
             {unfinished && (
               <button type="button" className="btn btn-go" onClick={() => setComposing(unfinished)}>
                 Continue your draft
@@ -283,18 +289,16 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
               <button
                 key={option.id}
                 type="button"
-                className={clsx("btn shrink-0", index || unfinished ? "btn-line" : "btn-go")}
+                className={clsx("btn max-w-full", index || unfinished ? "btn-line" : "btn-go")}
                 onClick={() => pick(option.id)}
               >
-                {option.label}
+                <span className="truncate">{option.label}</span>
               </button>
             ))}
             <button
               type="button"
-              className="btn btn-line shrink-0"
-              onClick={() =>
-                ai ? setTalking(true) : unfinished ? setComposing(unfinished) : compose("")
-              }
+              className="btn btn-line"
+              onClick={() => (ai ? talk() : unfinished ? setComposing(unfinished) : compose(""))}
             >
               {ai ? "In your words" : options.length ? "Write it" : "Reply"}
             </button>
@@ -313,7 +317,7 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
       )}
       <div
         className={clsx(
-          "min-h-0 overflow-y-auto px-4 pb-3 wide:flex-1 wide:px-6 wide:pt-5",
+          "min-h-0 flex-1 overflow-y-auto px-4 pb-3 wide:px-6 wide:pt-5",
           !opened && "max-wide:hidden",
         )}
       >
@@ -376,6 +380,13 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
                   <p className="mb-3 flex items-center gap-3 leading-5 font-semibold">
                     {key}
                     {option.label}
+                    <button
+                      type="button"
+                      className="btn btn-text -my-2 -mr-2 ml-auto px-2 wide:hidden"
+                      onClick={() => compose(current)}
+                    >
+                      Full editor
+                    </button>
                   </p>
                   {say.isPending && !current && (
                     <div className="grid gap-3 pt-1" role="status" aria-label="Writing">
@@ -459,7 +470,7 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
                     </button>
                     <button
                       type="button"
-                      className="btn btn-text ml-auto"
+                      className="btn btn-text ml-auto max-wide:hidden"
                       title="Change who it goes to, or add formatting (R)"
                       onClick={() => compose(current)}
                     >
@@ -539,8 +550,6 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
               ref={words}
               aria-label={picked === null ? "Say it in your own words" : "Change this answer"}
               className="h-11 min-w-0 flex-1 bg-transparent text-lg outline-none"
-              // biome-ignore lint/a11y/noAutofocus: pressed to write, so the keyboard is what is wanted
-              autoFocus={talking && picked === null}
               placeholder={
                 picked === null ? "Say it in your own words" : "Change it: shorter, or add a date"
               }

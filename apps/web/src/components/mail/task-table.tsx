@@ -129,7 +129,10 @@ export function TaskTable({
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download = `${name}.csv`;
+    // Part of the page for a moment, so an installed app on an iPhone can catch it.
+    document.body.append(anchor);
     anchor.click();
+    anchor.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
@@ -157,7 +160,7 @@ export function TaskTable({
           type="search"
           aria-label="Find in this list"
           placeholder="Find in this list"
-          className="input min-h-9! max-w-[16rem] py-1! text-base!"
+          className="input min-h-9! max-w-[16rem] py-1! wide:text-base!"
           value={words}
           onChange={(event) => setWords(event.target.value)}
           onKeyDown={(event) => {

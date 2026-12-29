@@ -32,11 +32,13 @@ export function TellForm({
   text: given = "",
   drop,
   focus,
+  onStarted,
 }: {
   text?: string;
   drop?: File[];
   /** Someone asked for this form. On the page of all tasks it is only there. */
   focus?: boolean;
+  onStarted?: () => void;
 }) {
   const { boxes, only, agent } = useDesk();
   const { agentAsks } = usePreferences();
@@ -80,7 +82,12 @@ export function TellForm({
         ...(mailboxId && { mailboxId }),
         ...(startAt && { startAt, ...(repeat !== "once" && { repeat }) }),
       },
-      { onSuccess: ({ id }) => spoken.current && noteSpoken(id) },
+      {
+        onSuccess: ({ id }) => {
+          if (spoken.current) noteSpoken(id);
+          onStarted?.();
+        },
+      },
     );
   };
   return (
@@ -97,7 +104,7 @@ export function TellForm({
             ref={field}
             aria-label="What should it do?"
             maxLength={20_000}
-            className="field-sizing-content max-h-[40vh] min-h-24 w-full resize-none bg-transparent pr-2 text-lg leading-normal outline-none"
+            className="field-sizing-content max-h-[40vh] min-h-24 max-wide:in-data-typing:max-h-32 w-full resize-none bg-transparent pr-2 text-lg leading-normal outline-none"
             placeholder="Say what you want to have at the end, in your own words"
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -225,7 +232,8 @@ export function Tell({ text, drop }: { text?: string; drop?: File[] }) {
           </span>
         </button>
       </div>
-      <TellForm text={text} drop={drop} focus />
+      {/* The task opens in this place, so the form must not stay on top of it. */}
+      <TellForm text={text} drop={drop} focus onStarted={close} />
     </section>
   );
 }

@@ -62,6 +62,10 @@ const besides = [
   { id: "people", name: "People", icon: UsersThree },
 ] as const;
 
+/** On a phone every tab has the same share of the line, with its number below, so none is cut off. */
+const onPhone =
+  "max-wide:h-11 max-wide:min-w-0 max-wide:flex-1 max-wide:flex-col max-wide:items-center max-wide:justify-center max-wide:gap-0 max-wide:px-1 max-wide:leading-[1.3]";
+
 export function Header({
   place,
   reading,
@@ -94,7 +98,7 @@ export function Header({
   return (
     <header
       className={clsx(
-        "relative z-20 flex min-h-14 min-w-0 items-center gap-1 pr-2 pl-4 max-wide:flex-wrap wide:pr-5 wide:pl-7",
+        "relative z-20 flex min-w-0 items-center gap-1 pr-2 pl-4 max-wide:flex-wrap wide:min-h-14 wide:pr-5 wide:pl-7",
         // On a phone an open conversation has the whole screen, with its own way back.
         reading && "max-wide:hidden",
         clear && "field bg-transparent!",
@@ -109,14 +113,14 @@ export function Header({
         <Mark />
       </button>
       <Switcher />
-      <p className="flare min-w-0 truncate pl-1.5 text-xl wide:hidden">
+      <p className="flare min-w-0 truncate py-1 pl-1.5 text-xl wide:hidden">
         {isMail(place)
           ? "Mail"
           : head === "tasks"
             ? "Agent"
             : places.find((p) => p.id === place)?.name}
       </p>
-      <span className="ml-auto flex items-center gap-1 wide:hidden">
+      <span className="ml-auto flex h-13 items-center gap-1 wide:hidden">
         <button
           type="button"
           className="btn-icon"
@@ -136,7 +140,7 @@ export function Header({
         )}
       >
         {/* When it gets tight, the lanes scroll and the folders stay in reach. */}
-        <span className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-md [scrollbar-width:none]">
+        <span className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-md [scrollbar-width:none] max-wide:flex-[4_1_0%]">
           <span className="contents max-wide:hidden">
             <Tab place="today" active={place === "today"} count={left}>
               Today
@@ -157,13 +161,17 @@ export function Header({
         <Menu.Root>
           <Menu.Trigger
             className={clsx(
-              "flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 max-wide:h-10 max-wide:px-3",
+              "flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5",
+              onPhone,
               folder
                 ? "field font-semibold in-[.field]:bg-hover"
                 : "text-soft hover:bg-hover hover:text-ink",
             )}
           >
-            {folder?.name ?? "Folders"} <CaretDown size={11} weight="bold" />
+            {folder?.name ?? "Folders"}
+            <span className="grid place-items-center max-wide:h-4">
+              <CaretDown size={11} weight="bold" />
+            </span>
           </Menu.Trigger>
           <Menu.Portal>
             <Menu.Positioner sideOffset={6} align="start" collisionPadding={8} className="z-50">
@@ -250,15 +258,22 @@ function Tab({
       aria-current={active ? "page" : undefined}
       onClick={() => go(place)}
       className={clsx(
-        "flex h-8 shrink-0 items-baseline gap-1.5 rounded-md px-2.5 leading-8 max-wide:h-10 max-wide:px-3 max-wide:leading-10",
+        "flex h-8 shrink-0 items-baseline gap-1.5 rounded-md px-2.5 leading-8",
+        onPhone,
         active
           ? "field font-semibold in-[.field]:bg-hover"
           : "text-soft hover:bg-hover hover:text-ink",
       )}
     >
       {children}
-      {Boolean(count) && (
-        <span className={clsx("text-sm", unread ? "font-semibold text-ink" : "font-normal")}>
+      {count !== undefined && (
+        <span
+          className={clsx(
+            "text-sm max-wide:text-xs",
+            unread ? "font-semibold text-ink" : "font-normal",
+            !count && "wide:hidden",
+          )}
+        >
           {count}
           {Boolean(unread) && <span className="sr-only"> conversations, {unread} unread</span>}
         </span>

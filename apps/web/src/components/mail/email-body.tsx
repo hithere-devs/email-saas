@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { cleanPlain, framedDocument, hasRemoteImages, isDesigned } from "@/lib/clean-html";
+import { fitFrame } from "@/lib/fit-frame";
 import { usePreferences } from "@/lib/use-preferences";
 
 export function EmailBody({ html }: { html: string }) {
@@ -36,13 +37,13 @@ function DesignedEmail({ html }: { html: string }) {
         className="w-full rounded-md border bg-white"
         style={{ height }}
         onLoad={(event) => {
-          const body = event.currentTarget.contentDocument?.body;
-          if (!body) return;
-          const measure = () => setHeight(Math.min(Math.max(body.scrollHeight, 40), 20_000));
+          const page = event.currentTarget.contentDocument;
+          if (!page?.body) return;
+          const measure = () => setHeight(Math.min(Math.max(fitFrame(page), 40), 20_000));
           measure();
           observer.current?.disconnect();
           observer.current = new ResizeObserver(measure);
-          observer.current.observe(body);
+          observer.current.observe(page.body);
         }}
       />
     </div>

@@ -217,7 +217,7 @@ function Review({
                 type="search"
                 aria-label="Find a person or subject"
                 placeholder="Find a person or subject"
-                className="input min-h-9! py-1! text-base!"
+                className="input min-h-9! py-1! wide:text-base!"
                 value={words}
                 onChange={(event) => setWords(event.target.value)}
                 onKeyDown={(event) => {

@@ -120,6 +120,12 @@ it("offers a file it made", () => {
   ]);
 });
 
+it("leaves out codes that mean nothing to a person", () => {
+  expect(paragraphsOf("The nudge [draft:c5f28890] is ready [mail:1a2b3c4d].")[0]?.lines).toEqual([
+    "The nudge is ready [mail:1a2b3c4d].",
+  ]);
+});
+
 it("keeps lists as lists", () => {
   expect(paragraphsOf("Two things:\n- one\n- two\n\n1. first\n2. second\n\nDone.")).toEqual([
     { at: 0, kind: "text", lines: ["Two things:"] },

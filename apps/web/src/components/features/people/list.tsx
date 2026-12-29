@@ -324,7 +324,7 @@ function Choose({
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner sideOffset={6} align="end" collisionPadding={12} className="z-50">
-          <Menu.Popup className="popup max-h-[min(24rem,60dvh)] overflow-y-auto">
+          <Menu.Popup className="popup max-h-[min(24rem,60dvh,var(--available-height))] overflow-y-auto">
             <Menu.RadioGroup value={value} onValueChange={onChange}>
               {options.map((option) => (
                 <Menu.RadioItem

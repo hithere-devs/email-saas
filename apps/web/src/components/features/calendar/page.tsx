@@ -259,7 +259,7 @@ export function CalendarPage({ part }: { part: string | null }) {
             "flex min-h-0 flex-1 flex-col",
             // On a phone, one event takes the whole screen. The calendar is one tap back.
             busySide &&
-              "max-wide:field max-wide:fixed max-wide:inset-0 max-wide:z-30 max-wide:pt-[env(safe-area-inset-top)] max-wide:pb-[env(safe-area-inset-bottom)]",
+              "max-wide:field max-wide:fixed max-wide:inset-0 max-wide:z-30 max-wide:pt-[env(safe-area-inset-top)] max-wide:pb-(--floor)",
           )}
         >
           {writing ? (

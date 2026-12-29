@@ -89,7 +89,7 @@ export function SavedTextMenu({
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner sideOffset={6} align="start" collisionPadding={12} className="z-50">
-          <Menu.Popup className="popup max-h-[60vh] w-72 overflow-y-auto">
+          <Menu.Popup className="popup max-h-[min(60vh,var(--available-height))] w-72 overflow-y-auto">
             {data.map((saved) => (
               <Menu.Item
                 key={saved.id}

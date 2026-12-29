@@ -418,7 +418,7 @@ function Invite({ box, overview }: { box: SharedBox; overview: TeamOverview }) {
             <input
               readOnly
               aria-label="The link"
-              className="input mt-2.5 text-base!"
+              className="input mt-2.5 wide:text-base!"
               value={invite.data.link}
               onFocus={(event) => event.target.select()}
             />

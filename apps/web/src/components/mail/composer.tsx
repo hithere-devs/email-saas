@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Placeholder from "@tiptap/extension-placeholder";
 import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import clsx from "clsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { textToHtml } from "@/lib/clean-html";
 import { findGap } from "@/lib/gaps";
@@ -262,62 +263,65 @@ export function Composer({
         }
       }}
     >
-      {!isReply && boxes.length > 1 && (
-        <div className="flex h-11 shrink-0 items-center gap-1.5 border-b pr-1 pl-4">
-          <span className="w-10 shrink-0 text-soft">From</span>
-          <MailboxSelect
-            label="From"
-            value={draft.mailboxId}
-            onChange={changeSender}
-            className="-ml-2 flex-1 px-2!"
+      {/* On a phone everything above the buttons scrolls, so the letter gets the room. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto wide:contents">
+        {!isReply && boxes.length > 1 && (
+          <div className="flex h-11 shrink-0 items-center gap-1.5 border-b pr-1 pl-4">
+            <span className="w-10 shrink-0 text-soft">From</span>
+            <MailboxSelect
+              label="From"
+              value={draft.mailboxId}
+              onChange={changeSender}
+              className="-ml-2 flex-1 px-2!"
+            />
+          </div>
+        )}
+        <div className="relative">
+          <PeopleField
+            label="To"
+            people={draft.to}
+            onChange={(to) => change({ to })}
+            autoFocus={focusTo && !initial.to.length}
           />
+          <span className="absolute top-0 right-2 flex h-11 items-center">
+            {!showCc && (
+              <button
+                type="button"
+                className="btn btn-text h-8! px-2"
+                onClick={() => setShowCc(true)}
+              >
+                Cc
+              </button>
+            )}
+            {!showBcc && (
+              <button
+                type="button"
+                className="btn btn-text h-8! px-2"
+                onClick={() => setShowBcc(true)}
+              >
+                Bcc
+              </button>
+            )}
+          </span>
         </div>
-      )}
-      <div className="relative">
-        <PeopleField
-          label="To"
-          people={draft.to}
-          onChange={(to) => change({ to })}
-          autoFocus={focusTo && !initial.to.length}
-        />
-        <span className="absolute top-0 right-2 flex h-11 items-center">
-          {!showCc && (
-            <button
-              type="button"
-              className="btn btn-text h-8! px-2"
-              onClick={() => setShowCc(true)}
-            >
-              Cc
-            </button>
-          )}
-          {!showBcc && (
-            <button
-              type="button"
-              className="btn btn-text h-8! px-2"
-              onClick={() => setShowBcc(true)}
-            >
-              Bcc
-            </button>
-          )}
-        </span>
-      </div>
-      {showCc && <PeopleField label="Cc" people={draft.cc} onChange={(cc) => change({ cc })} />}
-      {showBcc && (
-        <PeopleField label="Bcc" people={draft.bcc} onChange={(bcc) => change({ bcc })} />
-      )}
-      {!isReply && (
-        <input
-          aria-label="Subject"
-          placeholder="Subject"
-          className="h-11 shrink-0 border-b bg-transparent px-4 text-lg font-semibold outline-none placeholder:font-normal"
-          value={draft.subject}
-          onChange={(event) => change({ subject: event.target.value })}
-        />
-      )}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <EditorContent editor={editor} />
-        <div className="px-4 pb-3 empty:hidden">
-          <FileList attachments={attachments} />
+        {showCc && <PeopleField label="Cc" people={draft.cc} onChange={(cc) => change({ cc })} />}
+        {showBcc && (
+          <PeopleField label="Bcc" people={draft.bcc} onChange={(bcc) => change({ bcc })} />
+        )}
+        {!isReply && (
+          <input
+            aria-label="Subject"
+            placeholder="Subject"
+            className="h-11 shrink-0 border-b bg-transparent px-4 text-lg font-semibold outline-none placeholder:font-normal"
+            value={draft.subject}
+            onChange={(event) => change({ subject: event.target.value })}
+          />
+        )}
+        <div className="flex-1 wide:min-h-0 wide:overflow-y-auto">
+          <EditorContent editor={editor} />
+          <div className="px-4 pb-3 empty:hidden">
+            <FileList attachments={attachments} />
+          </div>
         </div>
       </div>
       <div className="border-t px-3 pt-2.5 pb-2.5">
@@ -404,27 +408,32 @@ export function Composer({
           >
             {draft.track ? <Eye size={17} /> : <EyeSlash size={17} />}
           </button>
+          {!saveOnly && <DeleteDraft onClick={discard} className="ml-auto wide:hidden" />}
         </div>
         {draft.track && <TrackNote canTrack={canTrack} />}
         <div className="-mb-1 flex items-center">
           <p className="px-1 text-sm text-soft" aria-live="polite">
-            {saving === "saved" && "Draft saved"}
+            {saving === "saved" && <span className="max-wide:hidden">Draft saved</span>}
             {saving === "failed" && "Draft not saved. Check your connection."}
           </p>
-          {!saveOnly && (
-            <button
-              type="button"
-              className="btn-icon ml-auto"
-              aria-label="Delete this draft"
-              title="Delete this draft"
-              onClick={discard}
-            >
-              <Trash size={16} />
-            </button>
-          )}
+          {!saveOnly && <DeleteDraft onClick={discard} className="ml-auto max-wide:hidden" />}
         </div>
       </div>
     </FileDrop>
+  );
+}
+
+function DeleteDraft({ onClick, className }: { onClick: () => void; className: string }) {
+  return (
+    <button
+      type="button"
+      className={clsx("btn-icon", className)}
+      aria-label="Delete this draft"
+      title="Delete this draft"
+      onClick={onClick}
+    >
+      <Trash size={16} />
+    </button>
   );
 }
 

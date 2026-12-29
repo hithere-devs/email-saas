@@ -144,7 +144,7 @@ export const stopSpeaking = () => canSpeak() && window.speechSynthesis.cancel();
 /** Without links, marks and IDs, which nobody wants to hear. */
 export const speakable = (text: string) =>
   text
-    .replace(/\[(mail|file):[\w-]+\]/g, "")
+    .replace(/\[[a-z]+:[\w-]{8,36}\]/g, "")
     .replace(/https?:\/\/\S+/g, "a link")
     .replace(/[*_#`>]+/g, "")
     .replace(/\s+([.,;:!?])/g, "$1")

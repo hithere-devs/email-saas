@@ -92,7 +92,7 @@ export function LaterMenu({
                 Or at another time
                 <input
                   type="datetime-local"
-                  className="input h-9 min-h-0! text-base! text-ink"
+                  className="input h-9 min-h-0! wide:text-base! text-ink"
                   value={chosen}
                   min={fieldValue(soonest)}
                   onChange={(event) => setCustom(event.target.value)}

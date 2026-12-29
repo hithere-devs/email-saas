@@ -36,7 +36,7 @@ export function framedDocument(html: string, showImages: boolean) {
   // Pictures that came with the message are served from here and tell the sender nothing.
   const own = `${window.location.origin}/api/attachments/`;
   const images = showImages ? `https: data: ${own}` : `data: ${own}`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${images}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>html{color-scheme:light}body{margin:0;background:#fff;color:#1b1b1b;font:15px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}</style></head><body>${body}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${images}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>html{color-scheme:light;-webkit-text-size-adjust:100%}body{margin:0;background:#fff;color:#1b1b1b;font:15px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}</style></head><body>${body}</body></html>`;
 }
 
 const escapeText = (text: string) =>

@@ -31,7 +31,7 @@ export function NextEvent() {
           : `at ${clockTime(next.start, settings.clock)}`
         : `${isTomorrow(next.start) ? "tomorrow" : fullDay(next.start).split(" ")[0]} at ${clockTime(next.start, settings.clock)}`);
   return (
-    <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-1">
+    <div className="mb-1 flex flex-wrap wide:mb-5 items-center gap-x-4 gap-y-1">
       {next && (
         <button
           type="button"

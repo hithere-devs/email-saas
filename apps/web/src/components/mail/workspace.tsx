@@ -475,11 +475,10 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
         </main>
         <aside
           aria-label="Your side"
+          data-over={view.kind === "context" ? undefined : ""}
           className={clsx(
-            "field relative z-20 flex min-h-0 flex-col pb-[env(safe-area-inset-bottom)] wide:col-start-2 wide:row-span-2 wide:row-start-1",
+            "field relative z-20 flex min-h-0 flex-col pb-(--floor) wide:col-start-2 wide:row-span-2 wide:row-start-1",
             "max-wide:row-start-3",
-            view.kind !== "context" &&
-              "max-wide:fixed max-wide:inset-0 max-wide:z-30 max-wide:overscroll-contain max-wide:pt-[env(safe-area-inset-top)]",
             clear && view.kind === "context" && "bg-transparent!",
           )}
         >

@@ -17,7 +17,7 @@ export function TodayNotes() {
   const due = useDue();
   if (!away && !waiting && !due) return null;
   return (
-    <div className="mb-5 flex flex-wrap items-center gap-x-5">
+    <div className="mb-1 flex flex-wrap wide:mb-5 items-center gap-x-5">
       {away}
       {waiting}
       {due}

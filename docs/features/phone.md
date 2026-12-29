@@ -7,6 +7,8 @@ The app is made to be put on the home screen. It then opens like any other app: 
 - **Android:** open your address in Chrome, then the menu with the three dots, **Add to Home screen**, **Install**. Settings has a button for it where the browser allows one.
 - **iPhone:** open it in Safari or Chrome, press **Share**, then **Add to Home Screen**. Notifications only work from there. An iPhone keeps the icon it got that day, so after a change to it, remove the app and add it again.
 
+What you write or do takes the whole screen, and fits above the keyboard. Wide newsletters are made smaller until they fit. In the installed app on an iPhone, a file opens the phone's own sheet, where you save it or hand it to another app.
+
 A long press on the icon offers Write, Search and Tasks. Other apps can share text and links to it, and email links can open in it.
 
 This works with or without the feature below. It needs an `https://` address, which a phone also needs to reach the server at all.

@@ -234,7 +234,7 @@ function Card({
 
   return (
     <div className="h-full overflow-y-auto">
-      <article className="column arrive pt-5 pb-14">
+      <article className="column arrive pt-2 pb-14 wide:pt-5">
         {progress}
         <Wanted
           who={
@@ -379,7 +379,7 @@ function Progress({
     })),
   ];
   return (
-    <div className="mb-9 flex min-h-5 flex-wrap items-center gap-x-4 gap-y-2 text-sm text-soft">
+    <div className="mb-6 flex min-h-5 wide:mb-9 flex-wrap items-center gap-x-4 gap-y-2 text-sm text-soft">
       <span className="flex gap-[3px]" aria-hidden="true">
         {ticks.map((tick) => (
           <span key={tick.id} className={`h-1.5 w-5 rounded-[1px] ${tick.look}`} />

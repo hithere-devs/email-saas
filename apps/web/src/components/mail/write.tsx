@@ -46,7 +46,8 @@ export function Write({ draft: initial, edit }: { draft: Draft; edit?: boolean }
       </div>
       {ai && !edit && (
         <form
-          className="grid gap-1"
+          // On a phone, whoever is writing the letter needs the room more than this line does.
+          className="grid gap-1 max-wide:in-data-typing:not-focus-within:hidden"
           onSubmit={(event) => {
             event.preventDefault();
             if (line.trim().length > 2) fill.mutate({ instruction: line, mailboxId: sender });

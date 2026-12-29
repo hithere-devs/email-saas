@@ -99,9 +99,10 @@ export function useTaskActions() {
     mutationFn: (input: Parameters<typeof client.startTask.mutate>[0]) =>
       client.startTask.mutate(input),
     onError: failed,
+    // Whoever started it may close its form after this, once the task is what is open.
     onSuccess: ({ id }) => {
       refresh();
-      openTask(id);
+      return openTask(id);
     },
   });
   const say = useMutation({

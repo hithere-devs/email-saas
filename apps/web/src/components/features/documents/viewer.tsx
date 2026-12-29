@@ -49,7 +49,7 @@ export function Viewer({
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-(--shade)" />
         <Dialog.Popup
-          className="page fixed inset-0 z-50 mx-auto flex max-w-[72rem] flex-col outline-none wide:inset-6 wide:rounded-lg wide:shadow-lift"
+          className="page fixed inset-0 z-50 mx-auto max-wide:bottom-auto max-wide:h-[var(--seen,100dvh)] flex max-w-[72rem] flex-col outline-none wide:inset-6 wide:rounded-lg wide:shadow-lift"
           onKeyDown={(event) => {
             // The letter behind it listens to the same key.
             if (event.key !== "Escape") return;
@@ -555,7 +555,7 @@ function Ask({ data, source, onAsked }: { data: Look; source: Source; onAsked: (
   };
   return (
     <form
-      className="field border-t px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] wide:rounded-b-lg wide:px-7"
+      className="field border-t px-5 pt-3 pb-[max(0.75rem,var(--floor))] wide:rounded-b-lg wide:px-7"
       onSubmit={(event) => {
         event.preventDefault();
         ask(text);

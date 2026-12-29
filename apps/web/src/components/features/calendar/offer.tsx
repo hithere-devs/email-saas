@@ -84,7 +84,7 @@ function Times({
     setPicked(chosen.includes(at) ? chosen.filter((c) => c !== at) : [...chosen, at]);
   const clock = settings?.clock ?? "12";
   return (
-    <div className="flex max-h-[min(30rem,70dvh)] flex-col">
+    <div className="flex max-h-[min(30rem,70dvh,var(--available-height))] flex-col">
       <div className="flex items-center gap-3 border-b px-3.5 py-2.5">
         <Popover.Title className="font-semibold">Offer times</Popover.Title>
         <Pick

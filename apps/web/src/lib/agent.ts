@@ -366,6 +366,8 @@ export type Paragraph = { at: number; kind: "text" | "bullets" | "numbers"; line
 
 /** Agents are told to write plain sentences. Some still make lists, so those stay readable. */
 export function paragraphsOf(answer: string) {
+  // Models also point at drafts and lists this way. Those have their own buttons below the answer.
+  answer = answer.replace(/[ \t]*\[(?!mail:|file:)[a-z]+:[\da-f-]{8,36}\]/g, "");
   const paragraphs: Paragraph[] = [];
   let at = 0;
   let open = false;

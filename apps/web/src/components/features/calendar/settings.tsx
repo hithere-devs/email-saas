@@ -335,7 +335,7 @@ function Free({ settings, set }: { settings: Settings; set: Change }) {
                   <span className="flex items-center gap-2">
                     <Pick
                       label={`${weekdays[day]} from`}
-                      className="py-1! max-wide:w-[5.5rem]! max-wide:pr-4! max-wide:pl-2!"
+                      className="py-1! max-wide:w-[min(5.5rem,26vw)]! max-wide:pr-4! max-wide:pl-2!"
                       value={open.from}
                       options={times.filter(([m]) => m < 1440)}
                       onChange={(from) => edit(day, { from, to: Math.max(open.to, from + 30) })}
@@ -343,7 +343,7 @@ function Free({ settings, set }: { settings: Settings; set: Change }) {
                     to
                     <Pick
                       label={`${weekdays[day]} to`}
-                      className="py-1! max-wide:w-[5.5rem]! max-wide:pr-4! max-wide:pl-2!"
+                      className="py-1! max-wide:w-[min(5.5rem,26vw)]! max-wide:pr-4! max-wide:pl-2!"
                       value={open.to}
                       options={times.filter(([m]) => m > open.from)}
                       onChange={(to) => edit(day, { to })}

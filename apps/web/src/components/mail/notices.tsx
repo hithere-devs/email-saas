@@ -57,12 +57,12 @@ function useNotices() {
 export function Notices() {
   const { data } = useToday();
   const move = useNotices();
-  const followUps = <FollowUpsWaiting className="mb-5 text-lg" />;
+  const followUps = <FollowUpsWaiting className="mb-3 wide:mb-5 wide:text-lg" />;
   if (!data?.notices.length) return followUps;
   return (
     <>
       {followUps}
-      <ul aria-label="Good to know" className="mb-7 grid gap-1">
+      <ul aria-label="Good to know" className="mb-5 grid gap-1 wide:mb-7">
         {data.notices.slice(0, 3).map((notice) => (
           <Line
             key={notice.threadId}
