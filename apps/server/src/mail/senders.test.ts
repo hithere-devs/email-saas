@@ -167,6 +167,11 @@ describe("Gmail", () => {
     await sync();
     expect(gmail.labels("a")).toContain("SPAM");
     expect(gmail.labels("a")).not.toContain("INBOX");
+    // Marking it done here does not bring it back to the inbox there.
+    await updateThreads(db, "sam", [t.id], { status: "done" });
+    await sync();
+    expect(gmail.labels("a")).toContain("SPAM");
+    expect((await only()).status).toBe("done");
   });
 
   it("leaves mail of a new sender as it is at Gmail while it waits here", async () => {

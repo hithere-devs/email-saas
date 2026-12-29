@@ -3,10 +3,11 @@ import { afterAll, beforeEach, expect, it, vi } from "vitest";
 import { appRouter } from "../../api/router";
 import { app } from "../../app";
 import { openEmbedded, useDatabase } from "../../db";
-import { activity, appUse, mailbox, outgoing, thread, user } from "../../db/schema";
+import { activity, appUse, mailbox, oauthClient, outgoing, thread, user } from "../../db/schema";
 import { env } from "../../env";
 import { receiveMail } from "../../mail/receive";
 import { updateFeature } from "../settings";
+import { forgetApps } from "./door";
 
 const handle = openEmbedded();
 await handle.migrate();
@@ -178,6 +179,22 @@ it("lets an app in after a yes, to look and to write drafts, but never to send",
   const { apps, uses } = await as().apps.overview();
   expect(apps).toMatchObject([{ clientId, name: "Claude", host: "claude.ai" }]);
   expect(uses[0]?.what).toContain("Wrote a draft");
+
+  // Only apps that nobody ever said yes to are cleared away.
+  const inThreeDays = new Date(Date.now() + 3 * 86_400_000);
+  await app.request("/api/auth/oauth2/register", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      client_name: "Nobody",
+      redirect_uris: [callback],
+      token_endpoint_auth_method: "none",
+    }),
+  });
+  await forgetApps(db);
+  expect(await db.select().from(oauthClient)).toHaveLength(2);
+  await forgetApps(db, inThreeDays);
+  expect(await db.select().from(oauthClient)).toMatchObject([{ clientId }]);
 
   // Ending it counts at once, although the token itself would last longer.
   await as().apps.disconnect({ clientId });

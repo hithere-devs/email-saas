@@ -1,10 +1,10 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler } from "@modelcontextprotocol/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, lt, notExists } from "drizzle-orm";
 import type { Context, Hono } from "hono";
 import { getAuth } from "../../auth";
 import type { Db } from "../../db";
-import { feature, oauthConsent, user } from "../../db/schema";
+import { feature, oauthClient, oauthConsent, user } from "../../db/schema";
 import { getFeature } from "../settings";
 import { appScopes, appsAddress, appsPossible } from "./address";
 import { mailServer } from "./server";
@@ -23,6 +23,22 @@ async function inUse(db: Db) {
     .limit(1);
   return Boolean(someone);
 }
+
+/** Anyone can register an app, so the ones that nobody ever said yes to don't stay. */
+export const forgetApps = (db: Db, now = new Date()) =>
+  db
+    .delete(oauthClient)
+    .where(
+      and(
+        lt(oauthClient.createdAt, new Date(now.getTime() - 2 * 86_400_000)),
+        notExists(
+          db
+            .select({ id: oauthConsent.id })
+            .from(oauthConsent)
+            .where(eq(oauthConsent.clientId, oauthClient.clientId)),
+        ),
+      ),
+    );
 
 const refuse = (text: string, status: 403 | 404) =>
   Response.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: text } }, { status });

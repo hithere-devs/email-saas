@@ -9,6 +9,7 @@ import { agentAtOnce, chatModel, embedder } from "./ai/model";
 import { inBackground, someoneIsWaiting } from "./ai/priority";
 import { getDb } from "./db";
 import { user } from "./db/schema";
+import { forgetApps } from "./features/apps/door";
 import { featureJobs } from "./features/jobs";
 import { gmailFor } from "./gmail/connect";
 import { syncNext } from "./gmail/sync";
@@ -53,6 +54,7 @@ async function think() {
 async function tidy() {
   await countAfterLeaving(getDb());
   await forgetEdits(getDb());
+  await forgetApps(getDb());
 }
 
 /** Exchanges changes with Gmail. A few mailboxes at a time, so one large import blocks nobody. */

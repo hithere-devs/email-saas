@@ -38,6 +38,8 @@ export function statusThere({
   lane,
   toArchive,
 }: Pick<Thread, "status" | "remoteStatus" | "lane" | "toArchive">) {
+  // Tidying up the spam folder here says nothing about whether it is spam.
+  if (status === "done" && remoteStatus === "spam") return "spam";
   const onlyHere =
     status === "held" ||
     (status === "inbox" && lane === "waiting") ||
@@ -47,6 +49,7 @@ export function statusThere({
 }
 /** The same in SQL, for finding what still has to be sent. */
 const wantedThere = sql`case
+  when ${thread.status} = 'done' and ${thread.remoteStatus} = 'spam' then 'spam'
   when ${thread.status} = 'held' or (${thread.status} = 'inbox' and ${thread.lane} = 'waiting')
     or (${thread.status} = 'done' and not ${thread.toArchive})
   then case when ${thread.remoteStatus} in ('trash', 'spam') then 'inbox' else ${thread.remoteStatus} end
