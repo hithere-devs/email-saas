@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { FeatureTour } from "@/components/feature-tour";
 import { Logo } from "@/components/logo";
 import { OpenSample } from "@/components/open-sample";
 import { TryIt } from "@/components/try-it";
+import { TryPlan } from "@/components/try-plan";
 import { useTRPC } from "@/lib/trpc";
 import { usePageTitle } from "@/lib/use-page-title";
 
@@ -32,7 +34,7 @@ const lanes = [
   {
     name: "Rest",
     size: "text-xl",
-    text: "Newsletters and offers. Skim them once a day, or stop a sender for good.",
+    text: "Newsletters and offers. Skim them once a day, or leave the ones you never read in one go.",
     example: "Winter sale: 30% off lamps",
   },
 ];
@@ -45,6 +47,33 @@ const log = [
   ],
   ["06:15", "Wrote a nudge to Nadia. She has been quiet for three days."],
   ["06:15", 'Left "Build failed on main" where it was. Your rule says failures stay.'],
+];
+
+/** What works without turning anything on. */
+const always = [
+  ["Old mail", "Search can ask your mail service too, so it finds what you wrote years ago."],
+  [
+    "Newsletters",
+    "Everyone who sends them, with how many you read. Tick the ones you don't want and leave them together.",
+  ],
+  [
+    "Blocking and spam",
+    "Block one person or a whole company. Your spam folder is here too, in step with your mail service.",
+  ],
+  ["Saved texts", "What you write again and again, with the name filled in."],
+  [
+    "Several mailboxes",
+    "Together or one at a time. Each has its own name, colour, signature and way of writing.",
+  ],
+  [
+    "What became of sent mail",
+    "Delivered or not, opened, clicked, answered. Tracking stays off until you want it.",
+  ],
+  [
+    "Send later",
+    "Pick a time, or send it now. You choose how long you can take it back, up to a minute.",
+  ],
+  ["Keys and phone", "There is a key for everything. On a phone, it goes on your home screen."],
 ];
 
 export function Home() {
@@ -69,7 +98,7 @@ export function Home() {
               </h1>
               <p className="mt-7 max-w-[33rem] text-xl leading-normal text-pretty text-soft">
                 Hithere Mail reads each message, works out what it wants, and writes the replies.
-                You pick one, check the words, and send.
+                You pick one, check the words, and send. Bigger jobs go to its agent.
               </p>
               <div className="mt-8 flex flex-wrap items-start gap-2">
                 {sample ? (
@@ -87,7 +116,7 @@ export function Home() {
               </div>
               <p className="mt-5 max-w-[33rem] text-soft">
                 This is an early version. It works with Gmail and with mail services that have IMAP.
-                Outlook is new. The sample uses made-up mail.
+                Outlook is new.{sample && " The sample uses made-up mail."}
               </p>
             </div>
           </div>
@@ -130,6 +159,7 @@ export function Home() {
             <p className="mt-5 max-w-[30rem] text-xl leading-normal text-pretty text-soft">
               Autopilot reads mail as it arrives. Tell it what to do in plain words, like "mark
               build notices done unless one failed", and see what a rule matches before you save it.
+              When you change an answer it wrote, the next ones follow.
             </p>
           </div>
           <figure className="field px-5 py-14 sm:px-8 lg:px-[3.5vw] lg:py-28">
@@ -150,11 +180,35 @@ export function Home() {
           </figure>
         </section>
 
+        <section className="field grid grid-cols-[minmax(0,1fr)] gap-y-12 border-t py-20 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] lg:py-32">
+          <div className={`${gutter} lg:pr-[4vw]`}>
+            <h2 className="flare text-[clamp(2.5rem,5vw,4.75rem)] leading-[0.98]">
+              Hand over the whole job
+            </h2>
+            <p className="mt-6 max-w-[30rem] text-xl leading-normal text-pretty">
+              Give the agent a goal in your own words. It reads your mail, looks things up on the
+              web, writes, and carries on while you do something else.
+            </p>
+            <p className="mt-4 max-w-[30rem] text-xl leading-normal text-pretty">
+              For bigger jobs you see the plan first. Your yes covers those people and that many
+              emails. Anything beyond it asks again.
+            </p>
+            <p className="mt-4 max-w-[30rem] text-xl leading-normal text-pretty">
+              It can also start by itself, every Monday or each time a certain email arrives.
+            </p>
+          </div>
+          <div className="px-5 sm:px-8 lg:px-[3.5vw]">
+            <div className="max-w-[40rem]">
+              <TryPlan />
+            </div>
+          </div>
+        </section>
+
         <section className={`bg-go py-20 text-on-go lg:py-32 ${gutter}`}>
           <h2 className="flare text-[clamp(3rem,8vw,7.5rem)] leading-[0.95] tracking-[-0.03em]">
             AI writes. You send.
           </h2>
-          <div className="mt-12 grid gap-x-16 gap-y-10 text-lg lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="mt-12 grid gap-x-14 gap-y-10 text-lg lg:grid-cols-3">
             <div className="max-w-[34rem]">
               <h3 className="text-2xl font-semibold">What it does alone</h3>
               <p className="mt-3 leading-relaxed text-pretty">
@@ -166,19 +220,44 @@ export function Home() {
             <div className="max-w-[34rem]">
               <h3 className="text-2xl font-semibold">What it leaves to you</h3>
               <p className="mt-3 leading-relaxed text-pretty">
-                Sending and deleting, unless you say otherwise. Give it a whole piece of work and it
-                comes back with exactly who and what, and waits for your yes. Every message waits
-                ten seconds before it leaves, so you can still take it back.
+                Sending and deleting, unless you say otherwise. A second reader first compares every
+                email the agent writes with what you asked for. Once the agent has read mail by
+                strangers or a web page, it asks before it writes to anyone you didn't name or agree
+                to.
+              </p>
+            </div>
+            <div className="max-w-[34rem]">
+              <h3 className="text-2xl font-semibold">When you change your mind</h3>
+              <p className="mt-3 leading-relaxed text-pretty">
+                Every message waits ten seconds before it leaves, or up to a minute, so you can take
+                it back. What a task filed, wrote or planned can be undone with one button. At the
+                limit you set for a task, it stops and asks.
               </p>
             </div>
           </div>
         </section>
 
-        <section className={`py-20 lg:py-32 ${gutter}`}>
+        <FeatureTour />
+
+        <section className={`border-t py-20 lg:py-32 ${gutter}`}>
+          <h2 className="flare max-w-[14em] text-[clamp(2rem,3.6vw,3.25rem)]">
+            There from the first day
+          </h2>
+          <dl className="mt-10 grid gap-x-14 gap-y-9 sm:grid-cols-2 lg:grid-cols-4">
+            {always.map(([name, text]) => (
+              <div key={name}>
+                <dt className="text-xl font-semibold">{name}</dt>
+                <dd className="mt-1.5 max-w-[26rem] text-lg text-pretty text-soft">{text}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        <section className={`border-t py-20 lg:py-32 ${gutter}`}>
           <h2 className="flare max-w-[14em] text-[clamp(2rem,3.6vw,3.25rem)]">
             Run it on your own computer, or let us
           </h2>
-          <div className="mt-10 grid gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <div>
               <h3 className="text-2xl font-semibold">Host it yourself</h3>
               <p className="mt-2 max-w-[36rem] text-lg leading-relaxed text-pretty text-soft">
@@ -188,6 +267,10 @@ export function Home() {
               <pre className="field mt-5 max-w-[40rem] overflow-x-auto rounded-lg px-5 py-4 font-mono text-sm leading-relaxed">
                 {`git clone ${REPO}.git\ncd email-saas\npnpm install\npnpm dev`}
               </pre>
+              <p className="mt-5 max-w-[36rem] text-lg leading-relaxed text-pretty text-soft">
+                That is enough to try it. For every day there is a Docker setup, and a script for a
+                small server of your own on AWS, about $14 a month plus the AI you use.
+              </p>
               <a className="link mt-4 inline-block text-lg" href={`${REPO}#run-it-yourself`}>
                 Read the setup guide
               </a>
