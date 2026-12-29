@@ -1,5 +1,5 @@
 import { type LanguageModel, type ModelMessage, streamText, type ToolSet } from "ai";
-import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, sql } from "drizzle-orm";
 import { writerFor } from "../ai/autopilot";
 import { lessonsFor } from "../ai/lessons";
 import { agentAtOnce, agentModel, agentRoom, type Embedder, embedder } from "../ai/model";
@@ -296,8 +296,11 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
             rename(call.toolCallId),
           ),
         );
+      const nudged = isNudge(messages.at(-1));
+      // After the note below a bare "Done" only means that the answer above it stands.
+      const nothingNew = nudged && !reply.calls.length && /^\W*done\W*$/i.test(reply.text);
       await db.transaction(async (tx) => {
-        if (reply.text.trim())
+        if (reply.text.trim() && !nothingNew)
           await tx
             .insert(agentEvent)
             .values({ taskId: task.id, kind: "agent", text: reply.text.trim() });
@@ -317,7 +320,9 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
           .where(eq(agentTask.id, task.id));
       });
       await save({});
-      if (!reply.calls.length) return await settle(db, task, "done");
+      if (reply.calls.length) continue;
+      if (nudged || !(await stoppedShort(db, task))) return await settle(db, task, "done");
+      await save({ messages: [...task.messages, { role: "user", content: NUDGE }] });
     }
     await db.insert(agentEvent).values({
       taskId: task.id,
@@ -328,6 +333,40 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
   } finally {
     await services.close();
   }
+}
+
+const NUDGE =
+  "(An automatic note, not from the person.) You stopped, but steps of your plan are still open and nothing has been done yet. Do them now with your tools. Never ask in words whether you may: tools that need a yes ask for it, and ask_person is there for a real question. If your last answer already is all they asked for, answer only: Done";
+const isNudge = (message: ModelMessage | undefined) =>
+  message?.role === "user" && message.content === NUDGE;
+/** Tools that only look or prepare. */
+const looking = new Set([
+  "plan",
+  "get_tools",
+  "search_mail",
+  "list_mail",
+  "read_mail",
+  "list_people",
+  "read_file",
+  "read_list",
+  "open_skill",
+]);
+/** It made a plan and then only talked about it. Smaller models do that now and then. */
+async function stoppedShort(db: Db, task: Task) {
+  if (!task.plan.some((step) => step.state !== "done")) return false;
+  const [last] = await db
+    .select({ at: agentEvent.createdAt })
+    .from(agentEvent)
+    .where(and(eq(agentEvent.taskId, task.id), eq(agentEvent.kind, "person")))
+    .orderBy(desc(agentEvent.id))
+    .limit(1);
+  const calls = await db
+    .select({ tool: agentCall.tool, state: agentCall.state })
+    .from(agentCall)
+    .where(
+      and(eq(agentCall.taskId, task.id), last ? gte(agentCall.createdAt, last.at) : undefined),
+    );
+  return calls.every((call) => looking.has(call.tool));
 }
 
 type Reply = {

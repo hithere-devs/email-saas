@@ -16,11 +16,11 @@ claude mcp add --transport http hithere-mail https://mail.example.com/mcp
 
 ## What an app can do
 
-| You allow              | Tools                                                    |
-| ---------------------- | -------------------------------------------------------- |
-| Look                   | `search_mail`, `list_mail`, `read_mail`, `list_promises` |
-| Look and write drafts  | also `write_draft`                                       |
-| Also file mail         | also `file_mail`: done, star, read, label. All of it can be undone here |
+| You allow             | Tools                                                                   |
+| --------------------- | ----------------------------------------------------------------------- |
+| Look                  | `search_mail`, `list_mail`, `read_mail`, `list_promises`                |
+| Look and write drafts | also `write_draft`                                                      |
+| Also file mail        | also `file_mail`: done, star, read, label. All of it can be undone here |
 
 - **No app can send or delete.** Drafts wait here for you.
 - Both have to allow it: what you chose for the app, and the setting for all apps. You can also choose which mailboxes apps can see.

@@ -31,21 +31,21 @@ Most inboxes list subject lines. Hithere Mail leads with the request ("Approve t
 
 Each has its own switch and settings under **Settings, What you use**. All of them start off, and do nothing until you say so.
 
-| Feature                                          | What it does                                                                                                          |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| [Follow-ups](docs/features/followups.md)         | Writes again when nobody answers: plans with steps, asked first, as drafts, or by itself. An answer always stops them |
-| [Calendar](docs/features/calendar.md)            | Your day beside your mail, free times in replies, and invitations you can answer                                      |
-| [People](docs/features/people.md)                | A page for each person: every email, files, notes, tags, and reminders to keep in touch                               |
-| [Sender health](docs/features/health.md)         | Checks SPF, DKIM and DMARC, builds up slowly, stops when mail bounces, and keeps a never write to list                |
-| [Reading files](docs/features/documents.md)      | Looks inside PDF, Excel, Word and PowerPoint files, for you, search and the AI                                        |
-| [Phone](docs/features/phone.md)                  | Notifications you choose, quiet hours, and what swipes do                                                             |
-| [Other mail services](docs/features/services.md) | Outlook, Microsoft 365 and any mailbox with IMAP                                                                      |
-| [Shared mailboxes](docs/features/team.md)        | Work on one mailbox with others: who answers what, notes, and a second yes before mail leaves                         |
-| [Promises](docs/features/promises.md)            | What you said you would do and what others owe you, found in your mail                                                |
-| [Who gets in](docs/features/screener.md)         | People who write for the first time wait until you let them in                                                        |
-| [Vacation reply](docs/features/away.md)          | Tells people that you are away, once each, and stops on the day you choose                                            |
-| [Voice](docs/features/voice.md)                  | Speak instead of typing, and hear the answers of the agent                                                            |
-| [Claude, ChatGPT and others](docs/features/apps.md) | Lets other apps look at your mail and write drafts, after you say yes                                              |
+| Feature                                             | What it does                                                                                                          |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| [Follow-ups](docs/features/followups.md)            | Writes again when nobody answers: plans with steps, asked first, as drafts, or by itself. An answer always stops them |
+| [Calendar](docs/features/calendar.md)               | Your day beside your mail, free times in replies, and invitations you can answer                                      |
+| [People](docs/features/people.md)                   | A page for each person: every email, files, notes, tags, and reminders to keep in touch                               |
+| [Sender health](docs/features/health.md)            | Checks SPF, DKIM and DMARC, builds up slowly, stops when mail bounces, and keeps a never write to list                |
+| [Reading files](docs/features/documents.md)         | Looks inside PDF, Excel, Word and PowerPoint files, for you, search and the AI                                        |
+| [Phone](docs/features/phone.md)                     | Notifications you choose, quiet hours, and what swipes do                                                             |
+| [Other mail services](docs/features/services.md)    | Outlook, Microsoft 365 and any mailbox with IMAP                                                                      |
+| [Shared mailboxes](docs/features/team.md)           | Work on one mailbox with others: who answers what, notes, and a second yes before mail leaves                         |
+| [Promises](docs/features/promises.md)               | What you said you would do and what others owe you, found in your mail                                                |
+| [Who gets in](docs/features/screener.md)            | People who write for the first time wait until you let them in                                                        |
+| [Vacation reply](docs/features/away.md)             | Tells people that you are away, once each, and stops on the day you choose                                            |
+| [Voice](docs/features/voice.md)                     | Speak instead of typing, and hear the answers of the agent                                                            |
+| [Claude, ChatGPT and others](docs/features/apps.md) | Lets other apps look at your mail and write drafts, after you say yes                                                 |
 
 ## Start developing
 

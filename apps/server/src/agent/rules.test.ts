@@ -264,6 +264,43 @@ describe("tools on demand", () => {
   });
 });
 
+describe("stopping halfway", () => {
+  const plan = { tool: "plan", input: { steps: [{ text: "Star it", state: "todo" }] } };
+  const star = () => ({ tool: "file_mail", input: { ids: [short(mail)], change: "star" } });
+
+  it("goes on when it only talked about its plan, once", async () => {
+    const { id, asked } = await begin("Star it", [
+      plan,
+      { text: "I will star it. Shall I?" },
+      star(),
+      { text: "Starred." },
+    ]);
+    expect(asked[2]).toContain("steps of your plan are still open");
+    expect((await db.select().from(thread))[0]?.starred).toBe(true);
+    // The note is for the model. The person never sees it as something they said.
+    expect(JSON.stringify((await show(id)).events)).not.toContain("automatic note");
+  });
+
+  it("takes no for an answer after one note, and says nothing twice", async () => {
+    const { id, asked } = await begin("What is new?", [
+      plan,
+      { text: "Maya asks about the budget." },
+      { text: "Done." },
+    ]);
+    expect(asked).toHaveLength(3);
+    const task = await show(id);
+    expect(task.status).toBe("done");
+    expect(task.events.filter((e) => e.kind === "agent").map((e) => e.text)).toEqual([
+      "Maya asks about the budget.",
+    ]);
+  });
+
+  it("leaves finished work alone, also when the plan was not kept up to date", async () => {
+    const { asked } = await begin("Star it", [plan, star(), { text: "Starred." }]);
+    expect(asked).toHaveLength(3);
+  });
+});
+
 it("stops at the limit of the person, and goes on or ends as they say", async () => {
   await updatePreferences(db, "sam", { agentTokens: 2 });
   const look = { tool: "list_mail", input: { place: "reply" } };

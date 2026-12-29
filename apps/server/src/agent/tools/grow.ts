@@ -222,7 +222,7 @@ export const growTools: Toolbox = {
       if (!saved)
         throw new ToolProblem("Mail of a shared mailbox cannot start tasks for someone else.");
       await noteMade(c.db, c.task.id, "trigger", saved.id);
-      return "It is on, for mail that arrives from now on. The person can change it on the Agent page.";
+      return "It is on, for mail that arrives from now on. The person can change it on the Agent page, under Rules.";
     },
   }),
 };

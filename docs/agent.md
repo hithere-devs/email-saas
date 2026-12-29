@@ -13,11 +13,11 @@ It can be turned off under Settings, Agent and AI.
 
 ## When it asks
 
-| Setting                              | Asks before                                                                                 |
-| ------------------------------------ | ------------------------------------------------------------------------------------------- |
-| Before it changes anything           | Every change, also filing and stars                                                         |
-| Before something leaves or lasts     | Sending, deleting, rules, planned work, memories. This is the setting to start with         |
-| Only when something is new           | New addresses, tools, services and skills, and everything below                              |
+| Setting                          | Asks before                                                                         |
+| -------------------------------- | ----------------------------------------------------------------------------------- |
+| Before it changes anything       | Every change, also filing and stars                                                 |
+| Before something leaves or lasts | Sending, deleting, rules, planned work, memories. This is the setting to start with |
+| Only when something is new       | New addresses, tools, services and skills, and everything below                     |
 
 On top of that, in every setting:
 
@@ -31,6 +31,10 @@ On top of that, in every setting:
 ## Tools on demand
 
 The model always has ten basic tools. The others are in sets, such as `lists`, `web`, `later` or `calendar`, and it sees one line about each. A set opens when the words of the person fit, when the model asks for it, or when it uses a tool from it. See `apps/server/src/agent/groups.ts`.
+
+## When it stops too early
+
+Smaller models sometimes write a plan and then only talk about it. When a plan is still open and nothing but looking has happened, the agent gets one note to go on. One, and no more.
 
 ## Tasks that start by themselves
 

@@ -256,7 +256,7 @@ export const mailTools: Toolbox = {
       });
       if (!saved) throw new ToolProblem("They may not make rules for that shared mailbox.");
       await noteMade(c.db, c.task.id, "rule", saved.id);
-      return "The rule is on. The person can change it on the Autopilot page.";
+      return "The rule is on. The person can change it on the Agent page, under Rules.";
     },
   }),
 
