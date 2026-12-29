@@ -321,8 +321,11 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
       });
       await save({});
       if (reply.calls.length) continue;
-      if (nudged || !(await stoppedShort(db, task))) return await settle(db, task, "done");
-      await save({ messages: [...task.messages, { role: "user", content: NUDGE }] });
+      const empty = !reply.text.trim();
+      if (nudged || !(empty || (await stoppedShort(db, task, reply.text))))
+        return await settle(db, task, "done");
+      const note = empty ? EMPTY : NUDGE;
+      await save({ messages: [...task.messages, { role: "user", content: note }] });
     }
     await db.insert(agentEvent).values({
       taskId: task.id,
@@ -336,9 +339,11 @@ async function work(db: Db, claimed: Task, { room, now, ...rest }: Work) {
 }
 
 const NUDGE =
-  "(An automatic note, not from the person.) You stopped, but steps of your plan are still open and nothing has been done yet. Do them now with your tools. Never ask in words whether you may: tools that need a yes ask for it, and ask_person is there for a real question. If your last answer already is all they asked for, answer only: Done";
+  "(An automatic note, not from the person.) You stopped, but so far you only looked things up and said what you would do. Do now what the person asked for in their own messages, with your tools. Look up yourself what you still need. Never ask in words whether you may: tools that need a yes ask for it, and ask_person is there for a real question. If your last answer already is all they asked for, answer only: Done";
+const EMPTY =
+  "(An automatic note, not from the person.) Your last answer was empty. Go on with what the person asked for in their own messages, or give them your answer.";
 const isNudge = (message: ModelMessage | undefined) =>
-  message?.role === "user" && message.content === NUDGE;
+  message?.role === "user" && (message.content === NUDGE || message.content === EMPTY);
 /** Tools that only look or prepare. */
 const looking = new Set([
   "plan",
@@ -351,9 +356,16 @@ const looking = new Set([
   "read_list",
   "open_skill",
 ]);
-/** It made a plan and then only talked about it. Smaller models do that now and then. */
-async function stoppedShort(db: Db, task: Task) {
-  if (!task.plan.some((step) => step.state !== "done")) return false;
+/** Words for something that is still to come. */
+const announces =
+  /\b(i will|i'll|i am going to|i'm going to|let me|next,? i|shall i|should i|may i|(do|would) you (want|like) me|do you have|could you (provide|give|tell|confirm))\b/i;
+/**
+ * It only talked about what it would do. Smaller models do that now and then. After reading text by
+ * strangers it gets no such push: what it announces then may be their wish and not the person's.
+ */
+async function stoppedShort(db: Db, task: Task, said: string) {
+  if (task.outside) return false;
+  if (!task.plan.some((step) => step.state !== "done") && !announces.test(said)) return false;
   const [last] = await db
     .select({ at: agentEvent.createdAt })
     .from(agentEvent)

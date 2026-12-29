@@ -48,7 +48,8 @@ const pages: Record<string, string> = {
 const web: Web = {
   search: null,
   read: async (url) => {
-    const host = URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, "") : "";
+    const whole = /^https?:/i.test(url) ? url : `https://${url}`;
+    const host = URL.canParse(whole) ? new URL(whole).hostname.replace(/^www\./, "") : "";
     return { url, title: host, text: pages[host] ?? "This page does not exist.", links: [] };
   },
 };

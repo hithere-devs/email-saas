@@ -1,4 +1,4 @@
-import { and, eq, like, or } from "drizzle-orm";
+import { and, eq, like, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { fromLocal, localTime } from "../../ai/clock";
 import { matchRule } from "../../ai/prepare";
@@ -290,7 +290,7 @@ export const mailTools: Toolbox = {
 
   decide_sender: agentTool({
     description:
-      "Block people so their mail never comes in again, or let someone in who waits as a new sender. Takes addresses, or everyone at a place, like @acme.com.",
+      "Block people so their mail never comes in again, or let someone in who waits as a new sender. Takes addresses, everyone at a place like @acme.com, or the name mail comes from.",
     input: z.object({
       who: z.array(z.string()).min(1).max(50),
       let_in: z.boolean().describe("false blocks them"),
@@ -298,15 +298,17 @@ export const mailTools: Toolbox = {
     }),
     label: ({ who, let_in }) => `${let_in ? "Let in" : "Block"} ${who.join(", ")}`,
     asks: "sending",
-    preview: async (_, input) => input,
+    preview: async (c, input) => ({ ...input, who: await addressesOf(c, input.who) }),
     repeatable: true,
-    run: async (c, { who, let_in, old_mail_too }) => {
+    run: async (c, given) => {
+      const { let_in, old_mail_too } = given;
+      const who = await addressesOf(c, given.who);
       const { moved } = await decideSender(
         c.db,
         c.userId,
         let_in ? { who, allow: true } : { who, allow: false, to: "trash", old: old_mail_too },
       );
-      return `Done.${moved.length ? ` ${plural(moved.length)} moved.` : ""} The person can change it in Settings under Who gets in.`;
+      return `${let_in ? "Let in" : "Blocked"}: ${who.join(", ")}.${moved.length ? ` ${plural(moved.length)} moved.` : ""} The person can change it in Settings under Who gets in.`;
     },
   }),
 
@@ -365,6 +367,36 @@ export const mailTools: Toolbox = {
     },
   }),
 };
+/** Names as well as addresses. One that fits nobody is said, so nothing is taken for done. */
+async function addressesOf(c: Context, who: string[]) {
+  const plain = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+  const senders = who.every((w) => w.includes("@"))
+    ? []
+    : await c.db
+        .selectDistinct({
+          name: sql<string>`${message.from} ->> 'name'`,
+          address: sql<string>`lower(${message.from} ->> 'address')`,
+        })
+        .from(message)
+        .innerJoin(thread, eq(thread.id, message.threadId))
+        .where(and(may(c.userId, "read", thread.mailboxId), eq(message.outgoing, false)));
+  const found = who.flatMap((entry) => {
+    const address = entry.match(/[^\s<>,;"']*@[^\s<>,;"']+\.[^\s<>,;"']+/)?.[0];
+    if (address) return address.toLowerCase();
+    const same = senders.filter((s) => plain(s.name) === plain(entry)).map((s) => s.address);
+    if (!same.length)
+      throw new ToolProblem(
+        `Nobody called "${entry}" has written to them. Find the address with search_mail first.`,
+      );
+    return same;
+  });
+  return [...new Set(found)];
+}
+
 /** Written down, so one change or the whole task can be undone. */
 async function logChange(
   c: Context,

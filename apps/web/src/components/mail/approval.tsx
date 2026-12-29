@@ -720,6 +720,9 @@ function Shown({
   }
 }
 
+/** What stays after the task, and is taken for the person's own word later. */
+const lasting: Approval["kind"][] = ["remember", "rule", "plan", "when", "skill"];
+
 /** What the agent wants, with everything needed to decide. The answer is at the foot of the task. */
 export function ApprovalCard({
   call,
@@ -728,6 +731,7 @@ export function ApprovalCard({
   onSecret,
   limits,
   onLimits,
+  outside,
   onOpenThread,
   keys,
 }: {
@@ -737,6 +741,8 @@ export function ApprovalCard({
   onSecret: (secret: string) => void;
   limits: Limits;
   onLimits: (limits: Limits) => void;
+  /** It has read something by a stranger in this task. */
+  outside: boolean;
   onOpenThread: (id: string) => void;
   keys: boolean;
 }) {
@@ -746,6 +752,12 @@ export function ApprovalCard({
   return (
     <>
       <CardTitle>{title}</CardTitle>
+      {outside && lasting.includes(approval.kind) && (
+        <p className="px-4 pb-1 text-pretty">
+          <span className="font-semibold">Is this your own wish?</span> The agent has read text by
+          people you don't know in this task, and it would count as yours from now on.
+        </p>
+      )}
       {approval.kind !== "question" && (
         <div className="sheet mt-3 rounded-lg px-4 py-3.5 shadow-sheet wide:px-5">
           {approval.kind === "agree" ? (

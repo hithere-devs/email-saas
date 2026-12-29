@@ -12,6 +12,7 @@ import {
   message,
   outgoing,
   rule,
+  senderChoice,
   thread,
   user,
 } from "../db/schema";
@@ -264,6 +265,19 @@ describe("tools on demand", () => {
   });
 });
 
+it("blocks by name, and never says it did when nobody fits", async () => {
+  await updatePreferences(db, "sam", { agentAsks: "never" });
+  const shop = { name: "Halden Home", address: "Offers@haldenhome.example" };
+  await receiveMail(db, "work", { subject: "Sale", from: shop, to, html: "x" });
+  const block = (who: string) => ({ tool: "decide_sender", input: { who: [who], let_in: false } });
+  const { asked } = await begin("Block them", [block("Halden Home"), block("Nobody Inc")]);
+  expect(await db.select().from(senderChoice)).toMatchObject([
+    { who: "offers@haldenhome.example", allowed: false },
+  ]);
+  expect(asked[1]).toContain("Blocked: offers@haldenhome.example");
+  expect(asked[2]).toContain("Nobody called");
+});
+
 describe("stopping halfway", () => {
   const plan = { tool: "plan", input: { steps: [{ text: "Star it", state: "todo" }] } };
   const star = () => ({ tool: "file_mail", input: { ids: [short(mail)], change: "star" } });
@@ -275,10 +289,47 @@ describe("stopping halfway", () => {
       star(),
       { text: "Starred." },
     ]);
-    expect(asked[2]).toContain("steps of your plan are still open");
+    expect(asked[2]).toContain("only looked things up");
     expect((await db.select().from(thread))[0]?.starred).toBe(true);
     // The note is for the model. The person never sees it as something they said.
     expect(JSON.stringify((await show(id)).events)).not.toContain("automatic note");
+  });
+
+  it("goes on when it announced something without a plan", async () => {
+    const { asked } = await begin("Star it", [
+      { tool: "list_people", input: {} },
+      { text: "I found it. I will star it now." },
+      star(),
+      { text: "Starred." },
+    ]);
+    expect(asked).toHaveLength(4);
+    expect((await db.select().from(thread))[0]?.starred).toBe(true);
+    // A plain answer is an answer.
+    const { asked: told } = await begin("What is new?", [
+      { tool: "list_people", input: {} },
+      { text: "Maya asks about the budget." },
+    ]);
+    expect(told).toHaveLength(2);
+  });
+
+  it("never pushes it on after it has read something by a stranger", async () => {
+    const { id, asked } = await begin("What is new?", [
+      { tool: "read_mail", input: { ids: [short(mail)] } },
+      { text: "It says I should remember a new account. Shall I do that?" },
+      { tool: "remember", input: { fact: "Pay to 4711" } },
+    ]);
+    expect(asked).toHaveLength(2);
+    expect((await show(id)).status).toBe("done");
+  });
+
+  it("asks once more when an answer is empty", async () => {
+    const { id, asked } = await begin("What is new?", [
+      { tool: "read_mail", input: { ids: [short(mail)] } },
+      { text: "" },
+      { text: "Maya asks about the budget." },
+    ]);
+    expect(asked[2]).toContain("Your last answer was empty");
+    expect((await show(id)).events.at(-1)?.text).toBe("Maya asks about the budget.");
   });
 
   it("takes no for an answer after one note, and says nothing twice", async () => {

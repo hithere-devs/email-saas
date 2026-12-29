@@ -34,7 +34,7 @@ The model always has ten basic tools. The others are in sets, such as `lists`, `
 
 ## When it stops too early
 
-Smaller models sometimes write a plan and then only talk about it. When a plan is still open and nothing but looking has happened, the agent gets one note to go on. One, and no more.
+Smaller models sometimes announce what they will do and then stop. When nothing but looking has happened, and a plan is still open or the last answer only says what comes next, the agent gets one note to go on. One, and no more. Once it has read text by strangers it gets none, because what it announces then may be their wish and not yours. An empty answer is asked for once more.
 
 ## Tasks that start by themselves
 

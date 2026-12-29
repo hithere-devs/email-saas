@@ -274,6 +274,7 @@ function Loaded({
                 onSecret={setSecret}
                 limits={limits}
                 onLimits={setLimits}
+                outside={task.outside}
                 onOpenThread={onOpenThread}
                 keys={keys}
               />
