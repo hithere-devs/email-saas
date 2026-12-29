@@ -13,6 +13,7 @@ import {
   readAnswer,
   refusedWords,
   repeats,
+  wasSentBack,
   workSummary,
 } from "@/lib/agent";
 import { coming, fileSize, plural } from "@/lib/format";
@@ -507,7 +508,7 @@ function Work({ calls, live }: { calls: Call[]; live: boolean }) {
   const [all, setAll] = useState(false);
   const few = calls.length <= (live ? KEEP : 2);
   const shown = all || few ? calls : live ? calls.slice(-KEEP + 1) : [];
-  const failed = calls.filter((call) => call.state === "failed").length;
+  const failed = calls.filter((c) => c.state === "failed" && !wasSentBack(c)).length;
   return (
     <div className="grid justify-items-start gap-1 px-4 text-soft">
       {!few && (
@@ -554,7 +555,11 @@ function Line({ call }: { call: Call }) {
           {progress.done} of {progress.total}
         </span>
       )}
-      {state === "failed" && <span className="shrink-0 font-medium text-ink">did not work</span>}
+      {state === "failed" && (
+        <span className="shrink-0 font-medium text-ink">
+          {wasSentBack(call) ? "sent back by the second reader" : "did not work"}
+        </span>
+      )}
       {state === "refused" && <span className="shrink-0">stopped</span>}
     </>
   );
@@ -773,12 +778,12 @@ function UndoAll({ task }: { task: Task }) {
   const [asking, setAsking] = useState(false);
   const { conversations, drafts, waiting, made, sent, stays } = task.undo;
   const parts = [
-    conversations && `${plural(conversations, "conversation")} go back where they were`,
-    waiting && `${plural(waiting, "email")} on the way are stopped and thrown away`,
-    drafts && `${plural(drafts, "draft")} are thrown away`,
-    made && `${plural(made, "thing")} it set up are removed, such as rules`,
+    conversations && `${plural(conversations, "conversation")} back where they were`,
+    waiting && `${plural(waiting, "email")} on the way stopped and thrown away`,
+    drafts && `${plural(drafts, "draft")} thrown away`,
+    made && `${plural(made, "thing")} it set up removed, such as a rule or a memory`,
   ].filter(Boolean);
-  if (isActive(task.status) || !parts.length) return null;
+  if (isActive(task.status) || task.status === "asking" || !parts.length) return null;
   if (!asking)
     return (
       <p className="px-4">

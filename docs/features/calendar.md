@@ -1,6 +1,6 @@
 # Calendar
 
-Your day beside your mail. Off until you turn it on under Settings, Features, Calendar.
+Your day beside your mail. Off until you turn it on under Settings, What you use, Calendar.
 
 ## What it does
 

@@ -462,7 +462,13 @@ it("lets a member's agent work with shared mail, but never beyond what they may 
     { tool: "assign_conversation", input: { ids: [short], to: "me" } },
   ]);
   expect(reader.asked).toContain("Can you refund me?");
-  expect(reader.calls.map((c) => c.state)).toEqual(["done", "failed", "failed", "done", "failed"]);
+  expect(reader.calls.map((c) => c.state)).toEqual([
+    "done",
+    "failed",
+    "failed",
+    "failed",
+    "failed",
+  ]);
   expect(reader.calls[3]?.output).toContain("can only read");
   expect(await threadNow(id)).toMatchObject({ status: "inbox" });
   expect(await db.select().from(outgoing)).toEqual([]);

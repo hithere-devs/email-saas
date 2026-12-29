@@ -201,7 +201,7 @@ export const mailTools: Toolbox = {
 
   make_rule: agentTool({
     description:
-      "Make a standing rule for mail that arrives from now on: file it, star it, label it or move it to a lane. For mail that is already there, use file_mail.",
+      "Make a standing rule for mail that arrives from now on: file it, star it, label it or move it to a lane. It can do nothing else: when something should be written, answered or looked up each time, use start_when instead. For mail that is already there, use file_mail.",
     input: z.object({
       rule: z.string().min(3).max(300).describe("In the person's words, with any exception"),
       from_address: z.email().optional().describe("Only when it is about one sender"),

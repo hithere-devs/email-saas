@@ -121,15 +121,16 @@ export async function undoTask(db: Db, userId: string, id: string) {
       );
   await db.delete(agentMade).where(eq(agentMade.taskId, id));
   await db.update(agentTask).set({ grant: null }).where(eq(agentTask.id, id));
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
   const parts = [
-    before.conversations && `${before.conversations} conversations are back where they were`,
-    drafts.length && `${drafts.length} drafts are gone`,
-    before.made && `${before.made} things it had set up are removed`,
+    before.conversations && `${count(before.conversations, "conversation")} back where they were`,
+    drafts.length && `${count(drafts.length, "draft")} thrown away`,
+    before.made && `${count(before.made, "thing")} it had set up removed`,
   ].filter(Boolean);
   await note(
     db,
     id,
-    `You undid this task. ${parts.length ? `${parts.join(", ")}.` : "There was nothing to take back."}${before.sent ? ` ${before.sent} emails had already left.` : ""}`,
+    `You undid this task. ${parts.length ? `${parts.join(", ")}.` : "There was nothing to take back."}${before.sent ? ` ${count(before.sent, "email")} had already left.` : ""}`,
   );
   return before;
 }

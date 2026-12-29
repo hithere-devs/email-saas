@@ -1188,5 +1188,20 @@
     "page": "apps",
     "title": "What they did",
     "text": ""
+  },
+  {
+    "page": "phone",
+    "title": "Swipe a conversation to the right",
+    "text": "Done, snooze, trash or star."
+  },
+  {
+    "page": "phone",
+    "title": "Swipe a conversation to the left",
+    "text": "Done, snooze, trash or star."
+  },
+  {
+    "page": "health",
+    "title": "For each mailbox",
+    "text": "How many emails a day while it grows."
   }
 ]

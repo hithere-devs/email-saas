@@ -1,6 +1,6 @@
 # Shared mailboxes
 
-Work on one mailbox with other people: who answers what, and notes between you. Off until someone turns it on in Settings, Features.
+Work on one mailbox with other people: who answers what, and notes between you. Off until someone turns it on in Settings, What you use.
 
 ## How it works
 

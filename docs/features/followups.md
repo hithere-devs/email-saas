@@ -1,6 +1,6 @@
 # Follow-ups
 
-Writes again when nobody answers. Off until it is turned on under Settings, Features.
+Writes again when nobody answers. Off until it is turned on under Settings, What you use.
 
 - **Plans.** Up to six steps each. A step has the days after the one before, when it applies (no answer, not opened, opened, clicked), who writes it (the AI, the AI as told, or fixed words with `{first name}`, `{name}`, `{subject}`, `{date}`, `{my first name}`), and an optional new subject. Three plans to start with. A plan that is at work keeps the steps it started with.
 - **When a step is due.** It asks first, puts the text in Drafts, or sends by itself. Set for everything, and for each email. Sending by itself still waits for the person when the text has a gap, the AI does not answer after three tries, or the day passed more than three days ago.

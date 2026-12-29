@@ -1,10 +1,10 @@
-import { and, eq, inArray, like, or } from "drizzle-orm";
+import { and, desc, eq, inArray, like, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { fromLocal, localTime } from "../../ai/clock";
 import { quote } from "../../ai/prompt";
-import { outgoing, type Person } from "../../db/schema";
+import { outgoing, type Person, thread } from "../../db/schema";
 import { onNeverList } from "../../features/health/never";
-import { writtenBy } from "../../mail/access";
+import { may, writtenBy } from "../../mail/access";
 import { listContacts } from "../../mail/contacts";
 import { htmlToText, signatureHtml, textToHtml } from "../../mail/html";
 import { discardDraft, queueDraft, saveDraft } from "../../mail/outbox";
@@ -162,14 +162,17 @@ export const writeTools: Toolbox = {
     run: async (c, { emails }, call) => {
       const names = await people(c);
       const lines: string[] = [];
+      let saved = 0;
       for (const [i, email] of emails.entries()) {
         const made = await writeOne(c, names, email, `${call.id}-${i}`);
+        if (typeof made !== "string") saved++;
         lines.push(
           typeof made === "string"
             ? `${i + 1}. Not saved: ${made}`
             : `${i + 1}. Draft ${short(made.id)} to ${made.to.map((p) => p.address).join(", ")}, "${made.subject}"`,
         );
       }
+      if (!saved) throw new ToolProblem(lines.join("\n"));
       return lines.join("\n");
     },
     repeatable: true,
@@ -400,6 +403,44 @@ export const writeTools: Toolbox = {
   }),
 };
 
+/** People whose name has all of these words. */
+function byName(text: string, names: Map<string, string>): Person[] {
+  const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (!words.length) return [];
+  return [...names]
+    .filter(([, name]) => {
+      const parts = name.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+      return words.every((word) => parts.includes(word));
+    })
+    .map(([address, name]) => ({ address, name }))
+    .slice(0, 6);
+}
+/** The latest conversation with this person that has the same subject. */
+async function conversationWith(c: Context, to: Person[], subject = "") {
+  const bare = (text: string) =>
+    text
+      .replace(/^((re|fwd?|aw)\s*:\s*)+/i, "")
+      .trim()
+      .toLowerCase();
+  const [first] = to;
+  if (!first || to.length > 1) return undefined;
+  const [found] = await c.db
+    .select({ id: thread.id })
+    .from(thread)
+    .where(
+      and(
+        may(c.userId, "answer", thread.mailboxId),
+        inArray(thread.status, ["inbox", "done"]),
+        sql`lower(regexp_replace(${thread.subject}, '^((re|fwd?|aw)\\s*:\\s*)+', '', 'i')) = ${bare(subject)}`,
+        sql`exists (select 1 from jsonb_array_elements(${thread.people}) p
+          where lower(p.value ->> 'address') = ${first.address.toLowerCase()})`,
+      ),
+    )
+    .orderBy(desc(thread.lastMessageAt))
+    .limit(1);
+  return found && short(found.id);
+}
+
 type Email = {
   to?: string;
   cc?: string;
@@ -449,7 +490,18 @@ async function compose(c: Context, names: Map<string, string>, email: Email, see
     return saved ?? "it could not be saved";
   }
   const to = toPeople(email.to ?? "", names);
-  if (!to.length) return "there is no full email address";
+  if (!to.length) {
+    const found = byName(email.to ?? "", names);
+    if (found.length !== 1)
+      return found.length
+        ? `several people fit "${email.to}": ${found.map((p) => `${p.name} <${p.address}>`).join(", ")}. Ask which one, or use the full address`
+        : "there is no full email address. Look it up with list_people";
+    to.push(...found);
+  }
+  // An answer that forgot to say what it answers still belongs in its conversation.
+  const answered =
+    /^re:/i.test(email.subject ?? "") && (await conversationWith(c, to, email.subject));
+  if (answered) return compose(c, names, { ...email, reply_to: answered }, seed);
   if (!email.subject?.trim()) return "it needs a subject";
   const wanted = email.from?.toLowerCase();
   const box = wanted

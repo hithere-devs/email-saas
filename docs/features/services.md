@@ -2,7 +2,7 @@
 
 Outlook, Microsoft 365 and any mailbox with IMAP, next to Gmail. Everything in the app works the same for all of them: Today, lanes, autopilot, notices, search, tracking, failed deliveries, undo, files and the agent.
 
-Turn it on in Settings, Features, **Other mail services**. While it is off, nothing is offered. When you turn it off later, those mailboxes pause and keep their mail.
+Turn it on in Settings, What you use, **Other mail services**. While it is off, nothing is offered. When you turn it off later, those mailboxes pause and keep their mail.
 
 ## Adding a mailbox
 

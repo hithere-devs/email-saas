@@ -100,6 +100,33 @@ describe("Outlook", () => {
     ]);
   });
 
+  it("finds mail from before, and moves spam in and out of the junk folder", async () => {
+    outlook.deliver({ id: "old", subject: "The lease", daysAgo: 900, folder: "f-acme" });
+    const a = outlook.deliver({ subject: "A" });
+    const junk = outlook.deliver({ subject: "Not junk", folder: "f-junk" });
+    await connect();
+    await sync();
+    expect((await threads()).map((t) => t.subject).sort()).toEqual(["A", "Not junk"]);
+    const [box] = await db.select().from(mailbox);
+    if (!box) throw new Error("no mailbox");
+    const service = await otherService(db, box);
+    await service.find(db, box, { text: "lease" }, 5);
+    expect(await one("The lease")).toMatchObject({ status: "done" });
+    expect((await service.read("old"))?.subject).toBe("The lease");
+    // Looking again changes nothing about mail that was found this way.
+    await sync();
+    expect(await one("The lease")).toMatchObject({ status: "done" });
+    await updateThreads(db, "u", [(await one("A")).id], { status: "spam" });
+    await updateThreads(db, "u", [(await one("Not junk")).id], { status: "inbox" });
+    await sync();
+    expect(outlook.in("f-junk")).toEqual([a]);
+    expect(outlook.in("f-inbox")).toEqual([junk]);
+    await later();
+    await sync();
+    expect((await one("A")).status).toBe("spam");
+    expect((await one("Not junk")).status).toBe("inbox");
+  });
+
   it("carries out changes there, and does not take them for news", async () => {
     const a = outlook.deliver({ subject: "A" });
     await connect();

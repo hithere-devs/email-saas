@@ -22,6 +22,7 @@ const basic = [
   "search_mail",
   "list_mail",
   "read_mail",
+  "list_people",
   "file_mail",
   "write_drafts",
   "change_drafts",
@@ -45,16 +46,9 @@ const own: (Omit<Group, "tools"> & { names: string[] })[] = [
   {
     id: "tidy",
     about:
-      "throw mail away, standing rules for new mail, block a sender, let new senders in, leave newsletters, look up people and what became of sent mail",
-    names: [
-      "trash_mail",
-      "make_rule",
-      "decide_sender",
-      "leave_newsletters",
-      "list_people",
-      "check_sent",
-    ],
-    when: /\b(delete|trash|throw|rule|always|from now on|block|unsubscribe|newsletters?|spam|opened|bounced|clean)\b/i,
+      "throw mail away, standing rules for new mail, block a sender, let new senders in, leave newsletters, and what became of sent mail",
+    names: ["trash_mail", "make_rule", "decide_sender", "leave_newsletters", "check_sent"],
+    when: /\b(delete|trash|throw|rules?|always|from now on|block|unsubscribe|newsletters?|spam|opened|bounced|clean)\b/i,
   },
   {
     id: "later",

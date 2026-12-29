@@ -13,7 +13,10 @@ import { Title } from "./agent-settings";
 /** The words of a saved text, without its marks. */
 const plainOf = (html: string) =>
   new DOMParser()
-    .parseFromString(html.replace(/<\/(p|div|li)>|<br\s*\/?>/gi, "$&\n"), "text/html")
+    .parseFromString(
+      html.replace(/<br\s*\/?>|<\/li>/gi, "$&\n").replace(/<\/(p|div|ul|ol)>/gi, "$&\n\n"),
+      "text/html",
+    )
     .body.textContent?.replace(/\n{3,}/g, "\n\n")
     .trim() ?? "";
 

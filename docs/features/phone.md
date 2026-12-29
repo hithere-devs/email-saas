@@ -13,7 +13,7 @@ This works with or without the feature below. It needs an `https://` address, wh
 
 ## The feature
 
-Turn it on in **Settings, Features, Phone**, then turn on notifications on each device.
+Turn it on in **Settings, What you use, Phone**, then turn on notifications on each device.
 
 - **What it tells you:** new mail (only what needs an answer, also people you write with, everything but newsletters, everything, nothing), important news, opens and clicks, the agent, and the other features that are on. One notification in the morning about the whole day.
 - **Which mailboxes**, and how much shows on a locked screen.

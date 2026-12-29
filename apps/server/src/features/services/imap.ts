@@ -497,6 +497,10 @@ export function imapService(
           const uid = moved.uidMap?.get(Number(place.uid));
           await movePlace(db, place, to, uid ? String(uid) : null);
         }
+        // Without the new numbers it is only found by looking. That can't wait until this folder's
+        // turn comes, or the mail would count as deleted in the meantime.
+        if (!moved.uidMap?.size && !isMain(to.role))
+          await saveState(db, to, { ...to.state, lookedAt: undefined });
       } finally {
         lock.release();
       }

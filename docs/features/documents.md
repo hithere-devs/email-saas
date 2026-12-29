@@ -1,6 +1,6 @@
 # Reading files
 
-Opens what is inside files in mail, and lets search, AI and the agent use it. Off until you turn it on in Settings, Features.
+Opens what is inside files in mail, and lets search, AI and the agent use it. Off until you turn it on in Settings, What you use.
 
 ## What it does
 

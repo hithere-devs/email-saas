@@ -11,6 +11,7 @@
     "start": "NODE_ENV=production node dist/index.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "exam": "tsx src/agent/exam/run.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/migrate.ts"
   },

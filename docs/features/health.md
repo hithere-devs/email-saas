@@ -1,6 +1,6 @@
 # Sender health
 
-Helps mail arrive. Off until it is turned on under Settings, Features.
+Helps mail arrive. Off until it is turned on under Settings, What you use.
 
 - **The domain.** Reads SPF, DKIM, DMARC and MX from public DNS and gives the exact record to add. Lists that point to other lists are followed. DKIM counts as fine when Gmail said so about received mail from the same domain, or when a key is found under a usual name. Addresses like gmail.com are left to their service. Looked at again every few hours or days, with news when something breaks.
 - **Spam lists** (optional): Spamhaus DBL, SURBL and URIBL. Each has a test entry that is asked first. If that does not answer properly, the result is "unknown".

@@ -33,10 +33,24 @@ const pages = {
     ].map((id) => [id, { path: `components/features/${id}/settings.tsx` }]),
   ),
 };
+/** Names that are put together while the page is drawn, so they can't be read from it. */
+const more = [
+  {
+    page: "phone",
+    title: "Swipe a conversation to the right",
+    text: "Done, snooze, trash or star.",
+  },
+  {
+    page: "phone",
+    title: "Swipe a conversation to the left",
+    text: "Done, snooze, trash or star.",
+  },
+  { page: "health", title: "For each mailbox", text: "How many emails a day while it grows." },
+];
 const plain = (text = "") => text.replace(/\s+/g, " ").trim();
 
 export function collect() {
-  return Object.entries(pages).flatMap(([page, { path, from, to }]) => {
+  const found = Object.entries(pages).flatMap(([page, { path, from, to }]) => {
     let code = readFileSync(join(src, path), "utf8");
     if (from) code = code.slice(code.indexOf(from), to ? code.indexOf(to) : undefined);
     const seen = new Set();
@@ -52,6 +66,7 @@ export function collect() {
       return [{ page, title, text }];
     });
   });
+  return [...found, ...more];
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

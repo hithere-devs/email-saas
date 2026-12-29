@@ -130,27 +130,30 @@ export function Header({
       <nav
         aria-label="Mail"
         className={clsx(
-          "relative flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] max-wide:-mx-1.5 max-wide:w-[calc(100%+0.75rem)] max-wide:pb-2",
+          "relative flex min-w-0 items-center gap-0.5 max-wide:-mx-1.5 max-wide:w-[calc(100%+0.75rem)] max-wide:pb-2",
           // Elsewhere on a phone the bar at the bottom is enough.
           !isMail(place) && "max-wide:hidden",
         )}
       >
-        <span className="contents max-wide:hidden">
-          <Tab place="today" active={place === "today"} count={left}>
-            Today
-          </Tab>
+        {/* When it gets tight, the lanes scroll and the folders stay in reach. */}
+        <span className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-md [scrollbar-width:none]">
+          <span className="contents max-wide:hidden">
+            <Tab place="today" active={place === "today"} count={left}>
+              Today
+            </Tab>
+          </span>
+          {lanes.map((lane) => (
+            <Tab
+              key={lane.id}
+              place={lane.id}
+              active={head === lane.id}
+              count={counts?.[lane.id].total}
+              unread={counts?.[lane.id].unread}
+            >
+              {lane.name}
+            </Tab>
+          ))}
         </span>
-        {lanes.map((lane) => (
-          <Tab
-            key={lane.id}
-            place={lane.id}
-            active={head === lane.id}
-            count={counts?.[lane.id].total}
-            unread={counts?.[lane.id].unread}
-          >
-            {lane.name}
-          </Tab>
-        ))}
         <Menu.Root>
           <Menu.Trigger
             className={clsx(
@@ -235,9 +238,11 @@ function Tab({
   children: string;
 }) {
   const tab = useRef<HTMLButtonElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the width changes with the number
   useEffect(() => {
     if (active) tab.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active]);
+    // A number that comes in later makes the tabs wider.
+  }, [active, count]);
   return (
     <button
       ref={tab}

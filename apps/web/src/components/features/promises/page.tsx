@@ -168,12 +168,22 @@ export function PromiseLine({
           )}
           <MailboxTag id={p.mailboxId} className="ml-2" />
         </p>
+        {p.dueAt && (
+          <p
+            className={clsx(
+              "mt-0.5 wide:hidden",
+              late || (p.mine && isPressing(p.dueAt)) ? "font-semibold text-ember" : "text-soft",
+            )}
+          >
+            {deadline(p.dueAt)}
+          </p>
+        )}
         {words && <p className="mt-1.5 border-l-2 pl-3 text-pretty">{p.quote}</p>}
       </div>
       {p.dueAt && (
         <span
           className={clsx(
-            "shrink-0 pt-0.5",
+            "shrink-0 pt-0.5 max-wide:hidden",
             late || (p.mine && isPressing(p.dueAt)) ? "font-semibold text-ember" : "text-soft",
           )}
         >

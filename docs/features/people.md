@@ -1,6 +1,6 @@
 # People
 
-A page for everyone you write with. Off until you turn it on in Settings, Features.
+A page for everyone you write with. Off until you turn it on in Settings, What you use.
 
 ## What it does
 

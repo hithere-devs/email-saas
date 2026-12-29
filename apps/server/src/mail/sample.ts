@@ -12,6 +12,7 @@ import {
   tracking,
   trackingEvent,
 } from "../db/schema";
+import { addSamplePromises } from "../features/sample-promises";
 import { addSampleSending } from "../features/sample-sending";
 import { htmlToText, toSnippet } from "./html";
 import { sampleFile } from "./sample-files";
@@ -59,7 +60,7 @@ type Conversation = {
   unread?: boolean;
   starred?: boolean;
   labels?: string[];
-  status?: "inbox" | "done";
+  status?: "inbox" | "done" | "spam";
   notice?: string;
   noticeUntil?: Date;
   snoozedUntil?: Date;
@@ -516,6 +517,58 @@ function conversations(now: Date): Conversation[] {
         },
       ],
     },
+    // Senders who write again and again, for the page where they can be left.
+    ...(
+      [
+        ["Halden Home", "offers@haldenhome.example", "Lamps", [150, 320, 490, 660, 830], true],
+        ["The Weekly Build", "hello@weeklybuild.example", "This week", [190, 360, 530], false],
+        ["Stride", "news@stride.example", "New shoes", [260, 600], true],
+      ] as const
+    ).flatMap(([name, address, about, hours, unread]) =>
+      hours.map(
+        (hoursAgo, i): Conversation => ({
+          subject: `${about}, number ${hours.length - i}`,
+          lane: "rest",
+          status: "done",
+          unread,
+          mails: [
+            {
+              from: p(name, address),
+              hoursAgo,
+              unsubscribe: true,
+              html: paragraphs(
+                `News from ${name}.`,
+                "You signed up for this. Unsubscribe any time.",
+              ),
+            },
+          ],
+        }),
+      ),
+    ),
+    {
+      subject: "You have won a voucher",
+      lane: "read",
+      status: "spam",
+      mails: [
+        {
+          from: p("Prize Desk", "win@prize-desk.example"),
+          hoursAgo: 14,
+          html: paragraphs("Congratulations! Send us your details to receive your voucher today."),
+        },
+      ],
+    },
+    {
+      subject: "Cheap watches, only today",
+      lane: "read",
+      status: "spam",
+      mails: [
+        {
+          from: p("Watch Store", "sale@best-watch-deals.example"),
+          hoursAgo: 40,
+          html: paragraphs("90% off all watches. Click now."),
+        },
+      ],
+    },
   ];
 }
 
@@ -641,7 +694,10 @@ export async function createSampleMailbox(
         }
       }
     }
-    if (!another) await addSampleSending(tx as unknown as Db, userId, box.id, made, now);
+    if (!another) {
+      await addSampleSending(tx as unknown as Db, userId, box.id, made, now);
+      await addSamplePromises(tx as unknown as Db, made, now);
+    }
     return box.id;
   });
 }

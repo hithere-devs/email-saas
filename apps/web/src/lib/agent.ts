@@ -303,8 +303,17 @@ const did: Record<string, (calls: Call[]) => string> = {
   list_new_senders: () => "looked at new senders",
 };
 
+/** The second reader found something, so nothing left yet. That is no failure. */
+export const wasSentBack = (call: Pick<Call, "tool" | "state" | "output">) =>
+  call.tool === "send_drafts" &&
+  call.state === "failed" &&
+  Boolean(call.output?.startsWith("Nothing was sent yet."));
+
 /** "Searched mail 3 times, read 5 conversations and wrote 2 drafts" */
-export function workSummary(calls: Call[]) {
+export function workSummary(given: Call[]) {
+  // What did not work is counted beside it, and not as if it had happened.
+  const worked = given.filter((call) => call.state === "done");
+  const calls = worked.length ? worked : given;
   const byTool = new Map<string, Call[]>();
   for (const call of calls) {
     const outside = call.tool.includes("__") ? call.tool.split("__", 1)[0] : null;

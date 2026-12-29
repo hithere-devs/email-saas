@@ -78,7 +78,7 @@
   /* Wide enough for both sides next to each other. */
   --breakpoint-wide: 56rem;
   /* Room for everything in the top line, with a mailbox name in it. */
-  --breakpoint-roomy: 76rem;
+  --breakpoint-roomy: 88rem;
   /* A large desk screen, where a list of what comes next fits beside the mail. */
   --breakpoint-vast: 112rem;
 

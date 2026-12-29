@@ -215,7 +215,13 @@ export function Cleanup() {
         )}
       </div>
       <Side>
-        <div className="grid justify-items-start gap-4 px-5 pt-4 pb-4 wide:flex-1 wide:content-start wide:px-10 wide:pt-14">
+        <div
+          className={clsx(
+            "grid justify-items-start gap-4 px-5 pt-4 pb-4 wide:flex-1 wide:content-start wide:px-10 wide:pt-14",
+            // On a phone your side is only there when there is something to say yes to.
+            !chosen.length && "max-wide:hidden",
+          )}
+        >
           {chosen.length ? (
             <>
               <h2 className="flare text-2xl">Leave {plural(chosen.length, "sender")}</h2>

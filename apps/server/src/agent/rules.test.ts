@@ -220,6 +220,28 @@ describe("one yes for a whole plan", () => {
   });
 });
 
+describe("writing to the right person in the right place", () => {
+  it("finds an address by name, and says so when several fit", async () => {
+    const { id, asked } = await begin("Write to Maya", [write("Maya"), write("Zoe")]);
+    const mine = await db.select().from(outgoing).where(eq(outgoing.taskId, id));
+    expect(mine).toMatchObject([{ to: [maya], threadId: null }]);
+    expect(asked[2]).toContain("Look it up with list_people");
+    const other = { name: "Maya Smith", address: "smith@y.example" };
+    await receiveMail(db, "work", { subject: "Hi", from: other, to, html: "x" });
+    const { asked: told } = await begin("Write to Maya", [write("Maya")]);
+    expect(told[1]).toContain("several people fit");
+  });
+
+  it("puts an answer in its conversation, also when that was not said", async () => {
+    const email = { to: maya.address, subject: "RE: budget", text: "Yes." };
+    const { id } = await begin("Answer Maya", [
+      { tool: "write_drafts", input: { emails: [email] } },
+    ]);
+    const mine = await db.select().from(outgoing).where(eq(outgoing.taskId, id));
+    expect(mine).toMatchObject([{ threadId: mail, subject: "Re: Budget" }]);
+  });
+});
+
 describe("tools on demand", () => {
   it("shows the model only the basic ones, and more when it asks or the words fit", async () => {
     const seen: string[][] = [];

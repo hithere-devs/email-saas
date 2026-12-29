@@ -125,6 +125,33 @@ describe.each([
     expect(own?.outgoing).toBe(true);
   });
 
+  it("finds mail from before, and moves spam in and out of the junk folder", async () => {
+    mail.deliver({ subject: "The lease", daysAgo: 900, flags: ["\\Seen"] }, "Archive");
+    mail.deliver({ subject: "A" });
+    mail.deliver({ subject: "Not junk" }, "Junk");
+    await connect();
+    await sync();
+    expect((await threads()).map((t) => t.subject).sort()).toEqual(["A", "Not junk"]);
+    const [box] = await db.select().from(mailbox);
+    if (!box) throw new Error("no mailbox");
+    const service = await otherService(db, box);
+    await service.find(db, box, { text: "lease" }, 5);
+    expect(await one("The lease")).toMatchObject({ status: "done" });
+    const [kept] = await db.select().from(message).where(eq(message.subject, "The lease"));
+    expect((await service.read(kept?.externalId ?? ""))?.subject).toBe("The lease");
+    await sync();
+    expect(await one("The lease")).toMatchObject({ status: "done" });
+    await updateThreads(db, "u", [(await one("A")).id], { status: "spam" });
+    await updateThreads(db, "u", [(await one("Not junk")).id], { status: "inbox" });
+    await sync();
+    expect(mail.list("Junk")).toHaveLength(1);
+    expect(mail.list("INBOX")).toHaveLength(1);
+    await later();
+    await sync();
+    expect((await one("A")).status).toBe("spam");
+    expect((await one("Not junk")).status).toBe("inbox");
+  });
+
   it("keeps a conversation together although the newest part comes in first", async () => {
     const first = mail.deliver({ subject: "Plan", daysAgo: 3 });
     const second = mail.deliver(

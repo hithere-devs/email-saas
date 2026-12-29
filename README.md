@@ -14,19 +14,22 @@ Most inboxes list subject lines. Hithere Mail leads with the request ("Approve t
 - **Important notices**, such as a failed payment or a changed flight, at the top of Today. Put one aside and it stays on a shelf until you remove it or its date has passed
 - **Follow-ups** for people who haven't answered, and reminders of things you promised in your own replies
 - **Rules in plain words**, tried out on your real mail before you save them, with a log and undo
-- **An agent** you give a goal in your own words, from "tell Jonas 60 days is fine" to "write to these 100 people, each one after reading their website". It plans, works in the background, and asks before it sends
+- **[Newsletters](docs/features/newsletters.md)** you never read, in one list, to leave many of them at once
+- **Block anyone**, and a spam folder that stays in step with your mail service
+- **Saved texts** you write again and again, with the name filled in
+- **An agent** you give a goal in your own words, from "tell Jonas 60 days is fine" to "write to these 100 people, each one after reading their website". It plans, works in the background, and asks before it sends. A second reader checks every email first
 - **Made for a phone too:** put it on your home screen, with a bar under your thumb, swipes, notifications and mail you can read without a connection
 - Four lanes, plus snooze, star, done, trash and undo
 - Replies and new messages, saved as you type, with up to a minute to take back a send
 - Send later, and attach files up to 20 MB for each message
-- Search across all mail, with filters like `from:maya has:attachment after:2026-12-01`
+- Search across all mail, with filters like `from:maya has:attachment after:2026-12-01`, and through years of older mail at the mail service itself
 - **What became of sent mail:** delivered or not and why, opened, clicked, answered, for each email and in one overview. Tracking is off until you turn it on, for one message or for all
 - Any AI model, including one on your own computer
 - Keyboard control for everything (press `?`), light and dark themes
 
 ### Features you turn on
 
-Each has its own switch and settings under **Settings, Features**. All of them start off, and do nothing until you say so.
+Each has its own switch and settings under **Settings, What you use**. All of them start off, and do nothing until you say so.
 
 | Feature                                          | What it does                                                                                                          |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
@@ -38,6 +41,11 @@ Each has its own switch and settings under **Settings, Features**. All of them s
 | [Phone](docs/features/phone.md)                  | Notifications you choose, quiet hours, and what swipes do                                                             |
 | [Other mail services](docs/features/services.md) | Outlook, Microsoft 365 and any mailbox with IMAP                                                                      |
 | [Shared mailboxes](docs/features/team.md)        | Work on one mailbox with others: who answers what, notes, and a second yes before mail leaves                         |
+| [Promises](docs/features/promises.md)            | What you said you would do and what others owe you, found in your mail                                                |
+| [Who gets in](docs/features/screener.md)         | People who write for the first time wait until you let them in                                                        |
+| [Vacation reply](docs/features/away.md)          | Tells people that you are away, once each, and stops on the day you choose                                            |
+| [Voice](docs/features/voice.md)                  | Speak instead of typing, and hear the answers of the agent                                                            |
+| [Claude, ChatGPT and others](docs/features/apps.md) | Lets other apps look at your mail and write drafts, after you say yes                                              |
 
 ## Start developing
 
@@ -65,17 +73,23 @@ AI_MODEL=qwen3.6:27b
 | `pnpm test`                   | Runs all tests                                          |
 | `pnpm typecheck`, `pnpm lint` | Checks types and style                                  |
 | `pnpm format`                 | Fixes style                                             |
+| `pnpm exam`                   | Gives the agent 30 real tasks and checks what it did    |
 | `pnpm db:generate`            | Creates a migration after you change `schema.ts`        |
 
 ## The agent
 
 It isn't a set of fixed commands. It gets a goal, chooses its tools, checks the results and changes course. Tasks run on the server, so they carry on when you close the page or restart it.
 
-- **Tools:** search, read and file mail, write and send, read files and lists, look things up on the web, remember, and plan work for later or every week.
+- **Tools:** search, read and file mail, write and send, read files and lists, look things up on the web, remember, and plan work for later, for every week, or for each time a certain email arrives. It opens them as it needs them, so a small model isn't lost among fifty.
 - **Many at once:** give it a CSV. Helpers work through the rows side by side, and each one sees only its own row.
-- **It asks first** before it sends, deletes or gains a new ability. In Settings you can have it ask for every change, or for almost none.
+- **It asks first** before it sends, deletes or gains a new ability. In Settings you can have it ask for every change, or for almost none. For bigger work it shows the whole plan and needs one yes.
+- **A second reader** compares every email with what you asked for and the sources, before you see it.
+- **Undo a whole task** with one button, and set how much one task may use.
+- **It learns** from what you change in the texts it wrote.
 - **Sending many** is spread over your working hours, at a number a day you choose. It stops when addresses bounce, and never writes to the same person twice in one task.
 - **It grows:** connect services that speak [MCP](https://modelcontextprotocol.io), save a way of working as a skill, or let it write a tool that is missing. You see the code before it is saved.
+
+[How the agent works](docs/agent.md) has the rules that hold in code, and the exam to run before a release.
 
 A small model on your own computer handles everyday tasks. For long ones, set `AGENT_BASE_URL`, `AGENT_MODEL` and `AGENT_API_KEY` to a stronger one, and `AGENT_CONTEXT` to what it can hold.
 
@@ -201,8 +215,9 @@ database      Postgres with pgvector (embedded PGlite in development)
 
 ## Privacy and safety
 
+- **Other apps never send or delete.** Claude or ChatGPT can look and write drafts, after a yes from you, and you can end that at any time.
 - **Google tokens are encrypted** in the database and never reach the browser. The access asked for can't delete mail for good.
-- **AI asks before it sends or deletes.** That is the setting to start with, and you can change it. New tools, new services, and mail to addresses you never gave always ask.
+- **AI asks before it sends or deletes.** That is the setting to start with, and you can change it. New tools, new services, and mail to addresses you never gave always ask. Once a task has read mail from strangers or a web page, everything that leaves asks, whatever you chose.
 - **The web stays apart from your mail.** Pages are read by a helper that sees no mail and can change nothing, so a page can't give the agent orders. Addresses inside your network are never opened.
 - **What it keeps for later asks too:** rules, memories and planned tasks count as your own words afterwards, so nothing in an email can add one unseen. Still, no AI is safe from every trick. If you turn asking off, check now and then what it did.
 - **Tools the agent writes run in a sandbox** in a thread of their own, without files, and reach only the web addresses you approved.

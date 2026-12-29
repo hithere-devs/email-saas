@@ -137,6 +137,15 @@ export class FakeGraph {
     if (!parts.length) return Response.json({ mail: this.address, displayName: "Sam Rivera" });
     if (parts[0] === "mailFolders") return this.answerFolder(parts, url, method, body) ?? missing;
     if (parts.length === 1 && method === "POST") return this.draft(body);
+    if (parts.length === 1) {
+      const words = (url.searchParams.get("$search") ?? "").replaceAll('"', "").toLowerCase();
+      return Response.json({
+        value: [...this.mails.values()]
+          .filter((m) => `${m.subject} ${m.body?.content}`.toLowerCase().includes(words))
+          .slice(0, Number(url.searchParams.get("$top")))
+          .map(({ files: _, ...m }) => m),
+      });
+    }
     const mail = this.mails.get(parts[1] ?? "");
     if (!mail) return missing;
     const [, id = "", action, file, value] = parts;
