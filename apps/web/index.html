@@ -10,9 +10,12 @@
     />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fdfcfd" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1a131c" />
-    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <!-- iPhones can't use the SVG, and look for the other two at exactly these addresses. -->
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/icons/192.png" type="image/png" sizes="192x192" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="/icons/apple.png" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Mail" />
     <script src="/theme.js"></script>

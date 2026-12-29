@@ -127,6 +127,20 @@ describe("two people on one server", () => {
   });
 });
 
+it("gives files back only as downloads that can't run anything", async () => {
+  const { cookie } = await signUp("mia");
+  const body = new FormData();
+  body.set("file", new File(["<script>alert(1)</script>"], "page.html", { type: "text/html" }));
+  const headers = { Cookie: cookie, Origin: origin };
+  const saved = await app.request("/api/files", { method: "POST", headers, body });
+  const { id } = (await saved.json()) as { id: string };
+  const file = await app.request(`/api/files/${id}`, { headers });
+  expect(file.headers.get("content-type")).toBe("application/octet-stream");
+  expect(file.headers.get("content-disposition")).toMatch(/^attachment/);
+  expect(file.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+  expect(file.headers.get("x-content-type-options")).toBe("nosniff");
+});
+
 it("refuses form posts from other sites", async () => {
   const response = await app.request("/api/draft", {
     method: "POST",
@@ -140,6 +154,8 @@ describe("tracking links", () => {
   it("always returns the image and never redirects somewhere unknown", async () => {
     const image = await app.request("/t/unknown/open.gif");
     expect(image.headers.get("content-type")).toBe("image/gif");
+    // Otherwise mail that is read in a browser may not load it, and the open is never counted.
+    expect(image.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
     expect((await app.request("/t/unknown/0")).status).toBe(404);
     expect((await app.request("/t/unknown/https:%2F%2Fevil.example")).status).toBe(404);
   });

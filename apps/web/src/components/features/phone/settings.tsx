@@ -295,7 +295,7 @@ function Install() {
           : install
             ? "It then opens like any other app, without the browser around it."
             : isApple()
-              ? "In Safari, press Share, then Add to Home Screen. Open it from there and come back to this page for notifications."
+              ? "In Safari or Chrome, press Share, then Add to Home Screen. Open it from there and come back to this page for notifications."
               : "In Chrome on your phone, open the menu with the three dots, then Add to Home screen, then Install."
       }
     >

@@ -47,6 +47,8 @@ app.use(
     },
     xFrameOptions: "DENY",
     referrerPolicy: "same-origin",
+    // An answer that sets one of these itself, such as an attachment, keeps its own.
+    overwrite: false,
   }),
 );
 const sameOrigin = csrf({ origin: (origin) => origin === new URL(env().APP_URL).origin });
@@ -265,7 +267,22 @@ if (existsSync(webDir)) {
       onFound: (_path, c) => c.header("Cache-Control", "public, max-age=31536000, immutable"),
     }),
   );
-  app.get("*", serveStatic({ root: webDir }));
+  app.get(
+    "*",
+    serveStatic({
+      root: webDir,
+      // A phone fetches the icon for its home screen from outside this page.
+      onFound: (path, c) => {
+        if (/\.(png|ico|svg|webmanifest)$/.test(path))
+          c.header("Cross-Origin-Resource-Policy", "cross-origin");
+      },
+    }),
+  );
+  // Without this, a file that isn't here would be answered with the app, and a phone that looks for
+  // an icon would get a page and show none. Longer addresses can end like a file: /mail/people/a@b.com
+  app.on("GET", ["/assets/*", "/icons/*", "/:file{[^/]+\\.[a-z0-9]+}"], (c) =>
+    c.text("There is no such file.", 404),
+  );
   app.get("*", serveStatic({ root: webDir, path: "index.html" }));
 }
 
