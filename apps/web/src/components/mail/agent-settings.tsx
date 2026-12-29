@@ -6,12 +6,11 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 import { columnLabel } from "@/lib/agent";
 import { plural } from "@/lib/format";
-import { go } from "@/lib/routes";
 import { type Known, useTRPC, useTRPCClient } from "@/lib/trpc";
 import { usePreferences, useUpdatePreferences } from "@/lib/use-preferences";
 import { useAgent } from "@/lib/use-tasks";
 import { ToolFacts } from "./approval";
-import { Setting, Switch, SwitchSetting } from "./controls";
+import { MoreChoices, Options, Setting, Switch, SwitchSetting } from "./controls";
 
 const asks = [
   [
@@ -27,8 +26,15 @@ const asks = [
   [
     "never",
     "Only when something is new",
-    "It also sends and deletes by itself. An address you never gave, a new tool, a new service or a new skill still waits for you.",
+    "It also sends and deletes by itself. New addresses, tools and skills still wait for you. So does everything that leaves after it has read mail from strangers or a web page.",
   ],
+] as const;
+
+const limits = [
+  [500_000, "500,000"],
+  [2_000_000, "2 million"],
+  [10_000_000, "10 million"],
+  [0, "No limit"],
 ] as const;
 
 const hourName = (hour: number) =>
@@ -67,6 +73,34 @@ export function AgentPage() {
           ))}
         </div>
       </Setting>
+      <SwitchSetting
+        title="A second reader before anything leaves"
+        text="Compares every email it wrote with what you asked for and the sources. Mistakes go back to be corrected. What is left, you see before you say yes."
+        on={preferences.agentChecks}
+        onChange={(agentChecks) => mutate({ agentChecks })}
+      />
+      <Setting
+        title="How much one task may use"
+        text="It stops there and asks whether to go on. Counted in tokens, which is what an AI service charges for. A short question takes about 20,000."
+        below
+      >
+        <Options
+          label="How much one task may use"
+          options={limits}
+          value={
+            (limits.some(([n]) => n === preferences.agentTokens)
+              ? preferences.agentTokens
+              : 2_000_000) as 0
+          }
+          onChange={(agentTokens) => mutate({ agentTokens })}
+        />
+      </Setting>
+      <SwitchSetting
+        title="Learn from what I change"
+        text="When you change a text that was written for you, the next ones follow that. You can read and edit what it learned on the page of each mailbox."
+        on={preferences.learnEdits}
+        onChange={(learnEdits) => mutate({ learnEdits })}
+      />
       <Setting
         title="Pace for many emails"
         text={`More than 10 emails at once leave one by one, so they are not taken for spam. 500 would take ${plural(Math.ceil(500 / sendPerDay), "day")}.`}
@@ -101,70 +135,57 @@ export function AgentPage() {
         on={sendWeekends}
         onChange={(on) => mutate({ sendWeekends: on })}
       />
-      <Setting
-        title="Memory and skills"
-        text="What it remembers about you, and ways of working it follows."
-      >
-        <button type="button" className="link" onClick={() => go("settings", "memory")}>
-          Open
-        </button>
-      </Setting>
-      <Setting title="Tools and services" text="Tools it made for you, and services you connected.">
-        <button type="button" className="link" onClick={() => go("settings", "tools")}>
-          Open
-        </button>
-      </Setting>
-
-      <h2 className="flare mt-14 text-2xl">What it runs on</h2>
-      <p className="mt-1.5 mb-5 max-w-[62ch] text-pretty text-soft">
-        Set by whoever runs this server, in its .env file.
-      </p>
-      <Setting
-        title="Model for the agent"
-        text={
-          agent && !agent.model
-            ? "No model is connected, so tasks are off."
-            : "It plans and uses tools. A stronger model finishes longer work and makes fewer mistakes."
-        }
-      >
-        <Name>{agent && (agent.model ?? "Not connected")}</Name>
-      </Setting>
-      <Setting
-        title="Searching the web"
-        text={
-          agent && !agent.webSearch ? (
-            <>
-              It can open pages you name, but not look for new ones. To turn this on, set{" "}
-              <code>SEARCH_URL</code>, <code>BRAVE_API_KEY</code> or <code>TAVILY_API_KEY</code> in
-              .env. The README says how.
-            </>
-          ) : (
-            "For finding people, companies and facts that are not in your mail."
-          )
-        }
-      >
-        <Name>{agent && (agent.webSearch ? "On" : "Off")}</Name>
-      </Setting>
-      <Setting
-        title="Reading, sorting and writing"
-        text={
-          ai && !ai.chat
-            ? "No model is connected. Mail is sorted by simple rules, and ready answers are off."
-            : "Used by autopilot and for ready answers."
-        }
-      >
-        <Name>{ai && (ai.chat ?? "Not connected")}</Name>
-      </Setting>
-      <Setting
-        title="Search by meaning"
-        text={
-          ai && !ai.embeddings
-            ? "Without a model for this, search matches words."
-            : "Finds mail about the same thing, even when the words are different."
-        }
-      >
-        <Name>{ai && (ai.embeddings ?? "Not connected")}</Name>
-      </Setting>
+      <MoreChoices title="What it runs on">
+        <p className="mb-5 max-w-[62ch] text-pretty text-soft">
+          Set by whoever runs this server, in its .env file.
+        </p>
+        <Setting
+          title="Model for the agent"
+          text={
+            agent && !agent.model
+              ? "No model is connected, so tasks are off."
+              : "It plans and uses tools. A stronger model finishes longer work and makes fewer mistakes."
+          }
+        >
+          <Name>{agent && (agent.model ?? "Not connected")}</Name>
+        </Setting>
+        <Setting
+          title="Searching the web"
+          text={
+            agent && !agent.webSearch ? (
+              <>
+                It can open pages you name, but not look for new ones. To turn this on, set{" "}
+                <code>SEARCH_URL</code>, <code>BRAVE_API_KEY</code> or <code>TAVILY_API_KEY</code>{" "}
+                in .env. The README says how.
+              </>
+            ) : (
+              "For finding people, companies and facts that are not in your mail."
+            )
+          }
+        >
+          <Name>{agent && (agent.webSearch ? "On" : "Off")}</Name>
+        </Setting>
+        <Setting
+          title="Reading, sorting and writing"
+          text={
+            ai && !ai.chat
+              ? "No model is connected. Mail is sorted by simple rules, and ready answers are off."
+              : "Used by autopilot and for ready answers."
+          }
+        >
+          <Name>{ai && (ai.chat ?? "Not connected")}</Name>
+        </Setting>
+        <Setting
+          title="Search by meaning"
+          text={
+            ai && !ai.embeddings
+              ? "Without a model for this, search matches words."
+              : "Finds mail about the same thing, even when the words are different."
+          }
+        >
+          <Name>{ai && (ai.embeddings ?? "Not connected")}</Name>
+        </Setting>
+      </MoreChoices>
     </>
   );
 }

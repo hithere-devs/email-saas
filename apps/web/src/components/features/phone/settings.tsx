@@ -17,7 +17,7 @@ import {
 } from "@/lib/phone";
 import { type Features, useTRPC, useTRPCClient } from "@/lib/trpc";
 import { useFeature, useFeatures } from "@/lib/use-features";
-import { Options, Setting, SwitchSetting } from "../../mail/controls";
+import { MoreChoices, Options, Setting, SwitchSetting } from "../../mail/controls";
 import { useDesk } from "../../mail/desk";
 import { Dot } from "../../mail/mailbox";
 
@@ -36,6 +36,7 @@ export function PhoneSettings() {
   const more = (
     [
       ["followups", "Follow-ups", "When one waits for your yes."],
+      ["promises", "Promises", "When something you promised is nearly due."],
       ["calendar", "Calendar", "Before something starts, and when someone answers an invitation."],
       ["team", "Shared mailboxes", "When something is given to you or waits too long."],
       ["health", "Sender health", "When something starts to keep your mail from arriving."],
@@ -145,53 +146,6 @@ export function PhoneSettings() {
         </Setting>
       )}
 
-      <Group>How it looks</Group>
-      <Setting title="On a locked screen" text="How much others could read over your shoulder.">
-        <Options<Settings["show"]>
-          label="On a locked screen"
-          options={[
-            ["all", "What it is about"],
-            ["sender", "Only who"],
-            ["nothing", "Only that there is mail"],
-          ]}
-          value={s.show}
-          onChange={(show) => set({ show })}
-        />
-      </Setting>
-      <Setting title="Buttons under it" text="Up to two. They work without opening the app.">
-        <div className="flex flex-wrap gap-1.5">
-          {(
-            [
-              ["done", "Done"],
-              ["snooze", "Until tomorrow"],
-              ["read", "Mark read"],
-            ] as const
-          ).map(([id, name]) => {
-            const on = s.buttons.includes(id);
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={on}
-                className={`btn ${on ? "btn-go" : "btn-line"}`}
-                disabled={!on && s.buttons.length >= 2}
-                onClick={() =>
-                  set({ buttons: on ? s.buttons.filter((b) => b !== id) : [...s.buttons, id] })
-                }
-              >
-                {name}
-              </button>
-            );
-          })}
-        </div>
-      </Setting>
-      <SwitchSetting
-        title="A number on the icon"
-        text="How many conversations wait for your answer. Android shows a dot instead."
-        on={s.badge}
-        onChange={(badge) => set({ badge })}
-      />
-
       <Group>When it stays quiet</Group>
       <SwitchSetting
         title="Quiet hours"
@@ -231,49 +185,99 @@ export function PhoneSettings() {
         </>
       )}
 
-      <Group>Using it with your thumb</Group>
-      {(
-        [
-          ["swipeRight", "Swipe a conversation to the right"],
-          ["swipeLeft", "Swipe a conversation to the left"],
-        ] as const
-      ).map(([key, title]) => (
-        <Setting key={key} title={title}>
-          <Pick<Settings["swipeRight"]>
-            label={title}
-            value={s[key]}
-            onChange={(value) => set({ [key]: value })}
+      <MoreChoices>
+        <Group>How it looks</Group>
+        <Setting title="On a locked screen" text="How much others could read over your shoulder.">
+          <Options<Settings["show"]>
+            label="On a locked screen"
             options={[
-              ["done", "Done"],
-              ["snooze", "Snooze until tomorrow"],
-              ["trash", "Trash"],
-              ["star", "Star"],
-              ["unread", "Read or unread"],
-              ["off", "Nothing"],
+              ["all", "What it is about"],
+              ["sender", "Only who"],
+              ["nothing", "Only that there is mail"],
             ]}
+            value={s.show}
+            onChange={(show) => set({ show })}
           />
         </Setting>
-      ))}
-      <Setting title="The free place in the bar" text="Beside Today, Mail and Write.">
-        <Pick<Settings["barPlace"]>
-          label="The free place in the bar"
-          value={s.barPlace}
-          onChange={(barPlace) => set({ barPlace })}
-          options={(
-            [
-              ["tasks", "Tasks"],
-              ["search", "Search"],
-              ["sent", "Sent"],
-              ["drafts", "Drafts"],
-              ["calendar", "Calendar"],
-              ["followups", "Follow-ups"],
-              ["people", "People"],
-              ["team", "Shared mailboxes"],
-            ] as const
-          ).filter(([id]) => !(id in features) || features[id as "calendar"].on)}
+        <Setting title="Buttons under it" text="Up to two. They work without opening the app.">
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ["done", "Done"],
+                ["snooze", "Until tomorrow"],
+                ["read", "Mark read"],
+              ] as const
+            ).map(([id, name]) => {
+              const on = s.buttons.includes(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={on}
+                  className={`btn ${on ? "btn-go" : "btn-line"}`}
+                  disabled={!on && s.buttons.length >= 2}
+                  onClick={() =>
+                    set({ buttons: on ? s.buttons.filter((b) => b !== id) : [...s.buttons, id] })
+                  }
+                >
+                  {name}
+                </button>
+              );
+            })}
+          </div>
+        </Setting>
+        <SwitchSetting
+          title="A number on the icon"
+          text="How many conversations wait for your answer. Android shows a dot instead."
+          on={s.badge}
+          onChange={(badge) => set({ badge })}
         />
-      </Setting>
-      <KeepMail />
+
+        <Group>Using it with your thumb</Group>
+        {(
+          [
+            ["swipeRight", "Swipe a conversation to the right"],
+            ["swipeLeft", "Swipe a conversation to the left"],
+          ] as const
+        ).map(([key, title]) => (
+          <Setting key={key} title={title}>
+            <Pick<Settings["swipeRight"]>
+              label={title}
+              value={s[key]}
+              onChange={(value) => set({ [key]: value })}
+              options={[
+                ["done", "Done"],
+                ["snooze", "Snooze until tomorrow"],
+                ["trash", "Trash"],
+                ["star", "Star"],
+                ["unread", "Read or unread"],
+                ["off", "Nothing"],
+              ]}
+            />
+          </Setting>
+        ))}
+        <Setting title="The free place in the bar" text="Beside Today, Mail and Write.">
+          <Pick<Settings["barPlace"]>
+            label="The free place in the bar"
+            value={s.barPlace}
+            onChange={(barPlace) => set({ barPlace })}
+            options={(
+              [
+                ["auto", "What you use"],
+                ["search", "Search"],
+                ["sent", "Sent"],
+                ["drafts", "Drafts"],
+                ["calendar", "Calendar"],
+                ["followups", "Follow-ups"],
+                ["promises", "Promises"],
+                ["people", "People"],
+                ["team", "Shared mailboxes"],
+              ] as const
+            ).filter(([id]) => !(id in features) || features[id as "calendar"].on)}
+          />
+        </Setting>
+        <KeepMail />
+      </MoreChoices>
     </>
   );
 }

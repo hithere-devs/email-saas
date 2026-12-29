@@ -1,10 +1,11 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { isOther, isReal, serviceName, useIsPaused } from "@/lib/mail-service";
 import { go } from "@/lib/routes";
 import { may, roleNames } from "@/lib/team";
 import { type Mailbox, type MailboxColor, useTRPC } from "@/lib/trpc";
+import { usePreferences } from "@/lib/use-preferences";
 import { type MailboxPatch, useUpdateMailbox } from "@/lib/use-update-mailbox";
 import { ConnectAgain } from "../features/services/connect-again";
 import { ServiceMailboxSettings } from "../features/services/mailbox";
@@ -177,6 +178,20 @@ function Manage({ box }: { box: Mailbox }) {
         </Setting>
         {boxes.length > 1 && <InCombined box={box} />}
         <SharedSettings boxes={[box]} />
+        {box.provider === "gmail" && box.right === "own" && (
+          <Setting
+            title="How much older mail is kept here"
+            text="Search looks through all of Gmail when you ask it to, whatever you choose here. Keeping more makes it instant and lets the agent find it. All of it can take hours to come in."
+            below
+          >
+            <Options
+              label="How much older mail is kept here"
+              options={keep}
+              value={box.importDays as 90}
+              onChange={(importDays) => mutate({ ids: [box.id], patch: { importDays } })}
+            />
+          </Setting>
+        )}
       </div>
       {isOther(box) && box.right === "own" && <ServiceMailboxSettings box={box} />}
 
@@ -203,6 +218,7 @@ function Manage({ box }: { box: Mailbox }) {
           onSave={(style) => save({ style })}
         />
       </Setting>
+      <Lessons box={box} />
       <Setting
         title="Things to remember"
         below
@@ -229,6 +245,48 @@ function Manage({ box }: { box: Mailbox }) {
         />
       </Setting>
     </>
+  );
+}
+
+const keep = [
+  [90, "3 months"],
+  [365, "1 year"],
+  [1095, "3 years"],
+  [0, "All of it"],
+] as const;
+
+/** What it learned from changes to texts it wrote. Everyone who writes from a mailbox has their own. */
+function Lessons({ box }: { box: Mailbox }) {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const { data } = useQuery(trpc.lessons.queryOptions());
+  const { mutateAsync } = useMutation(
+    trpc.saveLessons.mutationOptions({
+      onSettled: () => queryClient.invalidateQueries({ queryKey: trpc.lessons.pathKey() }),
+    }),
+  );
+  const { learnEdits } = usePreferences();
+  const text = data?.find((l) => l.mailboxId === box.id)?.text ?? "";
+  if (!data || (!text && !learnEdits)) return null;
+  return (
+    <Setting
+      title="What it learned from your changes"
+      below
+      text={
+        text
+          ? "You changed texts that were written for you. This is what they had in common, and the next ones follow it."
+          : "After you have changed a few texts that were written for you, what they have in common shows up here."
+      }
+    >
+      <Editable
+        label="What it learned from your changes"
+        value={text}
+        maxLength={1500}
+        placeholder="Nothing yet. You can also write something here yourself."
+        emptyLabel="Forget it all"
+        onSave={(next) => mutateAsync({ mailboxId: box.id, text: next })}
+      />
+    </Setting>
   );
 }
 

@@ -1,4 +1,4 @@
-import { and, eq, inArray, like, ne, or } from "drizzle-orm";
+import { and, eq, inArray, like, or } from "drizzle-orm";
 import { z } from "zod";
 import { fromLocal, localTime } from "../../ai/clock";
 import { quote } from "../../ai/prompt";

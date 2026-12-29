@@ -18,10 +18,12 @@ import {
 import { coming, fileSize, plural } from "@/lib/format";
 import { go, openTaskPage, useRoute } from "@/lib/routes";
 import type { Call, MailFile, Task, TaskEvent } from "@/lib/trpc";
+import { useFeature } from "@/lib/use-features";
 import { useKeys } from "@/lib/use-keys";
 import { useTask, useTaskActions } from "@/lib/use-tasks";
+import { canSpeak, speak, stopSpeaking, wasSpoken } from "@/lib/voice";
 import { AnswerLines, MailLinks, namedMail } from "./answer-lines";
-import { ApprovalCard, Decide } from "./approval";
+import { ApprovalCard, Decide, type Limits } from "./approval";
 import { useDesk } from "./desk";
 import { MailboxTag } from "./mailbox";
 import { SayField } from "./say-field";
@@ -139,6 +141,7 @@ function Loaded({
 }) {
   const { stop, remove } = useTaskActions();
   const { close } = useDesk();
+  const voice = useFeature("voice").feature?.settings;
   const title = useRef<HTMLHeadingElement>(null);
   const active = isActive(task.status);
   const blocks = blocksOf(task.events);
@@ -150,6 +153,8 @@ function Loaded({
   const request = first?.kind === "person" && first.text.trim().startsWith(begins) ? first : null;
   const flow = blocks.filter((block) => block.kind !== "asking" && block.id !== request?.id);
   const [secret, setSecret] = useState("");
+  const [limits, setLimits] = useState<Limits>({});
+  useSpokenAnswer(task);
   const scroll = useReading(question?.id);
 
   useEffect(() => {
@@ -191,6 +196,14 @@ function Loaded({
                 <Menu.Item className="popup-item" onClick={() => go("tasks")}>
                   See all tasks
                 </Menu.Item>
+                {canSpeak() && lastAnswer(task) && (
+                  <Menu.Item
+                    className="popup-item"
+                    onClick={() => speak(lastAnswer(task), voice ?? { language: "auto", speed: 1 })}
+                  >
+                    Read the answer out loud
+                  </Menu.Item>
+                )}
                 <Menu.Item
                   className="popup-item"
                   onClick={() => {
@@ -248,6 +261,7 @@ function Loaded({
           {task.status === "planned" && <p className="px-4 text-lg">{stateOf(task)}.</p>}
           {active && <Now task={task} />}
           <Made task={task} />
+          <UndoAll task={task} />
           {task.status === "failed" && <Failed task={task} />}
           {question && (
             // Next to its buttons, however tall the screen is.
@@ -257,6 +271,8 @@ function Loaded({
                 taskId={task.id}
                 secret={secret}
                 onSecret={setSecret}
+                limits={limits}
+                onLimits={setLimits}
                 onOpenThread={onOpenThread}
                 keys={keys}
               />
@@ -269,6 +285,7 @@ function Loaded({
         question={question}
         waiting={asking.length}
         secret={secret}
+        limits={limits}
         keys={keys}
         onSaid={() => title.current?.focus({ preventScroll: true })}
       />
@@ -675,7 +692,7 @@ function Made({ task }: { task: Task }) {
   const links = over
     ? [
         did("file_mail") && { name: "See what it filed, or undo it", to: "autopilot" as const },
-        did("make_rule") && { name: "See the rule on Autopilot", to: "autopilot" as const },
+        did("make_rule") && { name: "See the rule under Rules", to: "autopilot" as const },
         did("write_drafts", "drafts_from_list") &&
           !waiting && { name: "See what it wrote in Drafts", to: "drafts" as const },
       ].filter((link) => link !== false)
@@ -750,6 +767,77 @@ function Made({ task }: { task: Task }) {
   );
 }
 
+/** Takes back everything the task did, after saying what that is and what it can't reach. */
+function UndoAll({ task }: { task: Task }) {
+  const { undo } = useTaskActions();
+  const [asking, setAsking] = useState(false);
+  const { conversations, drafts, waiting, made, sent, stays } = task.undo;
+  const parts = [
+    conversations && `${plural(conversations, "conversation")} go back where they were`,
+    waiting && `${plural(waiting, "email")} on the way are stopped and thrown away`,
+    drafts && `${plural(drafts, "draft")} are thrown away`,
+    made && `${plural(made, "thing")} it set up are removed, such as rules`,
+  ].filter(Boolean);
+  if (isActive(task.status) || !parts.length) return null;
+  if (!asking)
+    return (
+      <p className="px-4">
+        <button type="button" className="link" onClick={() => setAsking(true)}>
+          Undo everything it did
+        </button>
+      </p>
+    );
+  return (
+    <div className="page mx-0 rounded-lg px-4 py-3.5 shadow-sheet">
+      <p className="font-semibold">Undo everything this task did?</p>
+      <ul className="mt-1.5 grid list-disc gap-0.5 pl-4 text-pretty">
+        {parts.map((part) => (
+          <li key={String(part)}>{part}</li>
+        ))}
+      </ul>
+      {(sent > 0 || stays.length > 0) && (
+        <p className="mt-2 text-pretty text-soft">
+          Not possible any more:{" "}
+          {[sent > 0 && `${plural(sent, "email")} that left`, ...stays].filter(Boolean).join(", ")}.
+        </p>
+      )}
+      <div className="mt-3 flex gap-1">
+        <button
+          type="button"
+          className="btn btn-go"
+          disabled={undo.isPending}
+          onClick={() => undo.mutate(task.id, { onSuccess: () => setAsking(false) })}
+        >
+          {undo.isPending ? "One moment" : "Undo it all"}
+        </button>
+        <button type="button" className="btn btn-text text-ink" onClick={() => setAsking(false)}>
+          Leave it
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const lastAnswer = (task: Task) => task.events.findLast((e) => e.kind === "agent")?.text ?? "";
+/** Reads the answer out when it is ready, for people who asked by voice. */
+function useSpokenAnswer(task: Task) {
+  const { feature } = useFeature("voice");
+  const before = useRef(task.status);
+  useEffect(() => {
+    const was = before.current;
+    before.current = task.status;
+    if (!feature?.on || was === task.status || !isActive(was) || isActive(task.status)) return;
+    const { speak: when } = feature.settings;
+    if (when === "never" || (when === "spoken" && !wasSpoken(task.id))) return;
+    const question = task.events.findLast((e) => e.call?.state === "waiting")?.call;
+    speak(
+      task.status === "asking" ? `I need your answer. ${question?.label ?? ""}` : lastAnswer(task),
+      feature.settings,
+    );
+  }, [task, feature]);
+  useEffect(() => () => void stopSpeaking(), []);
+}
+
 function Failed({ task }: { task: Task }) {
   const { say } = useTaskActions();
   return (
@@ -775,6 +863,7 @@ export function Foot({
   question,
   waiting,
   secret,
+  limits,
   keys,
   onSaid,
 }: {
@@ -783,6 +872,7 @@ export function Foot({
   /** How many questions wait, this one included. */
   waiting: number;
   secret?: string;
+  limits?: Limits;
   keys: boolean;
   onSaid?: () => void;
 }) {
@@ -797,6 +887,7 @@ export function Foot({
           call={question}
           taskId={task.id}
           secret={secret}
+          limits={limits}
           keys={keys}
           place={waiting > 1 ? `The first of ${waiting} questions` : undefined}
         />

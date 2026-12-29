@@ -29,12 +29,15 @@ export function EmailSheet({
   email,
   known,
   strangers,
+  findings = [],
   editable,
 }: {
   email: Email;
   /** Its draft, when the list of drafts has it. */
   known?: Outgoing;
   strangers: string[];
+  /** What a second reader would change. */
+  findings?: { quote: string; why: string }[];
   editable?: boolean;
 }) {
   const { open } = useDesk();
@@ -65,7 +68,7 @@ export function EmailSheet({
       {unknown.length > 0 && (
         <p className="mt-1.5 font-medium text-pretty text-ember">
           New to you: {unknown.map((p) => p.address).join(", ")}. You never gave{" "}
-          {unknown.length === 1 ? "this address or wrote with it" : "these or wrote with them"}, so
+          {unknown.length === 1 ? "this address or wrote to it" : "these or wrote to them"}, so
           check where {unknown.length === 1 ? "it comes" : "they come"} from.
         </p>
       )}
@@ -73,6 +76,19 @@ export function EmailSheet({
         <p className="mt-1.5 font-medium text-pretty text-ember">
           Something is still missing here: {gap.text}
         </p>
+      )}
+      {findings.length > 0 && (
+        <div className="mt-2 rounded-md bg-hover px-3 py-2.5 text-pretty">
+          <p className="font-semibold">The second reader is not sure about this</p>
+          <ul className="mt-1 grid gap-1">
+            {findings.map((f) => (
+              <li key={`${f.quote} ${f.why}`}>
+                <q className="font-medium text-ember">{f.quote}</q>{" "}
+                <span className="text-soft">{f.why}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       <h3
         className={clsx(
@@ -130,12 +146,26 @@ export function leavingWords(emails: Email[], perDay: number) {
 const isBare = (draft: Omit<Outgoing, "refusedWith"> | undefined) =>
   Boolean(draft && !draft.threadId && !draft.subject.trim());
 
+const cleanText = (text: string) =>
+  text
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&[a-z#0-9]+;/gi, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
 /** Everything about a set of emails that waits, with what was changed since it was asked. */
 export function useSending(call: Call) {
   const batch = useBatch(call.id);
   const approval = useMemo(() => approvalOf(call), [call]);
   const send = approval.kind === "send" ? approval : null;
   const strangers = send?.strangers ?? [];
+  const checked = send?.checked ?? [];
+  // Changed words were not read again, so what was found in the old ones no longer counts.
+  const findingsOf = (email: Email) => {
+    const draft = batch.drafts.get(email.id);
+    const same = !draft || !email.text || cleanText(draft.html) === cleanText(email.text);
+    return (same && checked.find((c) => c.id === email.id)?.findings) || [];
+  };
   // Afterwards a sent email is no draft either, and that does not mean it was left out.
   const waits = call.state === "waiting";
   const emails = send?.emails.filter((email) => !waits || !batch.isOut(email.id)) ?? [];
@@ -146,6 +176,10 @@ export function useSending(call: Call) {
     emails,
     strangers,
     current,
+    findingsOf,
+    doubtful: emails.filter((email) => findingsOf(email).length),
+    /** Nobody could read these a second time. */
+    unread: emails.filter((email) => checked.find((c) => c.id === email.id)?.unread),
     twice: send?.twice ?? [],
     never: send?.never ?? [],
     unknown: emails.filter((email) => unknownIn(current(email), strangers).length),
@@ -156,15 +190,31 @@ export function useSending(call: Call) {
 
 /** What needs a look before a yes, said once above the emails. */
 export function SendingNotes({ sending }: { sending: ReturnType<typeof useSending> }) {
-  const { unknown, gaps, bare, emails } = sending;
-  if (emails.length < 2 || !(unknown.length || gaps.length || bare.length)) return null;
+  const { unknown, gaps, bare, emails, doubtful, unread } = sending;
+  if (
+    emails.length < 2 ||
+    !(unknown.length || gaps.length || bare.length || doubtful.length || unread.length)
+  )
+    return null;
   return (
     <div className="grid gap-1 font-medium text-pretty text-ember">
+      {doubtful.length > 0 && (
+        <p>
+          The second reader is not sure about {doubtful.length === 1 ? "one" : doubtful.length} of
+          them. They come first below.
+        </p>
+      )}
+      {unread.length > 0 && (
+        <p>
+          {unread.length === emails.length ? "They were" : `${unread.length} of them were`} not
+          checked by the second reader, because the AI model did not answer.
+        </p>
+      )}
       {unknown.length > 0 && (
         <p>
           {unknown.length === 1
-            ? "One goes to an address you never gave or wrote with."
-            : `${unknown.length} go to addresses you never gave or wrote with.`}
+            ? "One goes to an address you never gave or wrote to."
+            : `${unknown.length} go to addresses you never gave or wrote to.`}
         </p>
       )}
       {gaps.length > 0 && (
@@ -193,6 +243,7 @@ function Sending({ call, taskId, keys }: { call: Call; taskId: string; keys: boo
   const { page } = useRoute();
   const { emails, drafts, strangers, unknown, gaps, bare, twice, never, current, leaveOut } =
     sending;
+  const { doubtful, unread, findingsOf } = sending;
   const [only] = emails;
   const read = () => openTaskPage(taskId, { call: call.id });
   useKeys(keys && emails.length > 1 ? { o: read } : {}, 3);
@@ -210,7 +261,18 @@ function Sending({ call, taskId, keys }: { call: Call; taskId: string; keys: boo
       <>
         {title}
         <p className="mb-3 px-4">{leavingWords(emails, sendPerDay)}</p>
-        <EmailSheet email={only} known={drafts.get(only.id)} strangers={strangers} editable />
+        <EmailSheet
+          email={only}
+          known={drafts.get(only.id)}
+          strangers={strangers}
+          findings={findingsOf(only)}
+          editable
+        />
+        {unread.length > 0 && (
+          <p className="mt-2.5 px-4 text-sm text-pretty text-soft">
+            The second reader could not look at this one, because the AI model did not answer.
+          </p>
+        )}
         <Twice addresses={twice} never={never} />
       </>
     );
@@ -223,7 +285,12 @@ function Sending({ call, taskId, keys }: { call: Call; taskId: string; keys: boo
       </>
     );
   // The ones that need a look come first, so four lines are enough to see what matters.
-  const look = new Set([...unknown, ...gaps, ...(bare.length < emails.length ? bare : [])]);
+  const look = new Set([
+    ...doubtful,
+    ...unknown,
+    ...gaps,
+    ...(bare.length < emails.length ? bare : []),
+  ]);
   const first = [...look, ...emails.filter((email) => !look.has(email))].slice(
     0,
     Math.max(4, Math.min(look.size, 6)),
@@ -428,6 +495,96 @@ export function ToolFacts({
   );
 }
 
+/** Everything the plan allows, with ways to allow less. Nothing here can make it more. */
+function Agree({
+  approval,
+  limits,
+  onLimits,
+}: {
+  approval: Extract<Approval, { kind: "agree" }>;
+  limits: Limits;
+  onLimits: (limits: Limits) => void;
+}) {
+  const { steps, people, send, trash } = approval;
+  const [all, setAll] = useState(false);
+  const out = new Set(limits.without);
+  const fresh = people.filter((p) => !p.known);
+  // The ones to look at come first.
+  const order = [...fresh, ...people.filter((p) => p.known)];
+  const shown = all ? order : order.slice(0, 6);
+  return (
+    <>
+      <ol className="grid gap-1">
+        {steps.map((step, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: steps have no other name
+          <li key={`${step} ${i}`} className="flex gap-2.5 text-pretty">
+            <span className="w-4 shrink-0 text-soft">{i + 1}</span>
+            {step}
+          </li>
+        ))}
+      </ol>
+      {send > 0 && (
+        <div className="mt-4 border-t pt-3">
+          <p className="font-semibold">
+            Up to {plural(limits.send ?? send, "email")}, only to{" "}
+            {people.length === 1 ? "this address" : `these ${people.length - out.size} addresses`}
+          </p>
+          {fresh.length > 0 && (
+            <p className="mt-0.5 text-pretty text-ember">
+              You never wrote to {fresh.length === people.length ? "any" : fresh.length} of them
+              before.
+            </p>
+          )}
+          <ul className="mt-2 max-h-[18rem] overflow-y-auto">
+            {shown.map((p) => {
+              const on = !out.has(p.address);
+              return (
+                <li key={p.address}>
+                  <label className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-md px-1 hover:bg-hover">
+                    <input
+                      type="checkbox"
+                      className="size-4 shrink-0 accent-go"
+                      checked={on}
+                      onChange={() =>
+                        onLimits({
+                          ...limits,
+                          without: on
+                            ? [...out, p.address]
+                            : [...out].filter((address) => address !== p.address),
+                        })
+                      }
+                    />
+                    <span className={clsx("min-w-0 truncate", !on && "text-soft line-through")}>
+                      {p.name && <span className="font-medium">{p.name} </span>}
+                      <span className={p.name ? "text-soft" : ""}>{p.address}</span>
+                    </span>
+                    {!p.known && <span className="ml-auto shrink-0 text-sm text-ember">New</span>}
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+          {people.length > 6 && (
+            <button type="button" className="link mt-1" onClick={() => setAll(!all)}>
+              {all ? "Show fewer" : `Show all ${people.length}`}
+            </button>
+          )}
+        </div>
+      )}
+      {trash > 0 && (
+        <p className="mt-4 border-t pt-3 font-semibold">
+          Up to {plural(trash, "conversation")} to the trash
+        </p>
+      )}
+      <p className="mt-3 text-sm text-pretty text-soft">
+        After your yes it does this without asking again. Anything beyond it still asks, and so does
+        an email the second reader is not sure about.
+      </p>
+    </>
+  );
+}
+export type Limits = { send?: number; trash?: number; without?: string[] };
+
 function Shown({
   approval,
   onOpenThread,
@@ -509,6 +666,28 @@ function Shown({
           <p className="mt-1.5 text-pretty whitespace-pre-wrap">{approval.task}</p>
         </>
       );
+    case "go_on":
+      return (
+        <p className="text-pretty">
+          It has used about {approval.used} tokens since you last said something. You chose this
+          limit in Settings. Go on, or write what it should do instead.
+        </p>
+      );
+    case "when":
+      return (
+        <>
+          <p className="font-semibold text-pretty">
+            Each time{" "}
+            {approval.from.startsWith("@")
+              ? `someone at ${approval.from.slice(1)}`
+              : approval.from || "anyone"}{" "}
+            writes
+            {approval.words && ` with the words \u201c${approval.words}\u201d`}
+            {approval.condition && `, if ${approval.condition}`}
+          </p>
+          <p className="mt-1.5 text-pretty whitespace-pre-wrap">{approval.task}</p>
+        </>
+      );
     case "event":
       return (
         <>
@@ -547,6 +726,8 @@ export function ApprovalCard({
   taskId,
   secret,
   onSecret,
+  limits,
+  onLimits,
   onOpenThread,
   keys,
 }: {
@@ -554,6 +735,8 @@ export function ApprovalCard({
   taskId: string;
   secret: string;
   onSecret: (secret: string) => void;
+  limits: Limits;
+  onLimits: (limits: Limits) => void;
   onOpenThread: (id: string) => void;
   keys: boolean;
 }) {
@@ -565,7 +748,11 @@ export function ApprovalCard({
       <CardTitle>{title}</CardTitle>
       {approval.kind !== "question" && (
         <div className="sheet mt-3 rounded-lg px-4 py-3.5 shadow-sheet wide:px-5">
-          <Shown approval={approval} onOpenThread={onOpenThread} />
+          {approval.kind === "agree" ? (
+            <Agree approval={approval} limits={limits} onLimits={onLimits} />
+          ) : (
+            <Shown approval={approval} onOpenThread={onOpenThread} />
+          )}
           {approval.kind === "connect" && (
             <label className="mt-4 grid gap-1.5 font-semibold">
               Key, if it needs one
@@ -626,6 +813,12 @@ function words(approval: Approval, sending: ReturnType<typeof useSending>): [str
       return ["Remember it", "Don't"];
     case "plan":
       return ["Plan it", "Don't plan it"];
+    case "agree":
+      return ["Go ahead with this plan", "Not like this"];
+    case "go_on":
+      return ["Go on", "Stop here"];
+    case "when":
+      return ["Turn it on", "Don't"];
     default:
       return ["Let it do this", "Don't"];
   }
@@ -642,6 +835,7 @@ export function Decide({
   call,
   taskId,
   secret = "",
+  limits,
   place,
   keys,
   children,
@@ -651,6 +845,8 @@ export function Decide({
   /** Something to put in the same row. */
   children?: React.ReactNode;
   secret?: string;
+  /** What the person made smaller before they said yes. */
+  limits?: Limits;
   /** Which question this is, when several wait. */
   place?: string;
   keys: boolean;
@@ -662,7 +858,14 @@ export function Decide({
   const say = (yes: boolean, note?: string) => {
     if (answer.isPending) return;
     const key = yes && approval.kind === "connect" && secret.trim();
-    answer.mutate({ task: taskId, id: call.id, yes, note, ...(key && { secret: key }) });
+    answer.mutate({
+      task: taskId,
+      id: call.id,
+      yes,
+      note,
+      ...(key && { secret: key }),
+      ...(yes && approval.kind === "agree" && limits && { limits }),
+    });
   };
   const pressed = (run: () => void) => () => {
     if (Date.now() - arrived.current > GRACE_MS) run();

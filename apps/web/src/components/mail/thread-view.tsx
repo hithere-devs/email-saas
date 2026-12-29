@@ -3,13 +3,14 @@ import { ArrowLeft, CaretDown, CaretUp, DotsThree, Star } from "@phosphor-icons/
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { dayAndTime, silence } from "@/lib/format";
+import { dayAndTime, personName, silence } from "@/lib/format";
 import { lanes } from "@/lib/routes";
 import { may } from "@/lib/team";
-import { type FullThread, useTRPC } from "@/lib/trpc";
-import type { Patch } from "@/lib/use-thread-actions";
+import { type FullThread, type Person, useTRPC } from "@/lib/trpc";
+import { type Patch, useThreadActions } from "@/lib/use-thread-actions";
 import { PersonCard } from "../features/people/card";
 import { PeopleLinks } from "../features/people/person-link";
+import { useDecide } from "../features/screener/decide";
 import { TeamStrip } from "../features/team";
 import { Act, Acts, Answer } from "./answer";
 import { ConversationSkeleton, Messages, Wanted } from "./conversation";
@@ -226,6 +227,35 @@ function MoreMenu({
       onError: (error) => toast(error.message),
     }),
   );
+  const decide = useDecide();
+  const act = useThreadActions();
+  const sender = thread.messages.findLast((m) => !m.outgoing)?.from;
+  const block = ({ address, name }: Person) =>
+    decide.mutate(
+      { who: [address], name, mailboxId: thread.mailboxId, allow: false, old: true },
+      {
+        onSuccess: ({ moved }) => {
+          toast(`${name || address} is blocked, and their mail is in the trash`, {
+            duration: 8000,
+            action: {
+              label: "Undo",
+              onClick: async () => {
+                await decide.mutateAsync({
+                  who: [address],
+                  mailboxId: thread.mailboxId,
+                  allow: true,
+                });
+                for (const status of ["inbox", "done"] as const) {
+                  const ids = moved.filter((m) => m.status === status).map((m) => m.id);
+                  if (ids.length) act(ids.slice(0, 200), { status });
+                }
+              },
+            },
+          });
+          onFinish({}, "");
+        },
+      },
+    );
   const unsubscribe = thread.messages.findLast((m) => m.unsubscribeUrl)?.unsubscribeUrl;
   return (
     <Menu.Root>
@@ -258,6 +288,31 @@ function MoreMenu({
                   </a>
                 }
               />
+            )}
+            {mayFile && sender && (
+              <>
+                <Menu.Separator className="my-1 border-t" />
+                {thread.status === "spam" ? (
+                  <Menu.Item
+                    className="popup-item"
+                    onClick={() =>
+                      onFinish({ status: "inbox" }, "Not spam. Moved back to your lanes")
+                    }
+                  >
+                    This is not spam
+                  </Menu.Item>
+                ) : (
+                  <Menu.Item
+                    className="popup-item"
+                    onClick={() => onFinish({ status: "spam" }, "Moved to spam")}
+                  >
+                    This is spam
+                  </Menu.Item>
+                )}
+                <Menu.Item className="popup-item" onClick={() => block(sender)}>
+                  Block {personName(sender)}
+                </Menu.Item>
+              </>
             )}
             {mayFile && <Menu.Separator className="my-1 border-t" />}
             <Menu.Group hidden={!mayFile}>

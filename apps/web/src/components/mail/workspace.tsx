@@ -34,12 +34,15 @@ import { press, useKeys } from "@/lib/use-keys";
 import { usePreferences, useUpdatePreferences } from "@/lib/use-preferences";
 import { useSentNews } from "@/lib/use-sent-news";
 import { useAgent, useTaskActions, useTasksForYou } from "@/lib/use-tasks";
+import { noteSpoken } from "@/lib/voice";
 import { FeaturePage } from "../features";
 import { Autopilot } from "./autopilot";
-import { BottomBar, More } from "./bar";
+import { BottomBar } from "./bar";
+import { Cleanup } from "./cleanup";
 import type { Draft } from "./composer";
 import { Countdown } from "./countdown";
 import { DeskProvider, type How, type Resumed, rowKey, type View } from "./desk";
+import { Family } from "./family";
 import { AccountMenu, Header } from "./header";
 import { Lane } from "./lane";
 import { KeptAside } from "./notices";
@@ -342,8 +345,9 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
       run: () => go(lane.id),
     })),
     ...folders.map((folder) => ({ name: `Go to ${folder.name}`, run: () => go(folder.id) })),
-    { name: "Autopilot and rules", run: () => go("autopilot") },
-    { name: "Tasks", run: () => go("tasks") },
+    { name: "Go to the agent's tasks", run: () => go("tasks") },
+    { name: "Go to Rules, and what autopilot did", run: () => go("autopilot") },
+    { name: "Clean up newsletters", run: () => go("cleanup") },
     ...places.flatMap(({ id, name }) =>
       isFeaturePlace(id) && features?.[id].on ? [{ name: `Go to ${name}`, run: () => go(id) }] : [],
     ),
@@ -368,6 +372,9 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
     { name: "Use the light theme", run: () => setTheme("light") },
     { name: "Use the dark theme", run: () => setTheme("dark") },
     { name: "Settings", keys: ",", run: () => go("settings") },
+    { name: "Saved texts", run: () => go("settings", "texts") },
+    { name: "Vacation reply", run: () => go("settings", "away") },
+    { name: "Blocked senders", run: () => go("settings", "screener") },
     { name: "Keyboard shortcuts", keys: "?", run: () => setView({ kind: "shortcuts" }) },
     { name: "Sign out", run: signOut },
   ];
@@ -411,11 +418,11 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
         leaving,
         announce,
         resume,
-        answer: ({ thread, to, text, track, files, sendAt, nudge, followUp }) => {
+        answer: ({ thread, to, text, track, files, sendAt, nudge, followUp, written }) => {
           desk.handle(thread, nudge ? "nudged" : "answered");
           const fileIds = files.map((file) => file.id);
           client.answer
-            .mutate({ threadId: thread.id, text, track, sendAt, fileIds, followUp })
+            .mutate({ threadId: thread.id, text, track, sendAt, fileIds, followUp, written })
             .then(
               (sent) =>
                 sent.held ? sayHeld() : announce({ id: sent.id, to, sendAt: sent.sendAt }),
@@ -434,15 +441,18 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
       }}
     >
       <div className="desk">
-        <Header place={place} reading={Boolean(threadId)} />
+        <Header place={place} reading={Boolean(threadId)} account={account} />
         <main
           className="relative flex min-h-0 flex-col overflow-hidden max-wide:row-start-2"
           onPointerDown={() => view.kind === "search" && close()}
         >
           <SyncStatus />
+          {!threadId && !page && <Family place={place} />}
           <div className="relative min-h-0 flex-1">
             {place === "today" && !threadId ? (
               <Today key={onlyId ?? "all"} />
+            ) : place === "cleanup" ? (
+              <Cleanup key={onlyId ?? "all"} />
             ) : place === "autopilot" ? (
               <Autopilot onOpenThread={openThread} />
             ) : page ? (
@@ -477,9 +487,12 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
             actions={actions}
             onOpenThread={openThread}
             forYou={elsewhere}
-            onTell={(text) => {
+            onTell={(text, spoken) => {
               setView(null);
-              start.mutate({ text, mailboxId: onlyId });
+              start.mutate(
+                { text, mailboxId: onlyId },
+                { onSuccess: ({ id }) => spoken && noteSpoken(id) },
+              );
             }}
           >
             <button type="button" className="btn btn-text px-2.5 text-ink" onClick={() => write()}>
@@ -510,7 +523,6 @@ export function Workspace({ user, boxes }: { user: User; boxes: Mailbox[] }) {
             <Write key={view.draft.id} draft={view.draft} edit={view.edit} />
           )}
           {view.kind === "aside" && <KeptAside />}
-          {view.kind === "more" && <More user={user} place={place} />}
           {view.kind === "shortcuts" && <Shortcuts />}
           {view.kind === "context" && !threadId && !page && (
             <BottomBar

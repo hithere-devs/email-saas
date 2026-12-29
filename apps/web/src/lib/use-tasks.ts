@@ -130,6 +130,7 @@ export function useTaskActions() {
       yes: boolean;
       note?: string;
       secret?: string;
+      limits?: { send?: number; trash?: number; without?: string[] };
     }) => client.answerCall.mutate(input),
     onError: failed,
     onSettled: (_data, _error, { task }) => refresh(task),
@@ -158,7 +159,13 @@ export function useTaskActions() {
       refresh();
     },
   });
-  return { start, say, answer, stop, remove };
+  const undo = useMutation({
+    mutationFn: (id: string) => client.undoTask.mutate({ id }),
+    onError: failed,
+    // It may have touched mail, drafts, rules and more, so everything is asked for again.
+    onSettled: () => queryClient.invalidateQueries(),
+  });
+  return { start, say, answer, stop, remove, undo };
 }
 
 /**

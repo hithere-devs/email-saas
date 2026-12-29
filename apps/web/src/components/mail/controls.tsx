@@ -1,6 +1,7 @@
-import { Minus, Plus } from "@phosphor-icons/react";
+import { CaretRight, Minus, Plus } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
+import { useWanted } from "@/lib/find-setting";
 
 export function Switch({
   label,
@@ -30,6 +31,30 @@ export function Switch({
   );
 }
 
+/** The choices most people never need. Closed, so the usual ones are easy to find. */
+export function MoreChoices({
+  title = "More choices",
+  children,
+}: {
+  title?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <details className="group/more mt-10 border-t">
+      <summary className="flex list-none items-center gap-2 py-4 text-lg font-semibold hover:underline [&::-webkit-details-marker]:hidden">
+        <CaretRight
+          size={13}
+          weight="bold"
+          className="transition-transform group-open/more:rotate-90"
+          aria-hidden="true"
+        />
+        {title}
+      </summary>
+      <div className="pt-2 pb-6">{children}</div>
+    </details>
+  );
+}
+
 /** One thing to decide: what it is on the left, the choice on the right or below. */
 export function Setting({
   title,
@@ -43,8 +68,10 @@ export function Setting({
   below?: boolean;
   children: React.ReactNode;
 }) {
+  const place = useWanted(title);
   return (
     <div
+      ref={place}
       className={`border-t py-5 ${below ? "" : "grid items-start gap-x-10 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]"}`}
     >
       <div className="min-w-0">

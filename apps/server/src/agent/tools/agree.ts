@@ -81,7 +81,8 @@ export const agreeTools: Toolbox = {
         .select({ preview: agentCall.preview })
         .from(agentCall)
         .where(eq(agentCall.id, call.id));
-      const { send, people, trash } = saved?.preview as Agreed;
+      if (!saved) throw new ToolProblem("That plan is gone. Show it again.");
+      const { send, people, trash } = saved.preview as Agreed;
       const grant: Grant = { send, to: people.map((p) => p.address), trash };
       c.task.grant = grant;
       await c.db.update(agentTask).set({ grant }).where(eq(agentTask.id, c.task.id));

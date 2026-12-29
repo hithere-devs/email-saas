@@ -1,0 +1,1192 @@
+[
+  {
+    "page": "general",
+    "title": "Light or dark",
+    "text": "Kept on this device."
+  },
+  {
+    "page": "general",
+    "title": "After finishing a conversation",
+    "text": "When you mark it done, snooze it or answer it outside Today."
+  },
+  {
+    "page": "general",
+    "title": "Pictures from the internet",
+    "text": "Loading them can tell the sender that you opened the mail, and when. Pictures attached to a message always show."
+  },
+  {
+    "page": "sending",
+    "title": "Time to take a message back",
+    "text": ""
+  },
+  {
+    "page": "sending",
+    "title": "New mail comes from",
+    "text": "Used while all mailboxes are in view. With one mailbox in view, new mail comes from that one. Replies always leave from the address that got the mail."
+  },
+  {
+    "page": "sending",
+    "title": "Follow what happens to new messages",
+    "text": "Shows whether they are opened and which links are clicked. You can still turn it off for a single message. In some countries you have to tell people about it."
+  },
+  {
+    "page": "sending",
+    "title": "Tell me when someone opens or clicks",
+    "text": "A short message at the bottom of the screen. The Sent page shows everything either way."
+  },
+  {
+    "page": "sending",
+    "title": "Signatures",
+    "text": "Each mailbox has its own. Open a mailbox to write or change it."
+  },
+  {
+    "page": "agent",
+    "title": "When it asks you first",
+    "text": ""
+  },
+  {
+    "page": "agent",
+    "title": "A second reader before anything leaves",
+    "text": "Compares every email it wrote with what you asked for and the sources. Mistakes go back to be corrected. What is left, you see before you say yes."
+  },
+  {
+    "page": "agent",
+    "title": "How much one task may use",
+    "text": "It stops there and asks whether to go on. Counted in tokens, which is what an AI service charges for. A short question takes about 20,000."
+  },
+  {
+    "page": "agent",
+    "title": "Learn from what I change",
+    "text": "When you change a text that was written for you, the next ones follow that. You can read and edit what it learned on the page of each mailbox."
+  },
+  {
+    "page": "agent",
+    "title": "Pace for many emails",
+    "text": ""
+  },
+  {
+    "page": "agent",
+    "title": "Send on weekends",
+    "text": "Off means they wait until Monday."
+  },
+  {
+    "page": "agent",
+    "title": "Model for the agent",
+    "text": ""
+  },
+  {
+    "page": "agent",
+    "title": "Searching the web",
+    "text": ""
+  },
+  {
+    "page": "agent",
+    "title": "Reading, sorting and writing",
+    "text": ""
+  },
+  {
+    "page": "agent",
+    "title": "Search by meaning",
+    "text": ""
+  },
+  {
+    "page": "",
+    "title": "Autopilot",
+    "text": ""
+  },
+  {
+    "page": "",
+    "title": "Follow up when nobody answers",
+    "text": ""
+  },
+  {
+    "page": "",
+    "title": "Show it in All mailboxes",
+    "text": "Off keeps its mail out of the combined view. You can still open it on its own."
+  },
+  {
+    "page": "",
+    "title": "Name",
+    "text": "Shown in the switcher and on every tag."
+  },
+  {
+    "page": "",
+    "title": "Colour",
+    "text": ""
+  },
+  {
+    "page": "",
+    "title": "How much older mail is kept here",
+    "text": "Search looks through all of Gmail when you ask it to, whatever you choose here. Keeping more makes it instant and lets the agent find it. All of it can take hours to come in."
+  },
+  {
+    "page": "",
+    "title": "How you write",
+    "text": ""
+  },
+  {
+    "page": "",
+    "title": "Things to remember",
+    "text": "Facts autopilot and the agent should know when they write for you here."
+  },
+  {
+    "page": "",
+    "title": "Signature",
+    "text": "Added under new mail and replies. You see it before anything is sent."
+  },
+  {
+    "page": "",
+    "title": "What it learned from your changes",
+    "text": ""
+  },
+  {
+    "page": "followups",
+    "title": "When one is due",
+    "text": ""
+  },
+  {
+    "page": "followups",
+    "title": "Tell me on my phone when one waits for me",
+    "text": "Needs notifications to be on under Phone."
+  },
+  {
+    "page": "followups",
+    "title": "Which emails get a plan by themselves",
+    "text": ""
+  },
+  {
+    "page": "followups",
+    "title": "Only when the email asks for something",
+    "text": "A thank you or an answer without a question gets no follow-ups."
+  },
+  {
+    "page": "followups",
+    "title": "From these mailboxes",
+    "text": ""
+  },
+  {
+    "page": "followups",
+    "title": "Never by itself for",
+    "text": "Addresses, or whole domains such as your own company. You can still choose a plan for them. Mail to more than five people is always left out."
+  },
+  {
+    "page": "followups",
+    "title": "When it stops",
+    "text": "An answer or a failed delivery always ends it, even in the last second before one leaves."
+  },
+  {
+    "page": "followups",
+    "title": "Also when they write in another conversation",
+    "text": "They answered, only not under your email."
+  },
+  {
+    "page": "followups",
+    "title": "When I mark the conversation done",
+    "text": "Done means you no longer wait for it."
+  },
+  {
+    "page": "followups",
+    "title": "When they click a link",
+    "text": "For mail where the click is what you wanted. Only known for tracked mail."
+  },
+  {
+    "page": "followups",
+    "title": "When an automatic reply comes back",
+    "text": "Such as an out of office message."
+  },
+  {
+    "page": "followups",
+    "title": "When they may leave",
+    "text": "In your own time zone."
+  },
+  {
+    "page": "followups",
+    "title": "Hours",
+    "text": ""
+  },
+  {
+    "page": "followups",
+    "title": "Days",
+    "text": ""
+  },
+  {
+    "page": "followups",
+    "title": "Most that go out by themselves",
+    "text": "What is over it moves to the next day. Ones you say yes to are not counted."
+  },
+  {
+    "page": "followups",
+    "title": "After the last one",
+    "text": ""
+  },
+  {
+    "page": "followups",
+    "title": "Wait for an answer this long",
+    "text": ""
+  },
+  {
+    "page": "followups",
+    "title": "If there is still none",
+    "text": ""
+  },
+  {
+    "page": "followups",
+    "title": "Plans",
+    "text": "How often, when, and with what words. The usual one is offered first and used when a plan starts by itself."
+  },
+  {
+    "page": "calendar",
+    "title": "Opens with",
+    "text": "A phone shows the day instead of the week."
+  },
+  {
+    "page": "calendar",
+    "title": "The week starts on",
+    "text": ""
+  },
+  {
+    "page": "calendar",
+    "title": "Clock",
+    "text": "On the calendar, and in times you send to others."
+  },
+  {
+    "page": "calendar",
+    "title": "Show what you declined",
+    "text": "Crossed out, so you still see that it takes place."
+  },
+  {
+    "page": "calendar",
+    "title": "Goes into",
+    "text": "You can choose another one for each event."
+  },
+  {
+    "page": "calendar",
+    "title": "Usual length",
+    "text": "For new events, and for the times you offer."
+  },
+  {
+    "page": "calendar",
+    "title": "Add a Google Meet link",
+    "text": "To new events with guests, in calendars at Google. You can leave it out each time."
+  },
+  {
+    "page": "calendar",
+    "title": "Hours for meetings",
+    "text": "Times outside of these are never offered. You can still plan anything there yourself."
+  },
+  {
+    "page": "calendar",
+    "title": "Time kept free around a meeting",
+    "text": "So you can prepare, travel or breathe."
+  },
+  {
+    "page": "calendar",
+    "title": "Shortest notice",
+    "text": "The first time offered is at least this far away."
+  },
+  {
+    "page": "calendar",
+    "title": "How far ahead",
+    "text": "Later days are not offered."
+  },
+  {
+    "page": "calendar",
+    "title": "Meetings start",
+    "text": "Which minutes of the hour are offered."
+  },
+  {
+    "page": "calendar",
+    "title": "Most meetings a day",
+    "text": ""
+  },
+  {
+    "page": "calendar",
+    "title": "A maybe keeps the time taken",
+    "text": "Also invitations you have not answered. Off means others can still be offered that time."
+  },
+  {
+    "page": "calendar",
+    "title": "How many times",
+    "text": "Suggested when you offer times. You can choose others."
+  },
+  {
+    "page": "calendar",
+    "title": "Before the times",
+    "text": "Leave it empty to write that yourself."
+  },
+  {
+    "page": "calendar",
+    "title": "After the times",
+    "text": ""
+  },
+  {
+    "page": "calendar",
+    "title": "Written as",
+    "text": ""
+  },
+  {
+    "page": "calendar",
+    "title": "Say which clock it is",
+    "text": ""
+  },
+  {
+    "page": "calendar",
+    "title": "Also in another place's time",
+    "text": "For people who are somewhere else. Every time is then written twice."
+  },
+  {
+    "page": "calendar",
+    "title": "Ready answers use your free times",
+    "text": ""
+  },
+  {
+    "page": "calendar",
+    "title": "Keep offered times free",
+    "text": "Puts them on your calendar as held once the mail has left. They go away when a time is picked, or after some days."
+  },
+  {
+    "page": "calendar",
+    "title": "Hold them for",
+    "text": ""
+  },
+  {
+    "page": "calendar",
+    "title": "When an invitation comes",
+    "text": ""
+  },
+  {
+    "page": "calendar",
+    "title": "Mark the mail done after you answer",
+    "text": "Mail where a person asks something else as well stays where it is."
+  },
+  {
+    "page": "calendar",
+    "title": "Hide invitations you answered",
+    "text": "The card on top of the mail becomes one line."
+  },
+  {
+    "page": "calendar",
+    "title": "What is next, on top of Today",
+    "text": "One line with your next event, and whether invitations wait."
+  },
+  {
+    "page": "calendar",
+    "title": "Before an event",
+    "text": "On your phone, when its notifications are on. An event can have its own reminder."
+  },
+  {
+    "page": "calendar",
+    "title": "When a guest answers",
+    "text": "Tells you who is coming to an event you planned in this app."
+  },
+  {
+    "page": "calendar",
+    "title": "The day ahead",
+    "text": "Once a day, what is planned and what still waits for an answer."
+  },
+  {
+    "page": "calendar",
+    "title": "At",
+    "text": ""
+  },
+  {
+    "page": "calendar",
+    "title": "At Google",
+    "text": "Changes you make here are there at once."
+  },
+  {
+    "page": "calendar",
+    "title": "Calendars by address",
+    "text": ""
+  },
+  {
+    "page": "people",
+    "title": "Who is in the list",
+    "text": ""
+  },
+  {
+    "page": "people",
+    "title": "People",
+    "text": ""
+  },
+  {
+    "page": "people",
+    "title": "Order",
+    "text": "What the list starts with. You can change it on the page."
+  },
+  {
+    "page": "people",
+    "title": "One person with several addresses",
+    "text": "Told by the same full name. You can always join and take apart by hand."
+  },
+  {
+    "page": "people",
+    "title": "Their page",
+    "text": ""
+  },
+  {
+    "page": "people",
+    "title": "Parts",
+    "text": "What the page shows, in this order."
+  },
+  {
+    "page": "people",
+    "title": "Opens and clicks",
+    "text": "How much of your tracked mail they opened. Only mail to them alone counts."
+  },
+  {
+    "page": "people",
+    "title": "In your mail",
+    "text": ""
+  },
+  {
+    "page": "people",
+    "title": "Names open the page",
+    "text": "Press the name of a sender in a conversation or in Sent."
+  },
+  {
+    "page": "people",
+    "title": "A card beside the conversation",
+    "text": "Who it is, and when you last had contact. Shown where there is room for both sides."
+  },
+  {
+    "page": "people",
+    "title": "Your latest note on the card",
+    "text": "Turn it off when others can see your screen."
+  },
+  {
+    "page": "people",
+    "title": "Keep in touch",
+    "text": ""
+  },
+  {
+    "page": "people",
+    "title": "Reminders",
+    "text": "You choose for each person whether you want them."
+  },
+  {
+    "page": "people",
+    "title": "Usual time between",
+    "text": "What a new reminder starts with."
+  },
+  {
+    "page": "people",
+    "title": "Also on my phone",
+    "text": "Once each time, during the day. Needs the notifications of the feature Phone."
+  },
+  {
+    "page": "people",
+    "title": "AI",
+    "text": ""
+  },
+  {
+    "page": "people",
+    "title": "In short",
+    "text": "A few sentences about a person, only from your mail with them."
+  },
+  {
+    "page": "people",
+    "title": "From how many emails",
+    "text": "Only for people you also write to."
+  },
+  {
+    "page": "people",
+    "title": "Write it again",
+    "text": "Only when there is new mail since."
+  },
+  {
+    "page": "people",
+    "title": "At most each day",
+    "text": "Each one costs a request to the AI model."
+  },
+  {
+    "page": "people",
+    "title": "AI may use my notes",
+    "text": "When it writes to someone, your notes about them guide the words. They are never quoted. Off keeps your notes out of AI completely."
+  },
+  {
+    "page": "health",
+    "title": "Building up",
+    "text": "Mail services trust a sender they get to know slowly. This is for what the agent sends to new people and for follow-ups. What does not fit moves to the next free moment and is never thrown away."
+  },
+  {
+    "page": "health",
+    "title": "Start small and grow",
+    "text": "Grows on days when something was sent. After 30 quiet days it starts over."
+  },
+  {
+    "page": "health",
+    "title": "Time between two emails",
+    "text": ""
+  },
+  {
+    "page": "health",
+    "title": "Make that time vary",
+    "text": "A person never sends exactly every minute."
+  },
+  {
+    "page": "health",
+    "title": "Most to one domain a day",
+    "text": ""
+  },
+  {
+    "page": "health",
+    "title": "The same limits for mail I send myself",
+    "text": "Off means what you write by hand always leaves at once."
+  },
+  {
+    "page": "health",
+    "title": "Never write to",
+    "text": "Automatic mail never goes to anyone on this list. You can still write to them yourself."
+  },
+  {
+    "page": "health",
+    "title": "Add addresses that do not exist",
+    "text": "When a delivery fails for good. A full mailbox does not count."
+  },
+  {
+    "page": "health",
+    "title": "Add people who opt out",
+    "text": "Off means you are told, and add them yourself."
+  },
+  {
+    "page": "health",
+    "title": "Warn me when I write to them",
+    "text": "A line above the send button."
+  },
+  {
+    "page": "health",
+    "title": "The list",
+    "text": ""
+  },
+  {
+    "page": "health",
+    "title": "When mail does not arrive",
+    "text": ""
+  },
+  {
+    "page": "health",
+    "title": "When too many could not be delivered",
+    "text": "Counted for each mailbox, from three failures on."
+  },
+  {
+    "page": "health",
+    "title": "A way to opt out",
+    "text": "A line under automatic mail, and the unsubscribe button that Gmail and others show. Many countries require it for mail to many people."
+  },
+  {
+    "page": "health",
+    "title": "Add a way to opt out",
+    "text": ""
+  },
+  {
+    "page": "health",
+    "title": "In which mail",
+    "text": ""
+  },
+  {
+    "page": "health",
+    "title": "The words",
+    "text": ""
+  },
+  {
+    "page": "health",
+    "title": "The words of the link",
+    "text": ""
+  },
+  {
+    "page": "health",
+    "title": "Before you send",
+    "text": ""
+  },
+  {
+    "page": "health",
+    "title": "Look for what makes mail seem like spam",
+    "text": "Many links, shouting, a link that says one address and leads to another, or only a picture. It is advice above the send button and never stops you."
+  },
+  {
+    "page": "health",
+    "title": "Many links means more than",
+    "text": ""
+  },
+  {
+    "page": "health",
+    "title": "Checking your domain",
+    "text": "Only for addresses with a domain of your own."
+  },
+  {
+    "page": "health",
+    "title": "Look again by itself",
+    "text": ""
+  },
+  {
+    "page": "health",
+    "title": "Tell me when something breaks",
+    "text": "A notification on your phone when a record that was fine is gone or wrong."
+  },
+  {
+    "page": "health",
+    "title": "Also ask spam lists",
+    "text": "Asks Spamhaus, SURBL and URIBL about your domain. They don't answer every server. Then it says so."
+  },
+  {
+    "page": "documents",
+    "title": "When files are read",
+    "text": ""
+  },
+  {
+    "page": "documents",
+    "title": "When",
+    "text": ""
+  },
+  {
+    "page": "documents",
+    "title": "Files from programs",
+    "text": "Invoices, tickets and statements that a system sends. Newsletters are part of this too."
+  },
+  {
+    "page": "documents",
+    "title": "Files that I send",
+    "text": "So you find them again by what is in them."
+  },
+  {
+    "page": "documents",
+    "title": "Files in older mail",
+    "text": "How far back it goes when you turn this on."
+  },
+  {
+    "page": "documents",
+    "title": "At most each day",
+    "text": "What is over it waits for the next day. Files you open yourself don't count."
+  },
+  {
+    "page": "documents",
+    "title": "What it is used for",
+    "text": ""
+  },
+  {
+    "page": "documents",
+    "title": "Search",
+    "text": "Search also looks inside files, and says which page or sheet it found."
+  },
+  {
+    "page": "documents",
+    "title": "Summaries and answers",
+    "text": "When AI sums up a conversation or writes an answer, it also gets the start of its files."
+  },
+  {
+    "page": "documents",
+    "title": "How much of a file AI gets",
+    "text": "More helps with contracts and reports. It also takes the model longer."
+  },
+  {
+    "page": "documents",
+    "title": "The agent",
+    "text": "It can read whole files, turn a sheet into a list, and make Excel and CSV files for you."
+  },
+  {
+    "page": "documents",
+    "title": "Which files",
+    "text": "Pictures and scans have no text to read, so they are left out."
+  },
+  {
+    "page": "documents",
+    "title": "Kinds",
+    "text": ""
+  },
+  {
+    "page": "documents",
+    "title": "Largest file",
+    "text": "Larger ones can still be downloaded."
+  },
+  {
+    "page": "documents",
+    "title": "Most pages",
+    "text": "Of a longer file, the first pages are read."
+  },
+  {
+    "page": "documents",
+    "title": "Most rows",
+    "text": "For each sheet of a spreadsheet."
+  },
+  {
+    "page": "documents",
+    "title": "What is kept",
+    "text": ""
+  },
+  {
+    "page": "documents",
+    "title": "Keep the words of a file",
+    "text": "After that they are removed here. The file stays in your mail, and you can read it again."
+  },
+  {
+    "page": "documents",
+    "title": "Read so far",
+    "text": ""
+  },
+  {
+    "page": "phone",
+    "title": "New mail",
+    "text": "With AI connected it waits until the mail has been read, so a newsletter never sounds like a question."
+  },
+  {
+    "page": "phone",
+    "title": "Important news",
+    "text": "A failed payment, a changed flight, a security alert."
+  },
+  {
+    "page": "phone",
+    "title": "When your mail is opened",
+    "text": "Clicks on a link are told the first time too."
+  },
+  {
+    "page": "phone",
+    "title": "The agent",
+    "text": "When a task needs your answer, and when it is finished."
+  },
+  {
+    "page": "phone",
+    "title": "Your day in the morning",
+    "text": "One notification with what needs you, what is due and what to follow up."
+  },
+  {
+    "page": "phone",
+    "title": "When the day starts",
+    "text": ""
+  },
+  {
+    "page": "phone",
+    "title": "From these mailboxes",
+    "text": "Leave one out to never hear about its mail."
+  },
+  {
+    "page": "phone",
+    "title": "Quiet hours",
+    "text": "No notifications during these hours, on your own clock."
+  },
+  {
+    "page": "phone",
+    "title": "From and to",
+    "text": ""
+  },
+  {
+    "page": "phone",
+    "title": "Quiet weekends",
+    "text": "Nothing on Saturday and Sunday."
+  },
+  {
+    "page": "phone",
+    "title": "What came in the meantime",
+    "text": ""
+  },
+  {
+    "page": "phone",
+    "title": "On a locked screen",
+    "text": "How much others could read over your shoulder."
+  },
+  {
+    "page": "phone",
+    "title": "Buttons under it",
+    "text": "Up to two. They work without opening the app."
+  },
+  {
+    "page": "phone",
+    "title": "A number on the icon",
+    "text": "How many conversations wait for your answer. Android shows a dot instead."
+  },
+  {
+    "page": "phone",
+    "title": "The free place in the bar",
+    "text": "Beside Today, Mail and Write."
+  },
+  {
+    "page": "phone",
+    "title": "Notifications on this device",
+    "text": ""
+  },
+  {
+    "page": "phone",
+    "title": "Read without a connection",
+    "text": "Keeps the mail you looked at on this device for a week, so it opens at once and also without a connection. Anyone who can unlock this device could read it. Signing out deletes it."
+  },
+  {
+    "page": "phone",
+    "title": "People who always get through",
+    "text": "Also in quiet hours."
+  },
+  {
+    "page": "services",
+    "title": "New mail at once",
+    "text": "Keeps a line open to services that can say when something arrives. Most can. Outlook is asked at the pace below."
+  },
+  {
+    "page": "services",
+    "title": "How often to look",
+    "text": "For Outlook, and for services that can't say when something arrives. What you do here always goes out within seconds."
+  },
+  {
+    "page": "services",
+    "title": "How far back",
+    "text": "Older mail than this stays at the service. After a change, open a mailbox and choose Go through everything again."
+  },
+  {
+    "page": "services",
+    "title": "Largest message to bring in with its files",
+    "text": "From larger ones the text comes in. Their files are listed and stay at the service."
+  },
+  {
+    "page": "services",
+    "title": "Match loose replies by subject",
+    "text": "Some old mail programs don't say what they answer. A reply with the same subject from the same person then joins that conversation. Never used at Outlook, which keeps track itself."
+  },
+  {
+    "page": "services",
+    "title": "Folders that come in",
+    "text": "Spam goes to Spam, and drafts never come in."
+  },
+  {
+    "page": "services",
+    "title": "When you mark mail done",
+    "text": "Here it always moves to Done."
+  },
+  {
+    "page": "services",
+    "title": "When you throw mail away",
+    "text": "Here it always moves to Trash."
+  },
+  {
+    "page": "services",
+    "title": "A copy of what you send",
+    "text": "In the Sent folder of the service. By itself means it is added where the service does not do that."
+  },
+  {
+    "page": "services",
+    "title": "Outlook and Microsoft 365",
+    "text": ""
+  },
+  {
+    "page": "services",
+    "title": "Any service with IMAP",
+    "text": "With an app password that you make at the service."
+  },
+  {
+    "page": "services",
+    "title": "Tell me when a mailbox is disconnected",
+    "text": "On your phone, if notifications are on. The app itself always shows it."
+  },
+  {
+    "page": "team",
+    "title": "Mailboxes to share",
+    "text": "Turn it on to choose them. Until you invite someone, nobody else sees anything."
+  },
+  {
+    "page": "team",
+    "title": "Your name",
+    "text": "What the others see here, and the name on your answers."
+  },
+  {
+    "page": "team",
+    "title": "Your signature",
+    "text": "Under your answers from this mailbox."
+  },
+  {
+    "page": "team",
+    "title": "Away",
+    "text": ""
+  },
+  {
+    "page": "team",
+    "title": "Gets mail handed out",
+    "text": "Off, you only have what you take yourself or someone gives you."
+  },
+  {
+    "page": "team",
+    "title": "Only during my hours",
+    "text": "New mail is handed to you while you work, on the clock of your own time zone."
+  },
+  {
+    "page": "team",
+    "title": "The name on answers",
+    "text": ""
+  },
+  {
+    "page": "team",
+    "title": "Signature",
+    "text": "One for everyone, or each person their own."
+  },
+  {
+    "page": "team",
+    "title": "A second person says yes first",
+    "text": "Mail from people who can answer waits until someone else has read it. People who manage the mailbox send right away."
+  },
+  {
+    "page": "team",
+    "title": "Who can say yes",
+    "text": ""
+  },
+  {
+    "page": "team",
+    "title": "Read and starred",
+    "text": "Apart, mail stays new for you until you have read it yourself."
+  },
+  {
+    "page": "team",
+    "title": "Warn before a second answer",
+    "text": "When someone else is writing one, or has just answered."
+  },
+  {
+    "page": "team",
+    "title": "Just answered means the last",
+    "text": ""
+  },
+  {
+    "page": "team",
+    "title": "Whoever answers first has it",
+    "text": "Only when nobody has the conversation yet."
+  },
+  {
+    "page": "team",
+    "title": "After an answer, a conversation is",
+    "text": ""
+  },
+  {
+    "page": "team",
+    "title": "People who can only read may write notes",
+    "text": "Notes never leave this app either way."
+  },
+  {
+    "page": "team",
+    "title": "Who gets it",
+    "text": ""
+  },
+  {
+    "page": "team",
+    "title": "Which mail",
+    "text": "Newsletters and notices from programs are never handed out."
+  },
+  {
+    "page": "team",
+    "title": "When nobody is at work",
+    "text": ""
+  },
+  {
+    "page": "team",
+    "title": "Cover for people who are away",
+    "text": "New mail in their conversations goes to someone else."
+  },
+  {
+    "page": "team",
+    "title": "Mail that is already here",
+    "text": "Only new mail is handed out by itself. This also hands out what nobody has now."
+  },
+  {
+    "page": "team",
+    "title": "Too long is after",
+    "text": "Counted from the last mail that needs an answer."
+  },
+  {
+    "page": "team",
+    "title": "Count the weekend",
+    "text": "Off, what comes in on Friday evening is not late on Monday."
+  },
+  {
+    "page": "team",
+    "title": "Remind people",
+    "text": "First whoever has it, or everyone when nobody does. Reminders go to phones, so each person turns those on for themselves."
+  },
+  {
+    "page": "team",
+    "title": "Tell everyone if it still waits",
+    "text": "That much later."
+  },
+  {
+    "page": "team",
+    "title": "Certain mail to certain people",
+    "text": "The first line that fits counts, before anything is handed out in turn."
+  },
+  {
+    "page": "team",
+    "title": "Today asks you about",
+    "text": ""
+  },
+  {
+    "page": "team",
+    "title": "The page starts with",
+    "text": ""
+  },
+  {
+    "page": "team",
+    "title": "Initials in lists",
+    "text": "Shows who has a conversation, next to its time."
+  },
+  {
+    "page": "team",
+    "title": "Show the others what I'm reading",
+    "text": "While you write an answer they always see it, so nobody answers twice."
+  },
+  {
+    "page": "team",
+    "title": "Tell me on my phone when",
+    "text": ""
+  },
+  {
+    "page": "promises",
+    "title": "What I promised",
+    "text": "Found in the mail you send, when you write that you will do something."
+  },
+  {
+    "page": "promises",
+    "title": "What others promised me",
+    "text": "Found in the mail you get, so you know whom to ask."
+  },
+  {
+    "page": "promises",
+    "title": "Show them on Today",
+    "text": "At the top, when one is nearly due."
+  },
+  {
+    "page": "promises",
+    "title": "Days before the date",
+    "text": "When it comes up on Today and on your phone. 0 is the day itself."
+  },
+  {
+    "page": "promises",
+    "title": "Remind me on my phone",
+    "text": "Once for each, about what you promised yourself. Needs notifications to be on."
+  },
+  {
+    "page": "promises",
+    "title": "Take them off by themselves",
+    "text": "When a later email shows that it was done. You can put one back."
+  },
+  {
+    "page": "promises",
+    "title": "In which mailboxes",
+    "text": ""
+  },
+  {
+    "page": "screener",
+    "title": "Who has to wait",
+    "text": ""
+  },
+  {
+    "page": "screener",
+    "title": "Newsletters and offers",
+    "text": "Also the ones from places you never heard of."
+  },
+  {
+    "page": "screener",
+    "title": "Receipts, codes and notices",
+    "text": "Off lets them through. Holding these back can cost you a sign-in code."
+  },
+  {
+    "page": "screener",
+    "title": "Colleagues come in by themselves",
+    "text": "Everyone whose address ends like yours. Not used for Gmail and other places where anyone can have an address."
+  },
+  {
+    "page": "screener",
+    "title": "Say on Today that someone waits",
+    "text": "Off, you find them in the folders."
+  },
+  {
+    "page": "screener",
+    "title": "Mail of someone you said no to",
+    "text": "From then on, and what waits now."
+  },
+  {
+    "page": "screener",
+    "title": "When you never decide",
+    "text": "What waits this long is marked done. 0 keeps it waiting."
+  },
+  {
+    "page": "screener",
+    "title": "In which mailboxes new people wait",
+    "text": ""
+  },
+  {
+    "page": "screener",
+    "title": "Blocked senders",
+    "text": "Their mail never reaches you. This works with the switch above off, too."
+  },
+  {
+    "page": "away",
+    "title": "What it says",
+    "text": "Your signature follows by itself."
+  },
+  {
+    "page": "away",
+    "title": "From and until",
+    "text": "Both days included. Leave them empty to start now and stop when you turn it off."
+  },
+  {
+    "page": "away",
+    "title": "Only people I have written to",
+    "text": "Strangers then don't learn that you are away."
+  },
+  {
+    "page": "away",
+    "title": "The same person hears it again after",
+    "text": "However often they write in between."
+  },
+  {
+    "page": "away",
+    "title": "For which mailboxes",
+    "text": ""
+  },
+  {
+    "page": "voice",
+    "title": "Language you speak",
+    "text": "Also the one answers are read out in."
+  },
+  {
+    "page": "voice",
+    "title": "Read answers of the agent out loud",
+    "text": ""
+  },
+  {
+    "page": "voice",
+    "title": "Start spoken tasks right away",
+    "text": "When you stop talking, the agent begins. Off gives you a moment to read what it heard."
+  },
+  {
+    "page": "voice",
+    "title": "Try it",
+    "text": "Press the microphone, say something, and press it again."
+  },
+  {
+    "page": "voice",
+    "title": "Speed of the voice",
+    "text": ""
+  },
+  {
+    "page": "voice",
+    "title": "Who turns speech into text",
+    "text": ""
+  },
+  {
+    "page": "apps",
+    "title": "Connect one",
+    "text": "In Claude, open Settings, then Connectors, and add a custom connector. In ChatGPT, look for connectors in its settings. Paste this address there. You sign in here and say yes."
+  },
+  {
+    "page": "apps",
+    "title": "Connected apps",
+    "text": ""
+  },
+  {
+    "page": "apps",
+    "title": "What they may do",
+    "text": "For all of them. No app can ever send or delete."
+  },
+  {
+    "page": "apps",
+    "title": "Mailboxes they can see",
+    "text": ""
+  },
+  {
+    "page": "apps",
+    "title": "What they did",
+    "text": ""
+  }
+]

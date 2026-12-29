@@ -1,6 +1,7 @@
 import { X } from "@phosphor-icons/react";
 import { format } from "date-fns";
 import { useId, useState } from "react";
+import { useWanted } from "@/lib/find-setting";
 import { useDesk } from "../mail/desk";
 import { Tag } from "../mail/mailbox";
 
@@ -16,8 +17,9 @@ export function Group({
   text?: string;
   children: React.ReactNode;
 }) {
+  const place = useWanted(title);
   return (
-    <section className="mt-12 first:mt-0">
+    <section ref={place} className="mt-12 first:mt-0">
       <h2 className="flare text-2xl">{title}</h2>
       {text && <p className="mt-1.5 max-w-[62ch] text-pretty text-soft">{text}</p>}
       <div className="mt-5">{children}</div>

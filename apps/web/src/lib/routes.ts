@@ -9,18 +9,22 @@ export const lanes = [
 ] as const;
 
 export const folders = [
+  { id: "drafts", name: "Drafts", empty: "No drafts, and nothing waiting to send" },
   { id: "snoozed", name: "Snoozed", empty: "Snoozed mail waits here until its time" },
   { id: "starred", name: "Starred", empty: "Starred conversations stay here" },
-  { id: "drafts", name: "Drafts", empty: "No drafts, and nothing waiting to send" },
   { id: "sent", name: "Sent", empty: "Mail you send shows up here" },
   { id: "done", name: "Done", empty: "Finished conversations go here" },
+  { id: "spam", name: "Spam", empty: "No spam" },
   { id: "trash", name: "Trash", empty: "Trash is empty" },
 ] as const;
+/** These are only in the menu while there is something in them. */
+export const quietFolders = ["drafts", "snoozed", "spam"] as const;
 
 const screens = [
   { id: "today", name: "Today", empty: "" },
-  { id: "autopilot", name: "Autopilot", empty: "" },
   { id: "tasks", name: "Tasks", empty: "" },
+  { id: "autopilot", name: "Rules", empty: "" },
+  { id: "cleanup", name: "Clean up", empty: "" },
   { id: "settings", name: "Settings", empty: "" },
   // Pages of features. They are only in the menus while the feature is on.
   { id: "followups", name: "Follow-ups", empty: "" },
@@ -28,6 +32,8 @@ const screens = [
   { id: "people", name: "People", empty: "" },
   { id: "health", name: "Sender health", empty: "" },
   { id: "team", name: "Shared mailboxes", empty: "" },
+  { id: "promises", name: "Promises", empty: "" },
+  { id: "screener", name: "New senders", empty: "" },
 ] as const;
 
 export const places = [...screens, ...lanes, ...folders];
@@ -38,16 +44,39 @@ export type ListPlace = Exclude<
   (typeof lanes)[number] | (typeof folders)[number],
   { id: "drafts" }
 >["id"];
-export type FeaturePlace = "followups" | "calendar" | "people" | "health" | "team";
-const featurePlaces: Place[] = ["followups", "calendar", "people", "health", "team"];
+export type FeaturePlace =
+  "followups" | "calendar" | "people" | "health" | "team" | "promises" | "screener";
+const featurePlaces: Place[] = [
+  "followups",
+  "calendar",
+  "people",
+  "health",
+  "team",
+  "promises",
+  "screener",
+];
 export const isFeaturePlace = (place: Place): place is FeaturePlace =>
   featurePlaces.includes(place);
 
 export const isLane = (place: Place): place is LaneId => lanes.some((lane) => lane.id === place);
 
+/**
+ * Pages that belong together share one place in the menu, and are next to each other at its top. The
+ * first one is where the menu leads.
+ */
+export const families: Partial<Record<Place, Place[]>> = {
+  waiting: ["waiting", "followups", "promises"],
+  rest: ["rest", "cleanup"],
+  sent: ["sent", "health"],
+  tasks: ["tasks", "autopilot"],
+};
+/** The place in the menu that leads to this one. */
+export const headOf = (place: Place): Place =>
+  (Object.entries(families).find(([, all]) => all.includes(place))?.[0] as Place) ?? place;
+
 /** Places that show conversations. The others use the second part of the address for themselves. */
 export const hasThreads = (place: Place) =>
-  place !== "autopilot" && place !== "settings" && place !== "tasks" && !isFeaturePlace(place);
+  !["autopilot", "settings", "tasks", "cleanup"].includes(place) && !isFeaturePlace(place);
 
 /** The address bar is the only record of where you are, so Back and reload always work. */
 export function useRoute() {

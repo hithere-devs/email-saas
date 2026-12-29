@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { MailFile } from "@/lib/trpc";
 import { AttachButton, FileDrop, FileList, useAttachments } from "./attachments";
+import { Mic } from "./mic";
 
 /** Where the person writes to the agent: a line that grows, with files, sent with Enter. */
 export function SayField({
@@ -100,6 +101,7 @@ function Inner({
               }
             }}
           />
+          <Mic value={text} onChange={setText} />
           <AttachButton add={attachments.add} />
           {(text.trim() || attachments.busy) && (
             <button type="submit" className="btn btn-go" disabled={!ready}>

@@ -13,7 +13,7 @@ export default defineConfig({
     host,
     port: Number(process.env.WEB_PORT ?? 3000),
     strictPort: true,
-    proxy: { "/api": api, "/t/": api },
+    proxy: { "/api": api, "/t/": api, "/mcp": api, "/.well-known": api },
   },
   test: { environment: "jsdom" },
 });

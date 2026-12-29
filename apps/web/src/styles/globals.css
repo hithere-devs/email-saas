@@ -534,3 +534,19 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* A setting that someone searched for. */
+.found {
+  animation: found 2.4s var(--ease-out);
+}
+@keyframes found {
+  0%,
+  45% {
+    background: var(--field);
+    box-shadow: 0 0 0 0.75rem var(--field);
+  }
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 0.75rem transparent;
+  }
+}

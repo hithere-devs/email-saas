@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { plural } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc";
 import { useFeature } from "@/lib/use-features";
-import { Options, Setting, Stepper, SwitchSetting } from "../../mail/controls";
+import { MoreChoices, Options, Setting, Stepper, SwitchSetting } from "../../mail/controls";
 import { useDesk } from "../../mail/desk";
 import {
   AddressList,
@@ -127,131 +127,133 @@ export function FollowupsSettings() {
         )}
       </Group>
 
-      <Group
-        title="When it stops"
-        text="An answer or a failed delivery always ends it, even in the last second before one leaves."
-      >
-        <SwitchSetting
-          title="Also when they write in another conversation"
-          text="They answered, only not under your email."
-          on={s.stopOnOtherMail}
-          onChange={(stopOnOtherMail) => set({ stopOnOtherMail })}
-        />
-        <SwitchSetting
-          title="When I mark the conversation done"
-          text="Done means you no longer wait for it."
-          on={s.stopWhenDone}
-          onChange={(stopWhenDone) => set({ stopWhenDone })}
-        />
-        <SwitchSetting
-          title="When they click a link"
-          text="For mail where the click is what you wanted. Only known for tracked mail."
-          on={s.stopOnClick}
-          onChange={(stopOnClick) => set({ stopOnClick })}
-        />
-        <Setting
-          title="When an automatic reply comes back"
-          text="Such as an out of office message."
-          below
+      <MoreChoices>
+        <Group
+          title="When it stops"
+          text="An answer or a failed delivery always ends it, even in the last second before one leaves."
         >
-          <Options
-            label="When an automatic reply comes back"
-            options={
-              [
-                ["pause", "Wait longer"],
-                ["answer", "Stop, like an answer"],
-                ["ignore", "Go on as planned"],
-              ] as const
-            }
-            value={s.autoReply}
-            onChange={(autoReply) => set({ autoReply })}
+          <SwitchSetting
+            title="Also when they write in another conversation"
+            text="They answered, only not under your email."
+            on={s.stopOnOtherMail}
+            onChange={(stopOnOtherMail) => set({ stopOnOtherMail })}
           />
-          {s.autoReply === "pause" && (
-            <div className="mt-4">
-              <Stepper
-                label="Days to wait after an automatic reply"
-                value={s.pauseDays}
-                min={1}
-                max={30}
-                unit={["day after it", "days after it"]}
-                onChange={(pauseDays) => set({ pauseDays })}
+          <SwitchSetting
+            title="When I mark the conversation done"
+            text="Done means you no longer wait for it."
+            on={s.stopWhenDone}
+            onChange={(stopWhenDone) => set({ stopWhenDone })}
+          />
+          <SwitchSetting
+            title="When they click a link"
+            text="For mail where the click is what you wanted. Only known for tracked mail."
+            on={s.stopOnClick}
+            onChange={(stopOnClick) => set({ stopOnClick })}
+          />
+          <Setting
+            title="When an automatic reply comes back"
+            text="Such as an out of office message."
+            below
+          >
+            <Options
+              label="When an automatic reply comes back"
+              options={
+                [
+                  ["pause", "Wait longer"],
+                  ["answer", "Stop, like an answer"],
+                  ["ignore", "Go on as planned"],
+                ] as const
+              }
+              value={s.autoReply}
+              onChange={(autoReply) => set({ autoReply })}
+            />
+            {s.autoReply === "pause" && (
+              <div className="mt-4">
+                <Stepper
+                  label="Days to wait after an automatic reply"
+                  value={s.pauseDays}
+                  min={1}
+                  max={30}
+                  unit={["day after it", "days after it"]}
+                  onChange={(pauseDays) => set({ pauseDays })}
+                />
+              </div>
+            )}
+          </Setting>
+        </Group>
+
+        <Group title="When they may leave" text="In your own time zone.">
+          <Setting title="Hours" below>
+            <div className="flex flex-wrap items-center gap-2.5 text-lg">
+              From
+              <HourSelect
+                label="First hour"
+                value={s.fromHour}
+                from={0}
+                to={23}
+                onChange={(fromHour) => set({ fromHour, toHour: Math.max(s.toHour, fromHour + 1) })}
+              />
+              to
+              <HourSelect
+                label="Last hour"
+                value={s.toHour}
+                from={s.fromHour + 1}
+                to={24}
+                onChange={(toHour) => set({ toHour })}
               />
             </div>
-          )}
-        </Setting>
-      </Group>
-
-      <Group title="When they may leave" text="In your own time zone.">
-        <Setting title="Hours" below>
-          <div className="flex flex-wrap items-center gap-2.5 text-lg">
-            From
-            <HourSelect
-              label="First hour"
-              value={s.fromHour}
-              from={0}
-              to={23}
-              onChange={(fromHour) => set({ fromHour, toHour: Math.max(s.toHour, fromHour + 1) })}
+          </Setting>
+          <Setting title="Days" below>
+            <Several
+              label="Days"
+              options={weekdays}
+              value={s.weekdays}
+              atLeastOne
+              onChange={(days) => set({ weekdays: days })}
             />
-            to
-            <HourSelect
-              label="Last hour"
-              value={s.toHour}
-              from={s.fromHour + 1}
-              to={24}
-              onChange={(toHour) => set({ toHour })}
+          </Setting>
+          <Setting
+            title="Most that go out by themselves"
+            text="What is over it moves to the next day. Ones you say yes to are not counted."
+          >
+            <NumberField
+              label="Most follow-ups a day"
+              value={s.perDay}
+              min={1}
+              max={500}
+              unit="a day"
+              onChange={(perDay) => set({ perDay })}
             />
-          </div>
-        </Setting>
-        <Setting title="Days" below>
-          <Several
-            label="Days"
-            options={weekdays}
-            value={s.weekdays}
-            atLeastOne
-            onChange={(days) => set({ weekdays: days })}
-          />
-        </Setting>
-        <Setting
-          title="Most that go out by themselves"
-          text="What is over it moves to the next day. Ones you say yes to are not counted."
-        >
-          <NumberField
-            label="Most follow-ups a day"
-            value={s.perDay}
-            min={1}
-            max={500}
-            unit="a day"
-            onChange={(perDay) => set({ perDay })}
-          />
-        </Setting>
-      </Group>
+          </Setting>
+        </Group>
 
-      <Group title="After the last one">
-        <Setting title="Wait for an answer this long">
-          <Stepper
-            label="Days to wait after the last follow-up"
-            value={s.waitAfterLast}
-            min={1}
-            max={30}
-            unit={["day", "days"]}
-            onChange={(waitAfterLast) => set({ waitAfterLast })}
-          />
-        </Setting>
-        <Setting title="If there is still none" below>
-          <Options
-            label="If there is still no answer"
-            options={
-              [
-                ["leave", "Leave it where it is"],
-                ["done", "Mark it done"],
-                ["tell", "Tell me on my phone"],
-              ] as const
-            }
-            value={s.afterLast}
-            onChange={(afterLast) => set({ afterLast })}
-          />
-        </Setting>
-      </Group>
+        <Group title="After the last one">
+          <Setting title="Wait for an answer this long">
+            <Stepper
+              label="Days to wait after the last follow-up"
+              value={s.waitAfterLast}
+              min={1}
+              max={30}
+              unit={["day", "days"]}
+              onChange={(waitAfterLast) => set({ waitAfterLast })}
+            />
+          </Setting>
+          <Setting title="If there is still none" below>
+            <Options
+              label="If there is still no answer"
+              options={
+                [
+                  ["leave", "Leave it where it is"],
+                  ["done", "Mark it done"],
+                  ["tell", "Tell me on my phone"],
+                ] as const
+              }
+              value={s.afterLast}
+              onChange={(afterLast) => set({ afterLast })}
+            />
+          </Setting>
+        </Group>
+      </MoreChoices>
     </>
   );
 }

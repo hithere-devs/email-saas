@@ -16,6 +16,9 @@ const start: Preferences = {
   sendFromHour: 9,
   sendToHour: 18,
   sendWeekends: false,
+  agentChecks: true,
+  agentTokens: 2_000_000,
+  learnEdits: true,
 };
 
 export function usePreferences() {

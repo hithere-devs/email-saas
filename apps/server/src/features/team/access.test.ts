@@ -477,6 +477,7 @@ const personal = [
   "screener.forget",
   "away.status",
   "apps.overview",
+  "apps.asking",
   "apps.disconnect",
 ];
 

@@ -7,7 +7,15 @@ import { recently } from "@/lib/format";
 import { type Features, type MailboxColor, useTRPC } from "@/lib/trpc";
 import { useFeature } from "@/lib/use-features";
 import { usePreferences } from "@/lib/use-preferences";
-import { Editable, Options, Setting, Stepper, Switch, SwitchSetting } from "../../mail/controls";
+import {
+  Editable,
+  MoreChoices,
+  Options,
+  Setting,
+  Stepper,
+  Switch,
+  SwitchSetting,
+} from "../../mail/controls";
 import { Pick } from "./bits";
 import { AddCalendar, ConnectGoogle } from "./connect";
 import { useCalendars, useRefreshCalendar, useSources } from "./hooks";
@@ -29,13 +37,15 @@ export function CalendarSettings() {
   return (
     <>
       <Calendars on={feature.on} />
-      <View settings={settings} set={set} />
-      <NewEvents settings={settings} set={set} />
       <Free settings={settings} set={set} />
-      <Offers settings={settings} set={set} />
-      <Invites settings={settings} set={set} />
       <Told settings={settings} set={set} />
-      <Checking settings={settings} set={set} />
+      <MoreChoices>
+        <View settings={settings} set={set} />
+        <NewEvents settings={settings} set={set} />
+        <Offers settings={settings} set={set} />
+        <Invites settings={settings} set={set} />
+        <Checking settings={settings} set={set} />
+      </MoreChoices>
     </>
   );
 }

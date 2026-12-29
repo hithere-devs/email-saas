@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { repeats } from "@/lib/agent";
 import { planTime } from "@/lib/format";
 import type { Repeat } from "@/lib/trpc";
+import { useFeature } from "@/lib/use-features";
 import { usePreferences } from "@/lib/use-preferences";
 import { useTaskActions } from "@/lib/use-tasks";
+import { noteSpoken } from "@/lib/voice";
 import { AttachButton, FileDrop, FileList, useAttachments } from "./attachments";
 import { Options } from "./controls";
 import { useDesk } from "./desk";
 import { MailboxSelect } from "./mailbox";
+import { Mic } from "./mic";
 import { LaterMenu } from "./send-button";
 
 const again: readonly (readonly [Repeat | "once", string])[] = [
@@ -45,6 +48,8 @@ export function TellForm({
   const [picking, setPicking] = useState(false);
   const attachments = useAttachments([]);
   const field = useRef<HTMLTextAreaElement>(null);
+  const voice = useFeature("voice").feature?.settings;
+  const spoken = useRef(false);
   const add = useRef(attachments.add);
   add.current = attachments.add;
   useEffect(() => {
@@ -66,14 +71,17 @@ export function TellForm({
       </p>
     );
   const ready = text.trim().length > 0 && !attachments.busy && !start.isPending;
-  const submit = () => {
-    if (!ready) return;
-    start.mutate({
-      text: text.trim(),
-      fileIds: attachments.files.map((file) => file.id),
-      ...(mailboxId && { mailboxId }),
-      ...(startAt && { startAt, ...(repeat !== "once" && { repeat }) }),
-    });
+  const submit = (said = text) => {
+    if (!said.trim() || attachments.busy || start.isPending) return;
+    start.mutate(
+      {
+        text: said.trim(),
+        fileIds: attachments.files.map((file) => file.id),
+        ...(mailboxId && { mailboxId }),
+        ...(startAt && { startAt, ...(repeat !== "once" && { repeat }) }),
+      },
+      { onSuccess: ({ id }) => spoken.current && noteSpoken(id) },
+    );
   };
   return (
     <form
@@ -107,6 +115,14 @@ export function TellForm({
             <div className="min-w-0 flex-1 pb-1 [&>div]:mt-1">
               <FileList attachments={attachments} />
             </div>
+            <Mic
+              value={text}
+              onChange={setText}
+              onDone={(said) => {
+                spoken.current = true;
+                if (voice?.startAtOnce) submit(said);
+              }}
+            />
             <AttachButton add={attachments.add} />
           </div>
         </div>

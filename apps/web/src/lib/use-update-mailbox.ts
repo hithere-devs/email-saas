@@ -14,7 +14,7 @@ export type MailboxPatch = Partial<
     | "style"
     | "about"
     | "signature"
-  >
+  > & { importDays: 0 | 90 | 365 | 1095 }
 >;
 
 /** Changes one mailbox, or several to the same thing. The screen changes at once. */

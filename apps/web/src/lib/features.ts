@@ -1,11 +1,16 @@
 import {
+  AirplaneTakeoff,
   ArrowBendUpRight,
   CalendarBlank,
   DeviceMobile,
   FileText,
+  Handshake,
   Heartbeat,
   type Icon,
+  Microphone,
   Plugs,
+  PlugsConnected,
+  UserPlus,
   UsersFour,
   UsersThree,
 } from "@phosphor-icons/react";
@@ -77,6 +82,41 @@ export const featureList: FeatureInfo[] = [
     line: "Work on one mailbox with other people: who answers what, and notes between you.",
     icon: UsersFour,
     place: true,
+  },
+  {
+    id: "promises",
+    name: "Promises",
+    line: "What you said you would do and what others owe you, found in your mail.",
+    icon: Handshake,
+    place: true,
+  },
+  {
+    id: "screener",
+    name: "Who gets in",
+    line: "People who write for the first time wait until you let them in, once.",
+    icon: UserPlus,
+    place: true,
+  },
+  {
+    id: "away",
+    name: "Vacation reply",
+    line: "Tells people that you are away, once each, and stops on the day you choose.",
+    icon: AirplaneTakeoff,
+    place: false,
+  },
+  {
+    id: "voice",
+    name: "Voice",
+    line: "Speak instead of typing, and hear the answers of the agent.",
+    icon: Microphone,
+    place: false,
+  },
+  {
+    id: "apps",
+    name: "Claude, ChatGPT and others",
+    line: "Lets other apps look at your mail and write drafts, after you say yes.",
+    icon: PlugsConnected,
+    place: false,
   },
 ];
 export const featureInfo = (id: FeatureName) => featureList.find((f) => f.id === id) as FeatureInfo;

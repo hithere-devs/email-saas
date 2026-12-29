@@ -13,7 +13,25 @@ export type Filed = { id: string; subject: string; from: string };
 
 /** What a waiting call asks for, in a shape the page can trust. */
 export type Approval =
-  | { kind: "send"; emails: Email[]; twice: string[]; never: string[]; strangers: string[] }
+  | {
+      kind: "send";
+      emails: Email[];
+      twice: string[];
+      never: string[];
+      strangers: string[];
+      /** What a second reader found, by email. */
+      checked: { id: string; unread: boolean; findings: { quote: string; why: string }[] }[];
+    }
+  | {
+      kind: "agree";
+      summary: string;
+      steps: string[];
+      send: number;
+      people: { address: string; name: string; known: boolean }[];
+      trash: number;
+    }
+  | { kind: "go_on"; used: string }
+  | { kind: "when"; task: string; from: string; words: string; condition: string }
   | { kind: "mail"; trash: boolean; mail: Filed[] }
   | {
       kind: "rule";
@@ -80,6 +98,41 @@ export function approvalOf(call: Pick<Call, "tool" | "preview">): Approval {
         twice: texts(p.twice),
         never: texts(p.never),
         strangers: texts(p.strangers).map((a) => a.toLowerCase()),
+        checked: list(p.checked).map((c) => {
+          const { id, unread, findings } = record(c);
+          return {
+            id: text(id),
+            unread: unread === true,
+            findings: list(findings).map((f) => {
+              const { quote, why } = record(f);
+              return { quote: text(quote), why: text(why) };
+            }),
+          };
+        }),
+      };
+    case "agree_plan":
+      return {
+        kind: "agree",
+        summary: text(p.summary),
+        steps: texts(p.steps),
+        send: Number(p.send) || 0,
+        people: list(p.people).flatMap((person) => {
+          const { address, name, known } = record(person);
+          return address
+            ? [{ address: text(address), name: text(name), known: known === true }]
+            : [];
+        }),
+        trash: Number(p.trash) || 0,
+      };
+    case "go_on":
+      return { kind: "go_on", used: text(p.used) };
+    case "start_when":
+      return {
+        kind: "when",
+        task: text(p.task),
+        from: text(p.from),
+        words: text(p.words),
+        condition: text(p.condition),
       };
     case "trash_mail":
     case "file_mail":
@@ -190,7 +243,7 @@ export function blocksOf(events: TaskEvent[]) {
     }
     const { call } = event;
     // The plan is on the page itself.
-    if (!call || call.tool === "plan") continue;
+    if (!call || call.tool === "plan" || call.tool === "get_tools") continue;
     if (call.state === "waiting") blocks.push({ kind: "asking", id: event.id, call });
     else if (call.preview || call.tool === "ask_person")
       blocks.push({ kind: "decided", id: event.id, call });
@@ -241,6 +294,13 @@ const did: Record<string, (calls: Call[]) => string> = {
   make_rule: (c) => `made ${plural(c.length, "rule")}`,
   remember: () => "remembered something",
   plan_task: () => "planned something for later",
+  start_when: () => "set up something for certain mail",
+  decide_sender: () => "decided who gets in",
+  leave_newsletters: () => "looked through newsletters",
+  check_sent: () => "checked sent mail",
+  change_drafts: (c) => `corrected ${counted(c, "draft")}`,
+  list_promises: () => "looked through promises",
+  list_new_senders: () => "looked at new senders",
 };
 
 /** "Searched mail 3 times, read 5 conversations and wrote 2 drafts" */

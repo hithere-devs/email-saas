@@ -14,8 +14,6 @@ export type View =
   /** `edit` is a letter that something else will send, so it can only be changed here. */
   | { kind: "write"; draft: Draft; edit?: boolean }
   | { kind: "aside" }
-  /** Everything that has no place in the bar of a phone. */
-  | { kind: "more" }
   | { kind: "shortcuts" };
 
 export type How = "answered" | "nudged" | "done" | "snoozed" | "kept";
@@ -33,6 +31,8 @@ export type QuickAnswer = {
   nudge?: boolean;
   /** What happens when nobody answers. Left out, the settings decide. */
   followUp?: FollowUpChoice | null;
+  /** What the AI had written, when the person started from that. */
+  written?: string;
 };
 
 export type Desk = {

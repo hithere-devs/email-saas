@@ -109,7 +109,7 @@ export function Skim({
               for (const { id } of mine) await client.undoActivity.mutate({ id });
               for (const row of same) unhandle(row.id);
             } catch {
-              toast("That was not fully undone. Check the rules in Autopilot.");
+              toast("That was not fully undone. Check your rules on the Agent page.");
             }
             refresh();
           },

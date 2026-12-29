@@ -184,3 +184,35 @@ it("tells what was said on the way from the answer", () => {
   ]);
   expect(blocks.map((_, i) => isRemark(blocks, i))).toEqual([true, false, false, false, false]);
 });
+
+describe("newer questions", () => {
+  it("shows a whole plan with who is new, and survives a broken one", () => {
+    const people = [
+      { address: "a@x.example", name: "A", known: true },
+      { address: "b@x.example", name: "" },
+      {},
+    ];
+    const preview = { summary: "Invite", steps: ["Write"], send: 2, people, trash: 0 };
+    expect(approvalOf({ tool: "agree_plan", preview })).toEqual({
+      kind: "agree",
+      summary: "Invite",
+      steps: ["Write"],
+      send: 2,
+      trash: 0,
+      people: [
+        { address: "a@x.example", name: "A", known: true },
+        { address: "b@x.example", name: "", known: false },
+      ],
+    });
+    expect(approvalOf({ tool: "agree_plan", preview: null })).toMatchObject({
+      send: 0,
+      people: [],
+    });
+  });
+
+  it("brings along what the second reader found", () => {
+    const checked = [{ id: "1", unread: false, findings: [{ quote: "free", why: "Made up." }] }];
+    expect(approvalOf({ tool: "send_drafts", preview: { checked } })).toMatchObject({ checked });
+    expect(approvalOf({ tool: "send_drafts", preview: {} })).toMatchObject({ checked: [] });
+  });
+});

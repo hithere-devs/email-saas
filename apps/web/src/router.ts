@@ -5,6 +5,7 @@ import {
   lazyRouteComponent,
   redirect,
 } from "@tanstack/react-router";
+import { afterSignIn, keepAppRequest } from "@/lib/app-request";
 import { authClient } from "@/lib/auth-client";
 import { keepsMail, lastUser, rememberUser } from "@/lib/keep-mail";
 import { NotFound, PageError, Root } from "@/pages/root";
@@ -30,7 +31,11 @@ const signIn = createRoute({
   getParentRoute: () => root,
   path: "/sign-in",
   beforeLoad: async () => {
-    if (await session()) throw redirect({ to: "/mail/$place", params: { place: "today" } });
+    keepAppRequest();
+    if (!(await session())) return;
+    const next = afterSignIn("");
+    if (next) return void window.location.replace(next);
+    throw redirect({ to: "/mail/$place", params: { place: "today" } });
   },
   component: lazyRouteComponent(() => import("@/pages/sign-in"), "SignIn"),
 });
@@ -42,6 +47,16 @@ const connect = createRoute({
     if (!(await session())) throw redirect({ to: "/sign-in" });
   },
   component: lazyRouteComponent(() => import("@/pages/connect"), "Connect"),
+});
+
+/** Another app, such as Claude, asks to use someone's mail. */
+const allow = createRoute({
+  getParentRoute: () => root,
+  path: "/allow",
+  beforeLoad: async () => {
+    if (!(await session())) throw redirect({ to: "/sign-in" });
+  },
+  component: lazyRouteComponent(() => import("@/pages/allow"), "Allow"),
 });
 
 /** Where the link of an invitation to a shared mailbox leads. Its key comes after a #. */
@@ -93,6 +108,7 @@ export const router = createRouter({
     home,
     signIn,
     connect,
+    allow,
     join,
     mail.addChildren([mailIndex, mailPlace, mailThread]),
   ]),

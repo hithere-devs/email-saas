@@ -40,4 +40,7 @@ export type Task = Outputs["task"];
 export type TaskEvent = Task["events"][number];
 export type Call = NonNullable<TaskEvent["call"]>;
 export type Known = Outputs["agentKnows"];
+export type PromiseRow = Outputs["promises"]["list"][number];
+export type NewSender = Outputs["screener"]["waiting"][number];
+export type Trigger = Outputs["triggers"][number];
 export type Repeat = NonNullable<TaskRow["repeat"]>;

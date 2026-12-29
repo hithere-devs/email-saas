@@ -19,6 +19,7 @@ import { AttachButton, FileDrop, FileList, useAttachments } from "./attachments"
 import { useDesk } from "./desk";
 import { MailboxSelect } from "./mailbox";
 import { PeopleField } from "./people-field";
+import { SavedTextMenu } from "./saved-texts";
 import { SendButton } from "./send-button";
 
 export type Draft = {
@@ -32,6 +33,8 @@ export type Draft = {
   html: string;
   track: boolean;
   files: MailFile[];
+  /** What the AI wrote, so it can learn from what is changed. */
+  written?: string | null;
 };
 
 type Saving = "idle" | "saving" | "saved" | "failed";
@@ -91,8 +94,12 @@ export function Composer({
     const run = queue.current
       .catch(() => {})
       .then(() => {
-        const { files, ...letter } = latest.current;
-        return client.saveDraft.mutate({ ...letter, fileIds: files.map((file) => file.id) });
+        const { files, written, ...letter } = latest.current;
+        return client.saveDraft.mutate({
+          ...letter,
+          ...(written && { written }),
+          fileIds: files.map((file) => file.id),
+        });
       });
     queue.current = run;
     return run;
@@ -348,6 +355,23 @@ export function Composer({
             threadId={initial.threadId}
             draftId={initial.id}
             onInsert={(text) => editor?.chain().focus().insertContent(textToHtml(text)).run()}
+          />
+          <SavedTextMenu
+            to={draft.to[0]}
+            me={boxOf(draft.mailboxId).name}
+            current={
+              isUnwritten(draft.html, boxOf(draft.mailboxId).signature)
+                ? null
+                : {
+                    html: swapSignature(draft.html, boxOf(draft.mailboxId).signature, ""),
+                    subject: isReply ? "" : draft.subject,
+                  }
+            }
+            onInsert={({ html, subject }) => {
+              if (subject && !isReply && !latest.current.subject.trim()) change({ subject });
+              editor?.chain().focus().insertContent(html).run();
+              if (editor) selectGap(editor);
+            }}
           />
           <FormatButton
             label="Bold"

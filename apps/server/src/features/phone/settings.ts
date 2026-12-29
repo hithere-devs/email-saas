@@ -5,9 +5,10 @@ const hour = z.number().int().min(0).max(23);
 export const swipes = ["done", "snooze", "trash", "star", "unread", "off"] as const;
 /** What can have the free place in the bar at the bottom. */
 export const barPlaces = [
-  "tasks",
+  "auto",
   "calendar",
   "followups",
+  "promises",
   "people",
   "team",
   "sent",
@@ -51,6 +52,6 @@ export const phoneSettings = z.object({
 
   swipeRight: z.enum(swipes).default("done"),
   swipeLeft: z.enum(swipes).default("snooze"),
-  barPlace: z.enum(barPlaces).default("tasks"),
+  barPlace: z.enum(barPlaces).default("auto"),
 });
 export type PhoneSettings = z.infer<typeof phoneSettings>;

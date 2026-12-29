@@ -11,8 +11,8 @@ export function FeaturesOverview() {
   const update = useUpdateFeature();
   return (
     <>
-      <Title text="Turn on what you want to use. Everything here starts off, and does nothing until you say so.">
-        Features
+      <Title text="Turn on what you want. Everything here starts off, and does nothing until you say so.">
+        What you use
       </Title>
       <ul className="border-t">
         {featureList.map(({ id, name, line, icon: FeatureIcon }) => (

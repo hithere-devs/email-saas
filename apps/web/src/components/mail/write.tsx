@@ -5,6 +5,7 @@ import { withSignature } from "@/lib/signature";
 import { useTRPC } from "@/lib/trpc";
 import { Composer, type Draft } from "./composer";
 import { useDesk } from "./desk";
+import { Mic } from "./mic";
 
 /** A new message. Describe it in a line, or write it yourself. Also for changing one of a task. */
 export function Write({ draft: initial, edit }: { draft: Draft; edit?: boolean }) {
@@ -24,6 +25,7 @@ export function Write({ draft: initial, edit }: { draft: Draft; edit?: boolean }
           to,
           subject,
           html: withSignature(textToHtml(text), boxOf(sender).signature),
+          written: text,
         });
       },
     }),
@@ -66,6 +68,7 @@ export function Write({ draft: initial, edit }: { draft: Draft; edit?: boolean }
                 close();
               }}
             />
+            <Mic value={line} onChange={setLine} />
             <button
               type="submit"
               className="btn btn-go"

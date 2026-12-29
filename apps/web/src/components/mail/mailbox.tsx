@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { go } from "@/lib/routes";
 import { may, type Right } from "@/lib/team";
 import type { Mailbox } from "@/lib/trpc";
+import { useIsOn } from "@/lib/use-features";
 import { useKeys } from "@/lib/use-keys";
 import { useDesk } from "./desk";
 
@@ -31,7 +32,8 @@ export function Switcher() {
   const { boxes, only, pickMailbox } = useDesk();
   const [open, setOpen] = useState(false);
   const first = useRef<HTMLElement>(null);
-  const many = boxes.length > 1;
+  const team = useIsOn("team");
+  const many = boxes.length > 1 || team;
   useKeys({ m: many && (() => setOpen(true)) });
   useEffect(() => {
     if (!open) return;
@@ -113,6 +115,11 @@ export function Switcher() {
               );
             })}
             <Menu.Separator className="my-1 border-t" />
+            {team && (
+              <Menu.Item className="popup-item" onClick={() => go("team")}>
+                Work in shared mailboxes
+              </Menu.Item>
+            )}
             <Menu.Item className="popup-item" onClick={() => go("settings", "mailboxes")}>
               Add or change mailboxes
             </Menu.Item>

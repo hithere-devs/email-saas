@@ -26,6 +26,7 @@ import { AsideButton, Notices } from "./notices";
 import { WithRail } from "./rail";
 import { Skim } from "./skim";
 import { SnoozeMenu } from "./snooze-menu";
+import { TodayNotes } from "./today-notes";
 
 /** Kept while people look at something else and come back, for each mailbox and for all together. */
 let startedAt: number | null = null;
@@ -132,6 +133,7 @@ export function Today() {
   const top = (
     <>
       <NextEvent />
+      <TodayNotes />
       <Notices />
       {progress}
     </>
@@ -490,6 +492,7 @@ function Clear({
         )}
       </div>
       <div className="mt-10 max-w-[46rem]">
+        <TodayNotes />
         <Notices />
       </div>
       <Side>

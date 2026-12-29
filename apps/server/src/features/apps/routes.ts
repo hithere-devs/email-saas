@@ -49,6 +49,16 @@ export const appsRoutes = {
     };
   }),
 
+  /** Who asks, for the page where someone says yes or no. */
+  asking: userProcedure.input(z.object({ clientId: z.string() })).query(async ({ ctx, input }) => {
+    const [found] = await ctx.db
+      .select({ name: oauthClient.name, uri: oauthClient.uri })
+      .from(oauthClient)
+      .where(eq(oauthClient.clientId, input.clientId));
+    const from = URL.canParse(input.clientId) ? new URL(input.clientId).host : null;
+    return { name: found?.name ?? null, uri: found?.uri ?? null, host: from };
+  }),
+
   /** Ends the access of one app at once. */
   disconnect: userProcedure
     .input(z.object({ clientId: z.string() }))

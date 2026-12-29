@@ -291,7 +291,12 @@ function Review({
                     Leaves {planTime(email.sendAt).replace(/^To/, "to")}
                   </p>
                 )}
-                <EmailSheet email={email} known={draft} strangers={strangers} />
+                <EmailSheet
+                  email={email}
+                  known={draft}
+                  strangers={strangers}
+                  findings={sending.findingsOf(email)}
+                />
               </div>
             )}
           </div>

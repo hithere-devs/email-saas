@@ -1,14 +1,16 @@
-import { ArrowLeft, CaretRight, Plus } from "@phosphor-icons/react";
+import { ArrowLeft, CaretRight, MagnifyingGlass, Plus } from "@phosphor-icons/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
-import { featureList } from "@/lib/features";
+import { type FeatureName, featureInfo } from "@/lib/features";
+import { findSettings, showSetting } from "@/lib/find-setting";
 import { recently } from "@/lib/format";
 import { forgetMail } from "@/lib/keep-mail";
 import { serviceName, useIsPaused } from "@/lib/mail-service";
 import { stopPush } from "@/lib/phone";
 import { go } from "@/lib/routes";
+import settings from "@/lib/settings-index.json";
 import { may } from "@/lib/team";
 import { type Mailbox, useTRPC } from "@/lib/trpc";
 import { useFeatures } from "@/lib/use-features";
@@ -24,6 +26,7 @@ import { Options, Setting, SwitchSetting } from "./controls";
 import { Side, useDesk } from "./desk";
 import { Dot, MailboxSelect, Tag } from "./mailbox";
 import { MailboxPage, SharedSettings } from "./mailbox-settings";
+import { SavedTextsPage } from "./saved-texts";
 
 const themes = [
   ["system", "Match my device"],
@@ -48,40 +51,69 @@ export async function signOut() {
   window.location.assign("/");
 }
 
-const pages = [
-  { id: "general", name: "General" },
-  { id: "sending", name: "Sending" },
-  { id: "mailboxes", name: "Mailboxes" },
-  { id: "features", name: "Features" },
-  { id: "agent", name: "Agent and AI" },
-] as const;
-const agentPages = [
-  { id: "memory", name: "Memory and skills" },
-  { id: "tools", name: "Tools and services" },
-] as const;
+type Page = { id: string; name: string; feature?: FeatureName; box?: Mailbox };
+const part = (id: FeatureName): Page => ({ id, name: featureInfo(id).name, feature: id });
+
+/** Five groups. Only the pages of the one that is open are on the screen. */
+function useGroups(): { id: string; name: string; pages: Page[] }[] {
+  const { boxes } = useDesk();
+  return [
+    {
+      id: "general",
+      name: "The app",
+      pages: [{ id: "general", name: "General" }, part("phone"), part("voice")],
+    },
+    {
+      id: "sending",
+      name: "Writing and sending",
+      pages: [
+        { id: "sending", name: "Sending" },
+        { id: "texts", name: "Saved texts" },
+        part("away"),
+        part("followups"),
+        part("health"),
+      ],
+    },
+    {
+      id: "mailboxes",
+      name: "Mailboxes",
+      pages: [
+        { id: "mailboxes", name: "All mailboxes" },
+        ...boxes.map((box) => ({ id: box.id, name: box.label, box })),
+        part("screener"),
+        part("services"),
+        part("team"),
+      ],
+    },
+    {
+      id: "agent",
+      name: "Agent and AI",
+      pages: [
+        { id: "agent", name: "What it may do" },
+        { id: "memory", name: "Memory and skills" },
+        { id: "tools", name: "Tools and services" },
+        part("promises"),
+        part("documents"),
+        part("apps"),
+      ],
+    },
+    {
+      id: "features",
+      name: "What you use",
+      pages: [{ id: "features", name: "Turn things on or off" }, part("calendar"), part("people")],
+    },
+  ];
+}
 
 /** The pages are on their side. Choosing one is on yours, and the choice opens towards the page. */
 export function Settings({ section }: { section: string | null }) {
-  const { boxes, view } = useDesk();
-  const box = boxes.find((b) => b.id === section);
-  const page = box
-    ? box.id
-    : ([...pages, ...agentPages, ...featureList].find((p) => p.id === section)?.id ?? "general");
-  const order = pages.flatMap((p) => [
-    p.id,
-    ...(p.id === "mailboxes"
-      ? boxes
-      : p.id === "features"
-        ? featureList
-        : p.id === "agent"
-          ? agentPages
-          : []
-    ).map((part) => part.id),
-  ]);
-  const feature = featureList.find((f) => f.id === page);
+  const { view } = useDesk();
+  const groups = useGroups();
+  const all = groups.flatMap((group) => group.pages);
+  const { id: page, box, feature } = all.find((p) => p.id === section) ?? (all[0] as Page);
   const step = (by: 1 | -1) => {
-    const next = order[order.indexOf(page) + by];
-    if (next) go("settings", next, { replace: true });
+    const next = all[all.findIndex((p) => p.id === page) + by];
+    if (next) go("settings", next.id, { replace: true });
   };
   useKeys(
     view.kind === "context"
@@ -97,7 +129,7 @@ export function Settings({ section }: { section: string | null }) {
   return (
     <div key={page} className="h-full overflow-y-auto">
       {!section && (
-        <div className="pt-6 pr-5 wide:hidden">
+        <div className="pt-6 pr-5 pb-10 wide:hidden">
           <h1 className="flare mb-4 px-5 text-3xl">Settings</h1>
           <Nav page={null} />
         </div>
@@ -113,11 +145,13 @@ export function Settings({ section }: { section: string | null }) {
         {box ? (
           <MailboxPage box={box} />
         ) : feature ? (
-          <FeatureSettingsPage name={feature.id} />
+          <FeatureSettingsPage name={feature} />
         ) : page === "features" ? (
           <FeaturesOverview />
         ) : page === "sending" ? (
           <Sending />
+        ) : page === "texts" ? (
+          <SavedTextsPage />
         ) : page === "mailboxes" ? (
           <Mailboxes />
         ) : page === "agent" ? (
@@ -147,99 +181,132 @@ export function Settings({ section }: { section: string | null }) {
 }
 
 function Nav({ page }: { page: string | null }) {
-  const { boxes } = useDesk();
   const features = useFeatures();
-  const row = (id: string) =>
+  const groups = useGroups();
+  const [text, setText] = useState("");
+  // On a phone nothing is open at first, and one group opens at a time.
+  const [picked, setPicked] = useState<string | null>(null);
+  const here = groups.find((group) => group.pages.some((p) => p.id === page))?.id ?? picked;
+  const row = (on: boolean) =>
     clsx(
-      "flex min-h-10 w-full items-center gap-2.5 rounded-r-lg pr-3 pl-5 text-left text-lg wide:pl-10",
-      id === page ? "page font-semibold" : "hover:bg-hover",
+      "flex min-h-10 w-full items-center gap-2.5 rounded-r-lg pr-3 pl-5 text-left wide:pl-10",
+      on ? "page font-semibold" : "hover:bg-hover",
     );
   return (
     <nav aria-label="Settings">
-      <ul>
-        {pages.map((p) => (
-          <li key={p.id}>
-            <button
-              type="button"
-              aria-current={p.id === page ? "page" : undefined}
-              className={row(p.id)}
-              onClick={() => go("settings", p.id)}
-            >
-              {p.name}
-              <CaretRight size={13} className="ml-auto text-soft wide:hidden" aria-hidden="true" />
-            </button>
-            {p.id === "mailboxes" && (
-              <ul className="mb-1">
-                {boxes.map((box) => (
-                  <li key={box.id}>
-                    <button
-                      type="button"
-                      aria-current={box.id === page ? "page" : undefined}
-                      className={clsx(row(box.id), "pl-10! text-base! wide:pl-16!")}
-                      onClick={() => go("settings", box.id)}
-                    >
-                      <Dot box={box} />
-                      <span className="min-w-0 truncate">{box.label}</span>
-                      {(box.syncState === "reconnect" || box.failing) && (
-                        <span className="text-sm font-semibold text-ember">Needs a look</span>
-                      )}
-                      <CaretRight
-                        size={13}
-                        className="ml-auto text-soft wide:hidden"
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {p.id === "features" && (
-              <ul className="mb-1">
-                {featureList.map((part) => (
-                  <li key={part.id}>
-                    <button
-                      type="button"
-                      aria-current={part.id === page ? "page" : undefined}
-                      className={clsx(row(part.id), "pl-10! text-base! wide:pl-16!")}
-                      onClick={() => go("settings", part.id)}
-                    >
-                      {part.name}
-                      {features?.[part.id].on && <span className="text-sm text-soft">On</span>}
-                      <CaretRight
-                        size={13}
-                        className="ml-auto text-soft wide:hidden"
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {p.id === "agent" && (
-              <ul className="mb-1">
-                {agentPages.map((part) => (
-                  <li key={part.id}>
-                    <button
-                      type="button"
-                      aria-current={part.id === page ? "page" : undefined}
-                      className={clsx(row(part.id), "pl-10! text-base! wide:pl-16!")}
-                      onClick={() => go("settings", part.id)}
-                    >
-                      {part.name}
-                      <CaretRight
-                        size={13}
-                        className="ml-auto text-soft wide:hidden"
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
+      <div className="mr-1 mb-3 ml-5 flex h-10 items-center gap-2 rounded-md border border-soft px-3 focus-within:outline-2 focus-within:outline-ink wide:ml-10">
+        <MagnifyingGlass size={15} className="shrink-0 text-soft" aria-hidden="true" />
+        <input
+          type="search"
+          aria-label="Find a setting"
+          placeholder="Find a setting"
+          className="min-w-0 flex-1 bg-transparent outline-none"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.stopPropagation();
+            setText("");
+            event.currentTarget.blur();
+          }}
+        />
+      </div>
+      {text.trim() ? (
+        <Found text={text} groups={groups} />
+      ) : (
+        <ul>
+          {groups.map((group) => (
+            <li key={group.id}>
+              <button
+                type="button"
+                aria-expanded={group.id === here}
+                className={clsx(row(false), "text-lg", group.id === here && "font-semibold")}
+                onClick={() =>
+                  page === null
+                    ? setPicked(group.id === here ? null : group.id)
+                    : go("settings", group.pages[0]?.id)
+                }
+              >
+                {group.name}
+                <CaretRight
+                  size={13}
+                  className={clsx(
+                    "ml-auto text-soft transition-transform",
+                    group.id === here && "rotate-90",
+                  )}
+                  aria-hidden="true"
+                />
+              </button>
+              {group.id === here && (
+                <ul className="mb-2">
+                  {group.pages.map(({ id, name, box, feature }) => (
+                    <li key={id}>
+                      <button
+                        type="button"
+                        aria-current={id === page ? "page" : undefined}
+                        className={clsx(row(id === page), "pl-9! wide:pl-14!")}
+                        onClick={() => go("settings", id)}
+                      >
+                        {box && <Dot box={box} />}
+                        <span className="min-w-0 truncate">{name}</span>
+                        {box && (box.syncState === "reconnect" || box.failing) && (
+                          <span className="text-sm font-semibold text-ember">Needs a look</span>
+                        )}
+                        {feature && features?.[feature].on && (
+                          <span className="ml-auto text-sm font-normal text-soft">On</span>
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </nav>
+  );
+}
+
+function Found({ text, groups }: { text: string; groups: ReturnType<typeof useGroups> }) {
+  const pages = groups.flatMap((group) => group.pages);
+  const boxPage = pages.find((p) => p.box)?.id;
+  const words = text.trim().toLowerCase();
+  const whole = pages.filter((p) => !p.box && p.name.toLowerCase().includes(words)).slice(0, 4);
+  const found = findSettings(settings, text);
+  const line = (key: string, name: string, where: string, run: () => void) => (
+    <li key={key}>
+      <button
+        type="button"
+        className="grid w-full rounded-r-lg py-1.5 pr-3 pl-5 text-left hover:bg-hover wide:pl-10"
+        onClick={run}
+      >
+        <span className="font-semibold">{name}</span>
+        <span className="truncate text-sm text-soft">{where}</span>
+      </button>
+    </li>
+  );
+  return (
+    <ul>
+      {whole.map((p) =>
+        line(`page ${p.id}`, p.name, groups.find((g) => g.pages.includes(p))?.name ?? "", () =>
+          go("settings", p.id),
+        ),
+      )}
+      {found.map((s) =>
+        line(
+          `${s.page} ${s.title}`,
+          s.title,
+          s.page ? (pages.find((p) => p.id === s.page)?.name ?? "") : "On the page of each mailbox",
+          () => showSetting({ title: s.title, page: s.page || (boxPage ?? "mailboxes") }),
+        ),
+      )}
+      {!whole.length && !found.length && (
+        <li className="px-5 py-2 text-soft wide:px-10">
+          No setting has these words. Try another one, like "signature".
+        </li>
+      )}
+    </ul>
   );
 }
 

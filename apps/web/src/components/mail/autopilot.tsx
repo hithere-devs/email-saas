@@ -9,6 +9,7 @@ import { Switch } from "./controls";
 import { Side, useDesk } from "./desk";
 import { MailboxSelect, MailboxTag, Tag } from "./mailbox";
 import { RuleMatches } from "./rule-matches";
+import { Triggers } from "./triggers";
 
 export function Autopilot({ onOpenThread }: { onOpenThread: (id: string) => void }) {
   const trpc = useTRPC();
@@ -100,6 +101,7 @@ function Loaded({ data, onOpenThread }: { data: Data; onOpenThread: (id: string)
         </ul>
 
         <Rules data={data} />
+        <Triggers />
 
         <div className="-mx-4 mt-10 border-t wide:hidden">
           <Activity data={data} onOpenThread={onOpenThread} />

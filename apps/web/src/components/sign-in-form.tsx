@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
+import { afterSignIn } from "@/lib/app-request";
 import { authClient } from "@/lib/auth-client";
 
 /** `canJoin` is false on a private server, where nobody new can make an account. */
@@ -13,7 +14,7 @@ export function SignInForm({ canJoin }: { canJoin: boolean }) {
         ? await authClient.signUp.email({ email, password, name: String(form.get("name")) })
         : await authClient.signIn.email({ email, password });
       if (error) throw new Error(error.message ?? "That did not work. Try again.");
-      window.location.assign("/mail");
+      window.location.assign(afterSignIn("/mail"));
     },
   });
   return (

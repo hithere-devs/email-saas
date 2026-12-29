@@ -1,14 +1,18 @@
 import { MagnifyingGlass } from "@phosphor-icons/react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { Command } from "cmdk";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { personName, shortTime } from "@/lib/format";
+import { isReal, serviceName } from "@/lib/mail-service";
 import { useTRPC } from "@/lib/trpc";
+import { useFeature } from "@/lib/use-features";
 import type { useTasksForYou } from "@/lib/use-tasks";
 import { FileHits } from "../features/documents/file-hits";
 import { AttachButton, FileDrop } from "./attachments";
 import { useDesk } from "./desk";
 import { MailboxTag } from "./mailbox";
+import { Mic } from "./mic";
 import { Pulse } from "./task";
 
 export type Action = { name: string; keys?: string; run: () => void };
@@ -38,7 +42,7 @@ export function Search({
   actions: Action[];
   forYou: ForYou;
   onOpenThread: (id: string) => void;
-  onTell: (text: string) => void;
+  onTell: (text: string, spoken?: boolean) => void;
   children: React.ReactNode;
 }) {
   const trpc = useTRPC();
@@ -46,6 +50,7 @@ export function Search({
   const active = view.kind === "search";
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
+  const voice = useFeature("voice").feature?.settings;
   const term = text.trim();
   const settled = useSettled(term, 140);
   const search = useQuery(
@@ -123,6 +128,13 @@ export function Search({
         />
         {active ? (
           <>
+            <Mic
+              value={text}
+              onChange={setText}
+              onDone={(said) => {
+                if (agent && voice?.startAtOnce && soundsLikeTalk(said.trim())) onTell(said, true);
+              }}
+            />
             {agent && <AttachButton add={(drop) => open({ kind: "tell", text: term, drop })} />}
             <button type="button" className="btn btn-text" onClick={close}>
               Close{" "}
@@ -162,6 +174,9 @@ export function Search({
                 </Command.Item>
               ))}
             </Command.Group>
+          )}
+          {term.length > 1 && settled === term && !search.isFetching && (
+            <OlderMail term={term} found={hits.length} onFound={() => search.refetch()} />
           )}
           <FileHits
             term={settled}
@@ -203,6 +218,58 @@ export function Search({
         </Command.List>
       )}
     </Command>
+  );
+}
+
+/**
+ * Only the mail of the last months is kept here. This looks through everything at the mail service,
+ * brings in what fits, and then it is found like any other mail.
+ */
+function OlderMail({
+  term,
+  found,
+  onFound,
+}: {
+  term: string;
+  found: number;
+  onFound: () => Promise<unknown>;
+}) {
+  const trpc = useTRPC();
+  const { scope, boxes, only } = useDesk();
+  const real = (only ? [only] : boxes).filter(isReal);
+  const [looked, setLooked] = useState<string | null>(null);
+  const look = useMutation(
+    trpc.findOlder.mutationOptions({
+      onSuccess: async ({ silent }) => {
+        await onFound();
+        setLooked(term);
+        if (silent.length) toast(`${silent.join(" and ")} did not answer. Try again in a moment.`);
+      },
+      onError: (error) => toast(error.message),
+    }),
+  );
+  if (!real.length || real.every((box) => box.importDays === 0)) return null;
+  const names = [...new Set(real.map(serviceName))].join(" and ");
+  if (looked === term)
+    return (
+      <p className="px-3 py-2 text-sm text-soft">
+        {found ? `That is everything that fits best in ${names}.` : `${names} has nothing either.`}
+      </p>
+    );
+  return (
+    <Command.Item
+      value="older"
+      className="flex items-baseline gap-3 rounded-md px-3 py-2 data-[selected=true]:bg-hover"
+      disabled={look.isPending}
+      onSelect={() => look.mutate({ query: term, ...scope })}
+    >
+      <span className="shrink-0 font-semibold">
+        {look.isPending ? "Looking through all your mail" : "Look through all your mail"}
+      </span>
+      <span className="min-w-0 truncate text-soft">
+        {look.isPending ? "This takes a few seconds" : `Also what is only in ${names}`}
+      </span>
+    </Command.Item>
   );
 }
 

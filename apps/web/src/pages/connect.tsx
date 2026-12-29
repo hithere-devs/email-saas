@@ -5,6 +5,7 @@ import { ConnectGmail, googleProblem } from "@/components/connect-gmail";
 import { CalendarConnected } from "@/components/features/calendar/connect";
 import { ConnectOutlook, microsoftProblem } from "@/components/features/services/connect-outlook";
 import { Logo } from "@/components/logo";
+import { afterSignIn } from "@/lib/app-request";
 import { saveMailbox } from "@/lib/scope";
 import { useTRPC } from "@/lib/trpc";
 import { usePageTitle } from "@/lib/use-page-title";
@@ -32,7 +33,7 @@ function ConnectMail() {
     onSuccess: ({ id }: { id: string }) => {
       // The mailbox that was just added is the one in view.
       saveMailbox(id);
-      window.location.replace("/mail/today");
+      window.location.replace(afterSignIn("/mail/today"));
     },
   };
   const gmail = useMutation(trpc.connectGmail.mutationOptions(added));

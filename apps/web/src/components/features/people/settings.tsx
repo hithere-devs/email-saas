@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp } from "@phosphor-icons/react";
 import type { Features } from "@/lib/trpc";
 import { useFeature } from "@/lib/use-features";
-import { Options, Setting, Stepper, SwitchSetting } from "../../mail/controls";
+import { MoreChoices, Options, Setting, Stepper, SwitchSetting } from "../../mail/controls";
 import { Group } from "../choices";
 import { mineParts } from "./mine";
 
@@ -89,125 +89,127 @@ export function PeopleSettings() {
         />
       </Group>
 
-      <Group title="In your mail">
-        <SwitchSetting
-          title="Names open the page"
-          text="Press the name of a sender in a conversation or in Sent."
-          on={s.links}
-          onChange={(links) => set({ links })}
-        />
-        <SwitchSetting
-          title="A card beside the conversation"
-          text="Who it is, and when you last had contact. Shown where there is room for both sides."
-          on={s.card}
-          onChange={(card) => set({ card })}
-        />
-        {s.card && (
+      <MoreChoices>
+        <Group title="In your mail">
           <SwitchSetting
-            title="Your latest note on the card"
-            text="Turn it off when others can see your screen."
-            on={s.cardNotes}
-            onChange={(cardNotes) => set({ cardNotes })}
+            title="Names open the page"
+            text="Press the name of a sender in a conversation or in Sent."
+            on={s.links}
+            onChange={(links) => set({ links })}
           />
-        )}
-      </Group>
-
-      <Group title="Keep in touch">
-        <SwitchSetting
-          title="Reminders"
-          text="You choose for each person whether you want them."
-          on={s.keep}
-          onChange={(keep) => set({ keep })}
-        />
-        {s.keep && (
-          <>
-            <Setting title="Usual time between" text="What a new reminder starts with.">
-              <Stepper
-                label="Usual time between"
-                value={s.keepWeeks}
-                min={1}
-                max={52}
-                unit={["week", "weeks"]}
-                onChange={(keepWeeks) => set({ keepWeeks })}
-              />
-            </Setting>
+          <SwitchSetting
+            title="A card beside the conversation"
+            text="Who it is, and when you last had contact. Shown where there is room for both sides."
+            on={s.card}
+            onChange={(card) => set({ card })}
+          />
+          {s.card && (
             <SwitchSetting
-              title="Also on my phone"
-              text="Once each time, during the day. Needs the notifications of the feature Phone."
-              on={s.keepTell}
-              onChange={(keepTell) => set({ keepTell })}
+              title="Your latest note on the card"
+              text="Turn it off when others can see your screen."
+              on={s.cardNotes}
+              onChange={(cardNotes) => set({ cardNotes })}
             />
-          </>
-        )}
-      </Group>
+          )}
+        </Group>
 
-      <Group title="AI">
-        <Setting
-          title="In short"
-          text="A few sentences about a person, only from your mail with them."
-        >
-          <Options
-            label="In short"
-            options={
-              [
-                ["never", "Never"],
-                ["asked", "When I ask"],
-                ["auto", "By itself"],
-              ] as const
-            }
-            value={s.about}
-            onChange={(about) => set({ about })}
+        <Group title="Keep in touch">
+          <SwitchSetting
+            title="Reminders"
+            text="You choose for each person whether you want them."
+            on={s.keep}
+            onChange={(keep) => set({ keep })}
           />
-        </Setting>
-        {s.about === "auto" && (
-          <>
-            <Setting title="From how many emails" text="Only for people you also write to.">
-              <Stepper
-                label="From how many emails"
-                value={s.aboutFrom}
-                min={2}
-                max={100}
-                unit={["email", "emails"]}
-                onChange={(aboutFrom) => set({ aboutFrom })}
+          {s.keep && (
+            <>
+              <Setting title="Usual time between" text="What a new reminder starts with.">
+                <Stepper
+                  label="Usual time between"
+                  value={s.keepWeeks}
+                  min={1}
+                  max={52}
+                  unit={["week", "weeks"]}
+                  onChange={(keepWeeks) => set({ keepWeeks })}
+                />
+              </Setting>
+              <SwitchSetting
+                title="Also on my phone"
+                text="Once each time, during the day. Needs the notifications of the feature Phone."
+                on={s.keepTell}
+                onChange={(keepTell) => set({ keepTell })}
               />
-            </Setting>
-            <Setting title="Write it again" text="Only when there is new mail since.">
-              <Options
-                label="Write it again"
-                options={
-                  [
-                    [7, "After a week"],
-                    [30, "After a month"],
-                    [90, "After 3 months"],
-                  ] as const
-                }
-                value={s.aboutDays}
-                onChange={(aboutDays) => set({ aboutDays })}
-              />
-            </Setting>
-            <Setting title="At most each day" text="Each one costs a request to the AI model.">
-              <Options
-                label="At most each day"
-                options={
-                  [
-                    [5, "5"],
-                    [20, "20"],
-                    [100, "100"],
-                  ] as const
-                }
-                value={s.aboutPerDay}
-                onChange={(aboutPerDay) => set({ aboutPerDay })}
-              />
-            </Setting>
-          </>
-        )}
-        <SwitchSetting
-          title="AI may use my notes"
-          text="When it writes to someone, your notes about them guide the words. They are never quoted. Off keeps your notes out of AI completely."
-          on={s.notesForAi}
-          onChange={(notesForAi) => set({ notesForAi })}
-        />
-      </Group>
+            </>
+          )}
+        </Group>
+
+        <Group title="AI">
+          <Setting
+            title="In short"
+            text="A few sentences about a person, only from your mail with them."
+          >
+            <Options
+              label="In short"
+              options={
+                [
+                  ["never", "Never"],
+                  ["asked", "When I ask"],
+                  ["auto", "By itself"],
+                ] as const
+              }
+              value={s.about}
+              onChange={(about) => set({ about })}
+            />
+          </Setting>
+          {s.about === "auto" && (
+            <>
+              <Setting title="From how many emails" text="Only for people you also write to.">
+                <Stepper
+                  label="From how many emails"
+                  value={s.aboutFrom}
+                  min={2}
+                  max={100}
+                  unit={["email", "emails"]}
+                  onChange={(aboutFrom) => set({ aboutFrom })}
+                />
+              </Setting>
+              <Setting title="Write it again" text="Only when there is new mail since.">
+                <Options
+                  label="Write it again"
+                  options={
+                    [
+                      [7, "After a week"],
+                      [30, "After a month"],
+                      [90, "After 3 months"],
+                    ] as const
+                  }
+                  value={s.aboutDays}
+                  onChange={(aboutDays) => set({ aboutDays })}
+                />
+              </Setting>
+              <Setting title="At most each day" text="Each one costs a request to the AI model.">
+                <Options
+                  label="At most each day"
+                  options={
+                    [
+                      [5, "5"],
+                      [20, "20"],
+                      [100, "100"],
+                    ] as const
+                  }
+                  value={s.aboutPerDay}
+                  onChange={(aboutPerDay) => set({ aboutPerDay })}
+                />
+              </Setting>
+            </>
+          )}
+          <SwitchSetting
+            title="AI may use my notes"
+            text="When it writes to someone, your notes about them guide the words. They are never quoted. Off keeps your notes out of AI completely."
+            on={s.notesForAi}
+            onChange={(notesForAi) => set({ notesForAi })}
+          />
+        </Group>
+      </MoreChoices>
     </>
   );
 }

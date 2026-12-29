@@ -23,6 +23,8 @@ import { AnswerText, type AnswerTextHandle } from "./answer-text";
 import { AttachButton, FileDrop, FileList, useAttachments } from "./attachments";
 import { Composer, type Draft } from "./composer";
 import { useDesk } from "./desk";
+import { Mic } from "./mic";
+import { SavedTextMenu } from "./saved-texts";
 import { SendButton } from "./send-button";
 
 type Props = {
@@ -64,7 +66,7 @@ export function Answer(props: Props) {
 function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnswered }: Props) {
   const { ai, canTrack, view, resumed, clearResumed, answer, boxOf, leaving } = useDesk();
   const planned = leaving.get(thread.id);
-  const { signature, autopilotOn, followUpDays, shared } = boxOf(thread.mailboxId);
+  const { signature, autopilotOn, followUpDays, shared, name } = boxOf(thread.mailboxId);
   const { check, ...clash } = useClash(thread.id, shared);
   const { trackByDefault } = usePreferences();
   const active = view.kind === "context";
@@ -83,6 +85,8 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
   const editor = useRef<AnswerTextHandle>(null);
   const send = useRef<HTMLButtonElement>(null);
   const words = useRef<HTMLInputElement>(null);
+  /** What the AI wrote for each answer, to learn from what is changed before it leaves. */
+  const written = useRef<Record<string, string>>({});
   const offers = useOfferCheck({ threadId: thread.id });
   const [taken, setTaken] = useState<string | null>(null);
   const checking = useRef(false);
@@ -150,13 +154,27 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
       html: withSignature(text ? textToHtml(text) : "", signature),
       track,
       files,
+      written:
+        picked === null
+          ? undefined
+          : (written.current[picked] ?? options.find((o) => o.id === picked)?.text),
     });
   const trySend = (sendAt?: Date) => {
     if (picked === null || say.isPending || uploading || !current.trim()) return;
     if (editor.current?.fillGap()) return;
     const leave = () =>
       check(() => {
-        answer({ thread, to, text: current, track, files, sendAt, nudge: waiting, followUp });
+        answer({
+          thread,
+          to,
+          text: current,
+          track,
+          files,
+          sendAt,
+          nudge: waiting,
+          followUp,
+          written: written.current[picked],
+        });
         onAnswered();
       });
     if (!offers.on) return leave();
@@ -181,7 +199,10 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
       {
         instruction: wanted,
         current: picked === null ? undefined : before,
-        onText: (text) => setTexts((all) => ({ ...all, [target]: text })),
+        onText: (text) => {
+          written.current[target] = text;
+          setTexts((all) => ({ ...all, [target]: text }));
+        },
       },
       {
         onSuccess: () => setInstruction(""),
@@ -420,6 +441,12 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
                       threadId={thread.id}
                       onInsert={(text) => editor.current?.insert(text)}
                     />
+                    <SavedTextMenu
+                      to={to[0]}
+                      me={name}
+                      current={current.trim() ? { html: textToHtml(current), subject: "" } : null}
+                      onInsert={({ text }) => editor.current?.insert(text)}
+                    />
                     <button
                       type="button"
                       className="btn-icon"
@@ -526,6 +553,7 @@ function Answers({ thread, choices, to, cc, unfinished, loading, numbers, onAnsw
                 event.currentTarget.blur();
               }}
             />
+            <Mic value={instruction} onChange={setInstruction} />
             {say.isPending ? (
               <button type="button" className="btn btn-line" onClick={say.stop}>
                 Stop

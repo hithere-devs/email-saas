@@ -3,7 +3,7 @@ import { go } from "@/lib/routes";
 import { type Features, useTRPC } from "@/lib/trpc";
 import { useFeature } from "@/lib/use-features";
 import { usePreferences } from "@/lib/use-preferences";
-import { Editable, Options, Setting, SwitchSetting } from "../../mail/controls";
+import { Editable, MoreChoices, Options, Setting, SwitchSetting } from "../../mail/controls";
 import { useDesk } from "../../mail/desk";
 import { Tag } from "../../mail/mailbox";
 import { Group, NumberField } from "../fields";
@@ -190,48 +190,6 @@ export function HealthSettings() {
         />
       </Group>
 
-      <Group title="When mail does not arrive">
-        <Setting
-          title="When too many could not be delivered"
-          text="Counted for each mailbox, from three failures on."
-          below
-        >
-          <Options
-            label="When too many could not be delivered"
-            options={
-              [
-                ["pause", "Pause automatic mail"],
-                ["warn", "Only tell me"],
-                ["off", "Do nothing"],
-              ] as const
-            }
-            value={s.onFailures}
-            onChange={(onFailures) => set({ onFailures })}
-          />
-          {s.onFailures !== "off" && (
-            <div className="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-lg">
-              Too many is
-              <NumberField
-                label="Percent that failed"
-                value={s.failPercent}
-                min={1}
-                max={50}
-                onChange={(failPercent) => set({ failPercent })}
-              />
-              % of the last
-              <NumberField
-                label="Out of how many emails"
-                value={s.failWindow}
-                min={10}
-                max={500}
-                unit="emails"
-                onChange={(failWindow) => set({ failWindow })}
-              />
-            </div>
-          )}
-        </Setting>
-      </Group>
-
       <Group
         title="Never write to"
         text="Automatic mail never goes to anyone on this list. You can still write to them yourself."
@@ -265,110 +223,154 @@ export function HealthSettings() {
         </Setting>
       </Group>
 
-      <Group
-        title="A way to opt out"
-        text="A line under automatic mail, and the unsubscribe button that Gmail and others show. Many countries require it for mail to many people."
-      >
-        <SwitchSetting
-          title="Add a way to opt out"
-          text={
-            reachable === false
-              ? "This app runs on a private address, where other people can't open the link. It is added once the app has a public address."
-              : "Only in mail that goes to one person at a time, because the link is about them."
-          }
-          on={s.optOut}
-          onChange={(optOut) => set({ optOut })}
-        />
-        {s.optOut && (
-          <>
-            <Setting title="In which mail" below>
-              <Options
-                label="In which mail"
-                options={
-                  [
-                    ["many", "What goes to three people or more"],
-                    ["automatic", "All automatic mail"],
-                  ] as const
-                }
-                value={s.optOutFor}
-                onChange={(optOutFor) => set({ optOutFor })}
-              />
-            </Setting>
-            <Setting title="The words" below>
-              <Editable
-                label="The words before the link"
-                maxLength={300}
-                value={s.optOutText}
-                placeholder="If you would rather not hear from me,"
-                onSave={async (optOutText) => set({ optOutText })}
-              />
-            </Setting>
-            <Setting title="The words of the link" below>
-              <Editable
-                label="The words of the link"
-                oneLine
-                maxLength={80}
-                value={s.optOutLink}
-                onSave={async (optOutLink) => set({ optOutLink })}
-              />
-              <p className="mt-3 text-sm text-soft">
-                {s.optOutText} <span className="underline">{s.optOutLink}</span>.
-              </p>
-            </Setting>
-          </>
-        )}
-      </Group>
+      <MoreChoices>
+        <Group title="When mail does not arrive">
+          <Setting
+            title="When too many could not be delivered"
+            text="Counted for each mailbox, from three failures on."
+            below
+          >
+            <Options
+              label="When too many could not be delivered"
+              options={
+                [
+                  ["pause", "Pause automatic mail"],
+                  ["warn", "Only tell me"],
+                  ["off", "Do nothing"],
+                ] as const
+              }
+              value={s.onFailures}
+              onChange={(onFailures) => set({ onFailures })}
+            />
+            {s.onFailures !== "off" && (
+              <div className="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-lg">
+                Too many is
+                <NumberField
+                  label="Percent that failed"
+                  value={s.failPercent}
+                  min={1}
+                  max={50}
+                  onChange={(failPercent) => set({ failPercent })}
+                />
+                % of the last
+                <NumberField
+                  label="Out of how many emails"
+                  value={s.failWindow}
+                  min={10}
+                  max={500}
+                  unit="emails"
+                  onChange={(failWindow) => set({ failWindow })}
+                />
+              </div>
+            )}
+          </Setting>
+        </Group>
 
-      <Group title="Before you send">
-        <SwitchSetting
-          title="Look for what makes mail seem like spam"
-          text="Many links, shouting, a link that says one address and leads to another, or only a picture. It is advice above the send button and never stops you."
-          on={s.checkDrafts}
-          onChange={(checkDrafts) => set({ checkDrafts })}
-        />
-        {s.checkDrafts && (
-          <Setting title="Many links means more than">
-            <NumberField
-              label="Links before a warning"
-              value={s.maxLinks}
-              min={1}
-              max={50}
-              unit="links"
-              onChange={(maxLinks) => set({ maxLinks })}
+        <Group
+          title="A way to opt out"
+          text="A line under automatic mail, and the unsubscribe button that Gmail and others show. Many countries require it for mail to many people."
+        >
+          <SwitchSetting
+            title="Add a way to opt out"
+            text={
+              reachable === false
+                ? "This app runs on a private address, where other people can't open the link. It is added once the app has a public address."
+                : "Only in mail that goes to one person at a time, because the link is about them."
+            }
+            on={s.optOut}
+            onChange={(optOut) => set({ optOut })}
+          />
+          {s.optOut && (
+            <>
+              <Setting title="In which mail" below>
+                <Options
+                  label="In which mail"
+                  options={
+                    [
+                      ["many", "What goes to three people or more"],
+                      ["automatic", "All automatic mail"],
+                    ] as const
+                  }
+                  value={s.optOutFor}
+                  onChange={(optOutFor) => set({ optOutFor })}
+                />
+              </Setting>
+              <Setting title="The words" below>
+                <Editable
+                  label="The words before the link"
+                  maxLength={300}
+                  value={s.optOutText}
+                  placeholder="If you would rather not hear from me,"
+                  onSave={async (optOutText) => set({ optOutText })}
+                />
+              </Setting>
+              <Setting title="The words of the link" below>
+                <Editable
+                  label="The words of the link"
+                  oneLine
+                  maxLength={80}
+                  value={s.optOutLink}
+                  onSave={async (optOutLink) => set({ optOutLink })}
+                />
+                <p className="mt-3 text-sm text-soft">
+                  {s.optOutText} <span className="underline">{s.optOutLink}</span>.
+                </p>
+              </Setting>
+            </>
+          )}
+        </Group>
+
+        <Group title="Before you send">
+          <SwitchSetting
+            title="Look for what makes mail seem like spam"
+            text="Many links, shouting, a link that says one address and leads to another, or only a picture. It is advice above the send button and never stops you."
+            on={s.checkDrafts}
+            onChange={(checkDrafts) => set({ checkDrafts })}
+          />
+          {s.checkDrafts && (
+            <Setting title="Many links means more than">
+              <NumberField
+                label="Links before a warning"
+                value={s.maxLinks}
+                min={1}
+                max={50}
+                unit="links"
+                onChange={(maxLinks) => set({ maxLinks })}
+              />
+            </Setting>
+          )}
+        </Group>
+
+        <Group title="Checking your domain" text="Only for addresses with a domain of your own.">
+          <Setting title="Look again by itself" below>
+            <Options
+              label="Look again by itself"
+              options={
+                [
+                  [6, "Every 6 hours"],
+                  [24, "Every day"],
+                  [72, "Every 3 days"],
+                  [168, "Every week"],
+                ] as const
+              }
+              value={s.recheckHours as 24}
+              onChange={(recheckHours) => set({ recheckHours })}
             />
           </Setting>
-        )}
-      </Group>
-
-      <Group title="Checking your domain" text="Only for addresses with a domain of your own.">
-        <Setting title="Look again by itself" below>
-          <Options
-            label="Look again by itself"
-            options={
-              [
-                [6, "Every 6 hours"],
-                [24, "Every day"],
-                [72, "Every 3 days"],
-                [168, "Every week"],
-              ] as const
-            }
-            value={s.recheckHours as 24}
-            onChange={(recheckHours) => set({ recheckHours })}
+          <SwitchSetting
+            title="Tell me when something breaks"
+            text="A notification on your phone when a record that was fine is gone or wrong."
+            on={s.tellWhenBroken}
+            onChange={(tellWhenBroken) => set({ tellWhenBroken })}
           />
-        </Setting>
-        <SwitchSetting
-          title="Tell me when something breaks"
-          text="A notification on your phone when a record that was fine is gone or wrong."
-          on={s.tellWhenBroken}
-          onChange={(tellWhenBroken) => set({ tellWhenBroken })}
-        />
-        <SwitchSetting
-          title="Also ask spam lists"
-          text="Asks Spamhaus, SURBL and URIBL about your domain. They don't answer every server. Then it says so."
-          on={s.blocklists}
-          onChange={(blocklists) => set({ blocklists })}
-        />
-      </Group>
+          <SwitchSetting
+            title="Also ask spam lists"
+            text="Asks Spamhaus, SURBL and URIBL about your domain. They don't answer every server. Then it says so."
+            on={s.blocklists}
+            onChange={(blocklists) => set({ blocklists })}
+          />
+        </Group>
+      </MoreChoices>
     </>
   );
 }

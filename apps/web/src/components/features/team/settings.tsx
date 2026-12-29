@@ -8,7 +8,15 @@ import { withSignature } from "@/lib/signature";
 import { may, roleNames, useRefreshTeam } from "@/lib/team";
 import { type SharedBox, type TeamOverview, type TeamPerson, useTRPC } from "@/lib/trpc";
 import { useFeature } from "@/lib/use-features";
-import { Editable, Options, Setting, Stepper, Switch, SwitchSetting } from "../../mail/controls";
+import {
+  Editable,
+  MoreChoices,
+  Options,
+  Setting,
+  Stepper,
+  Switch,
+  SwitchSetting,
+} from "../../mail/controls";
 import { useDesk } from "../../mail/desk";
 import { Dot } from "../../mail/mailbox";
 import { Initials } from ".";
@@ -182,7 +190,11 @@ function Box({ box, overview }: { box: SharedBox; overview: TeamOverview }) {
       <People box={box} me={overview.me} />
       {manage && <Invite box={box} overview={overview} />}
       <You box={box} me={overview.me} />
-      {manage && <Agreed box={box} />}
+      {manage && (
+        <MoreChoices title="How you work together here">
+          <Agreed box={box} />
+        </MoreChoices>
+      )}
     </>
   );
 }

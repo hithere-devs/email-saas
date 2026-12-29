@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "settings": "node scripts/settings-index.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

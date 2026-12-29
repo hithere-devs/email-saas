@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { plural } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc";
 import { useFeature } from "@/lib/use-features";
-import { Options, Setting, Stepper, SwitchSetting } from "../../mail/controls";
+import { MoreChoices, Options, Setting, Stepper, SwitchSetting } from "../../mail/controls";
 import { Checks, Group, MailboxChoice } from "../choices";
 import { kinds } from "./kinds";
 
@@ -134,82 +134,84 @@ export function DocumentsSettings() {
         />
       </Group>
 
-      <Group
-        title="Which files"
-        text="Pictures and scans have no text to read, so they are left out."
-      >
-        <Setting title="Kinds" below>
-          <Checks
-            label="Kinds"
-            options={kinds.map(({ id, name, text }) => ({ id, name, text }))}
-            value={kinds.flatMap(({ id }) => (s[id] ? [id] : []))}
-            onChange={(chosen) =>
-              set(Object.fromEntries(kinds.map(({ id }) => [id, chosen.includes(id)])))
-            }
-          />
-        </Setting>
-        <Setting title="Largest file" text="Larger ones can still be downloaded.">
-          <Stepper
-            label="Largest file"
-            value={s.maxMb}
-            min={1}
-            max={20}
-            unit={["MB", "MB"]}
-            onChange={(maxMb) => set({ maxMb })}
-          />
-        </Setting>
-        <Setting title="Most pages" text="Of a longer file, the first pages are read.">
-          <Options
-            label="Most pages"
-            options={
-              [
-                [50, "50"],
-                [200, "200"],
-                [500, "500"],
-                [1000, "1,000"],
-              ] as const
-            }
-            value={s.maxPages}
-            onChange={(maxPages) => set({ maxPages })}
-          />
-        </Setting>
-        <Setting title="Most rows" text="For each sheet of a spreadsheet.">
-          <Options
-            label="Most rows"
-            options={
-              [
-                [1000, "1,000"],
-                [10_000, "10,000"],
-                [50_000, "50,000"],
-              ] as const
-            }
-            value={s.maxRows}
-            onChange={(maxRows) => set({ maxRows })}
-          />
-        </Setting>
-      </Group>
-
-      <Group title="What is kept">
-        <Setting
-          title="Keep the words of a file"
-          text="After that they are removed here. The file stays in your mail, and you can read it again."
+      <MoreChoices>
+        <Group
+          title="Which files"
+          text="Pictures and scans have no text to read, so they are left out."
         >
-          <Options
-            label="Keep the words of a file"
-            options={
-              [
-                [0, "As long as the mail"],
-                [365, "A year"],
-                [90, "3 months"],
-                [30, "A month"],
-              ] as const
-            }
-            value={s.keepDays}
-            onChange={(keepDays) => set({ keepDays })}
-          />
-        </Setting>
-        <Kept />
-      </Group>
+          <Setting title="Kinds" below>
+            <Checks
+              label="Kinds"
+              options={kinds.map(({ id, name, text }) => ({ id, name, text }))}
+              value={kinds.flatMap(({ id }) => (s[id] ? [id] : []))}
+              onChange={(chosen) =>
+                set(Object.fromEntries(kinds.map(({ id }) => [id, chosen.includes(id)])))
+              }
+            />
+          </Setting>
+          <Setting title="Largest file" text="Larger ones can still be downloaded.">
+            <Stepper
+              label="Largest file"
+              value={s.maxMb}
+              min={1}
+              max={20}
+              unit={["MB", "MB"]}
+              onChange={(maxMb) => set({ maxMb })}
+            />
+          </Setting>
+          <Setting title="Most pages" text="Of a longer file, the first pages are read.">
+            <Options
+              label="Most pages"
+              options={
+                [
+                  [50, "50"],
+                  [200, "200"],
+                  [500, "500"],
+                  [1000, "1,000"],
+                ] as const
+              }
+              value={s.maxPages}
+              onChange={(maxPages) => set({ maxPages })}
+            />
+          </Setting>
+          <Setting title="Most rows" text="For each sheet of a spreadsheet.">
+            <Options
+              label="Most rows"
+              options={
+                [
+                  [1000, "1,000"],
+                  [10_000, "10,000"],
+                  [50_000, "50,000"],
+                ] as const
+              }
+              value={s.maxRows}
+              onChange={(maxRows) => set({ maxRows })}
+            />
+          </Setting>
+        </Group>
+
+        <Group title="What is kept">
+          <Setting
+            title="Keep the words of a file"
+            text="After that they are removed here. The file stays in your mail, and you can read it again."
+          >
+            <Options
+              label="Keep the words of a file"
+              options={
+                [
+                  [0, "As long as the mail"],
+                  [365, "A year"],
+                  [90, "3 months"],
+                  [30, "A month"],
+                ] as const
+              }
+              value={s.keepDays}
+              onChange={(keepDays) => set({ keepDays })}
+            />
+          </Setting>
+          <Kept />
+        </Group>
+      </MoreChoices>
     </>
   );
 }

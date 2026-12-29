@@ -23,6 +23,15 @@ const settings: Record<FeatureName, React.ComponentType> = {
     import("./services/settings").then((m) => ({ default: m.ServicesSettings })),
   ),
   team: lazy(() => import("./team/settings").then((m) => ({ default: m.TeamSettings }))),
+  promises: lazy(() =>
+    import("./promises/settings").then((m) => ({ default: m.PromisesSettings })),
+  ),
+  screener: lazy(() =>
+    import("./screener/settings").then((m) => ({ default: m.ScreenerSettings })),
+  ),
+  away: lazy(() => import("./away/settings").then((m) => ({ default: m.AwaySettings }))),
+  voice: lazy(() => import("./voice/settings").then((m) => ({ default: m.VoiceSettings }))),
+  apps: lazy(() => import("./apps/settings").then((m) => ({ default: m.AppsSettings }))),
 };
 const pages: Partial<Record<FeatureName, React.ComponentType<{ part: string | null }>>> = {
   followups: lazy(() => import("./followups/page").then((m) => ({ default: m.FollowupsPage }))),
@@ -30,6 +39,8 @@ const pages: Partial<Record<FeatureName, React.ComponentType<{ part: string | nu
   people: lazy(() => import("./people/page").then((m) => ({ default: m.PeoplePage }))),
   health: lazy(() => import("./health/page").then((m) => ({ default: m.HealthPage }))),
   team: lazy(() => import("./team/page").then((m) => ({ default: m.TeamPage }))),
+  promises: lazy(() => import("./promises/page").then((m) => ({ default: m.PromisesPage }))),
+  screener: lazy(() => import("./screener/page").then((m) => ({ default: m.ScreenerPage }))),
 };
 
 /** The page of a feature, or how to turn it on when someone followed an old link. */
@@ -82,7 +93,7 @@ export function FeatureSettingsPage({ name }: { name: FeatureName }) {
       </div>
       {feature?.on && info.place && (
         <button type="button" className="link mb-6" onClick={() => go(name as "followups")}>
-          Open {info.name}
+          Open {name === "screener" ? "new senders" : info.name}
         </button>
       )}
       {feature && (

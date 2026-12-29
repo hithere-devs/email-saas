@@ -1,45 +1,31 @@
 import {
   ArrowBendUpRight,
   CalendarBlank,
-  CaretRight,
-  CheckSquareOffset,
-  DotsThreeOutline,
   EnvelopeSimple,
   FileDashed,
+  Handshake,
   type Icon,
   MagnifyingGlass,
   PaperPlaneTilt,
   PencilSimple,
+  Robot,
   SunHorizon,
   UsersFour,
   UsersThree,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
-import {
-  folders,
-  go,
-  isFeaturePlace,
-  isLane,
-  type LaneId,
-  lanes,
-  type Place,
-  places,
-} from "@/lib/routes";
+import { folders, go, headOf, isFeaturePlace, isLane, type LaneId, type Place } from "@/lib/routes";
 import { type Features, useTRPC } from "@/lib/trpc";
 import { useFeatures } from "@/lib/use-features";
 import { useDesk } from "./desk";
 import { useTodayLeft } from "./header";
-import { Dot } from "./mailbox";
-import { Panel } from "./panel";
-import { signOut } from "./settings";
-import type { User } from "./workspace";
 
-type Slot = Features["phone"]["settings"]["barPlace"];
+type Slot = Exclude<Features["phone"]["settings"]["barPlace"], "auto">;
 const slots: Record<Slot, { name: string; icon: Icon }> = {
-  tasks: { name: "Tasks", icon: CheckSquareOffset },
   calendar: { name: "Calendar", icon: CalendarBlank },
   followups: { name: "Follow-ups", icon: ArrowBendUpRight },
+  promises: { name: "Promises", icon: Handshake },
   people: { name: "People", icon: UsersThree },
   team: { name: "Shared", icon: UsersFour },
   sent: { name: "Sent", icon: PaperPlaneTilt },
@@ -48,15 +34,20 @@ const slots: Record<Slot, { name: string; icon: Icon }> = {
 };
 
 let lastLane: LaneId = "reply";
-export const isMail = (place: Place) => isLane(place) || folders.some((f) => f.id === place);
+/** Conversations and everything that shares a place with them in the menu. */
+export const isMail = (place: Place) => {
+  const head = headOf(place);
+  return isLane(head) || folders.some((f) => f.id === head) || place === "screener";
+};
 
-/** What the free place shows. A feature that was turned off again leaves Tasks there. */
-function useSlot(): Slot {
+/** What the free place shows: the choice of the person, or the first of these that is in use. */
+export function useBarPlace(): Slot {
   const features = useFeatures();
+  const isOn = (id: Slot) => id === "search" || !isFeaturePlace(id) || Boolean(features?.[id].on);
   const { on, settings } = features?.phone ?? {};
-  const wanted = on && settings ? settings.barPlace : "tasks";
-  const gone = places.some((p) => p.id === wanted && isFeaturePlace(p.id) && !features?.[p.id].on);
-  return gone ? "tasks" : wanted;
+  const wanted = on && settings ? settings.barPlace : "auto";
+  if (wanted !== "auto" && isOn(wanted)) return wanted;
+  return (["calendar", "people", "search"] as const).find(isOn) ?? "search";
 }
 
 /** On a phone, the way around is under your thumb. */
@@ -74,7 +65,7 @@ export function BottomBar({
   const { scope, open } = useDesk();
   const { data: counts } = useQuery(trpc.counts.queryOptions(scope));
   const left = useTodayLeft();
-  const slot = useSlot();
+  const slot = useBarPlace();
   if (isLane(place)) lastLane = place;
   const extra = slots[slot];
   const inMail = isMail(place) && place !== slot;
@@ -109,17 +100,15 @@ export function BottomBar({
         name={extra.name}
         icon={extra.icon}
         on={place === slot}
-        count={slot === "tasks" ? tasks.count : undefined}
-        loud={slot === "tasks" && tasks.asks}
         onClick={() => (slot === "search" ? open({ kind: "search" }) : go(slot))}
       />
       <Item
-        name="More"
-        icon={DotsThreeOutline}
-        on={!inMail && place !== "today" && place !== slot}
-        count={slot === "tasks" ? undefined : tasks.count}
-        loud={slot !== "tasks" && tasks.asks}
-        onClick={() => open({ kind: "more" })}
+        name="Agent"
+        icon={Robot}
+        on={headOf(place) === "tasks"}
+        count={tasks.count}
+        loud={tasks.asks}
+        onClick={() => go("tasks")}
       />
     </nav>
   );
@@ -165,99 +154,5 @@ function Item({
       </span>
       <span className="max-w-full truncate text-xs">{name}</span>
     </button>
-  );
-}
-
-/** Everything that has no place in the bar. */
-export function More({ user, place }: { user: User; place: Place }) {
-  const { boxes, close, open, receiveSample } = useDesk();
-  const features = useFeatures();
-  const trpc = useTRPC();
-  const { scope } = useDesk();
-  const { data: counts } = useQuery(trpc.counts.queryOptions(scope));
-  const to = (id: Place) => () => {
-    close();
-    go(id);
-  };
-  const extra = places.filter((p) => isFeaturePlace(p.id) && features?.[p.id].on);
-  const line = (key: string, name: React.ReactNode, onClick: () => void, end?: React.ReactNode) => (
-    <li key={key}>
-      <button
-        type="button"
-        aria-current={key === place ? "page" : undefined}
-        className={clsx(
-          "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-lg active:bg-hover",
-          key === place && "font-semibold",
-        )}
-        onClick={onClick}
-      >
-        <span className="min-w-0 flex-1 truncate">{name}</span>
-        {end ?? <CaretRight size={14} className="text-soft" aria-hidden="true" />}
-      </button>
-    </li>
-  );
-  const group = (name: string, rows: React.ReactNode) => (
-    <section aria-label={name} className="mb-6">
-      <h3 className="mb-1 px-3 text-sm text-soft">{name}</h3>
-      <ul className="-mx-0">{rows}</ul>
-    </section>
-  );
-  return (
-    <Panel title="More">
-      <div className="-mx-3">
-        {extra.length > 0 &&
-          group(
-            "Features",
-            extra.map((p) => line(p.id, p.name, to(p.id))),
-          )}
-        {group(
-          "Mail",
-          [...lanes, ...folders].map((f) =>
-            line(
-              f.id,
-              f.name,
-              to(f.id),
-              isLane(f.id) && counts?.[f.id].total ? (
-                <span className="text-soft">{counts[f.id].total}</span>
-              ) : undefined,
-            ),
-          ),
-        )}
-        {group(
-          "The app",
-          <>
-            {line("tasks", "Tasks", to("tasks"))}
-            {line("autopilot", "Autopilot and rules", to("autopilot"))}
-            {line("search", "Search", () => open({ kind: "search" }))}
-            {line("aside", "Kept aside", () => open({ kind: "aside" }))}
-            {line("settings", "Settings", to("settings"))}
-            {boxes.some((box) => box.provider === "sample") &&
-              line("sample", "Receive a sample email", () => {
-                close();
-                receiveSample();
-              })}
-          </>,
-        )}
-        {group(
-          user.isGuest ? "Sample inbox, deleted after a day" : "Signed in",
-          <>
-            {boxes.map((box) =>
-              line(
-                box.id,
-                <span className="flex items-center gap-2.5">
-                  <Dot box={box} />
-                  <span className="truncate">{box.address}</span>
-                </span>,
-                () => {
-                  close();
-                  go("settings", box.id);
-                },
-              ),
-            )}
-            {line("sign-out", "Sign out", signOut, <span />)}
-          </>,
-        )}
-      </div>
-    </Panel>
   );
 }

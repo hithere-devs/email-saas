@@ -5,7 +5,10 @@ import { type ThreadPage, type ThreadRow, useTRPC } from "./trpc";
 import { dropUndo, pushUndo } from "./undo";
 
 export type Patch = Partial<
-  Pick<ThreadRow, "status" | "unread" | "starred" | "snoozedUntil" | "lane" | "labels">
+  Pick<ThreadRow, "unread" | "starred" | "snoozedUntil" | "lane" | "labels"> & {
+    // Nobody puts mail among the new senders by hand.
+    status: Exclude<ThreadRow["status"], "held">;
+  }
 >;
 type Pages = InfiniteData<ThreadPage>;
 
@@ -47,6 +50,7 @@ export function useThreadActions() {
       onSettled: (_data, _error, { ids }) => {
         queryClient.invalidateQueries({ queryKey: trpc.threads.pathKey() });
         queryClient.invalidateQueries({ queryKey: trpc.counts.pathKey() });
+        queryClient.invalidateQueries({ queryKey: trpc.folders.pathKey() });
         queryClient.invalidateQueries({ queryKey: trpc.today.pathKey() });
         for (const id of ids)
           queryClient.invalidateQueries({ queryKey: trpc.thread.queryKey({ id }) });
